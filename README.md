@@ -48,6 +48,8 @@ The tests come in three tiers, chosen with pytest markers:
       backends.py   run(config, seed, pipeline, generator): one realization
       configs.py    load_config(name): a config as a SIMPLE input dictionary
       stats.py      Hotelling, per-bin and amplitude tests, each giving a p-value
+      expectation.py  expected P(k) of a lognormal_galaxies catalog on its grid,
+                    and SIMPLE's binning
       configs/      the configs, as SIMPLE input files
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b)
       tests/        the tests; conftest.py adds --pipeline and --generator
