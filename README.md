@@ -10,3 +10,43 @@ If you use SIMPLE, please cite the paper
 ([arXiv:2307.08475](https://arxiv.org/abs/2307.08475),
 [ApJ 958 4](https://iopscience.iop.org/article/10.3847/1538-4357/acfef4)) or the
 code on Zenodo (http://doi.org/10.5281/zenodo.8319528).
+
+## Validation
+
+The tests in `validation/` run on the current SIMPLE code (the reference) now,
+and on SIMPLE-JAX later. Two switches choose the code:
+
+* `--pipeline`: the code from the galaxy catalog to the power spectra.
+  `reference` is the current SIMPLE code.
+* `--generator`: the code that makes the lognormal galaxy catalog.
+  `cpp` is lognormal_galaxies (C++), called by SIMPLE.
+
+The tests come in three tiers, chosen with pytest markers:
+
+| Marker | Contents | Runs on |
+| --- | --- | --- |
+| `fast` | deterministic tests on stored inputs, no generator | laptop, under a minute |
+| `statistical` | seed ensembles of small configs | laptop or cluster, minutes |
+| `full` | the paper configuration with 100 seeds | cluster |
+
+### Install
+
+1. Install SIMPLE and lognormal_galaxies as in
+   [SIMPLE's README](https://github.com/mlujnie/simple#installation). For now
+   SIMPLE has to include PRs #7 (`nkbin`) and #8; a tagged reference commit
+   will follow.
+2. In the same environment, run `pip install -e .` in this folder.
+
+### Run
+
+    pytest -m statistical
+    pytest -m statistical --pipeline reference --generator cpp   # the same, explicit
+
+### Layout
+
+    validation/
+      backends.py   run(config, seed, pipeline, generator): one realization
+      configs.py    load_config(name): a config as a SIMPLE input dictionary
+      configs/      the configs, as SIMPLE input files
+      inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b)
+      tests/        the tests; conftest.py adds --pipeline and --generator
