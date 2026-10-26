@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simple-jax"
+version = "0.0.1"
+description = "A JAX port of SIMPLE, and its validation against the current code"
+readme = "README.md"
+license = {file = "LICENSE"}
+# The validation code also runs in the environment of the current SIMPLE,
+# which needs Python 3.8 for pmesh, so it must not use newer Python or numpy 2.
+requires-python = ">=3.8"
+dependencies = ["numpy", "scipy", "astropy", "h5py", "pyyaml", "pytest"]
+
+[tool.setuptools]
+packages = ["validation"]
+
+[tool.setuptools.package-data]
+validation = ["configs/*.yaml", "inputs/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["validation/tests"]
+addopts = "--strict-markers"
+markers = [
+    "fast: deterministic tests on stored inputs; no generator needed, under a minute",
+    "statistical: seed ensembles of small configs; needs the generator, minutes",
+    "full: the paper configuration with 100 seeds; for the cluster",
+]
