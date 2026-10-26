@@ -12,6 +12,7 @@ generator: the code that makes the lognormal galaxy catalog.
 The two switches are separate, so that each half of the port can be validated
 on its own and together.
 """
+import os
 import tempfile
 
 import numpy as np
@@ -31,6 +32,9 @@ def run(config, seed, pipeline="reference", generator="cpp"):
                       as in SIMPLE's Pk_multipoles. No noise is subtracted.
     N_gal             number of galaxies in the catalog
     N_exp             expected number of galaxies, n_bar V from the luminosity function
+    box_size          side lengths of the box in Mpc/h
+    k_G, P_G          the generator's Gaussian power spectrum table, in h/Mpc
+                      and (Mpc/h)^3 (the same for every seed)
     """
     if pipeline == "reference" and generator == "cpp":
         return run_reference(config, seed)
@@ -48,9 +52,15 @@ def run_reference(config, seed):
         lim = LognormalIntensityMock(input_dict)
         lim.run(save_results=False)
 
+        # P_G table that lognormal_galaxies wrote and used for this catalog
+        k_G, P_G = np.loadtxt(os.path.join(tmp_dir, "inputs", "validation_pkG.dat"),
+                              unpack=True)[:2]
         results = {
             "N_gal": len(lim.cat["Position"]),
             "N_exp": (lim.n_bar_gal * lim.box_volume).to_value(1),
+            "box_size": lim.box_size.to_value(lim.Mpch),
+            "k_G": k_G,
+            "P_G": P_G,
         }
         for tracer in TRACERS:
             if lim.run_pk[tracer]:
