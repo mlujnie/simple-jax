@@ -32,9 +32,10 @@ The tests come in three tiers, chosen with pytest markers:
 ### Install
 
 1. Install SIMPLE and lognormal_galaxies as in
-   [SIMPLE's README](https://github.com/mlujnie/simple#installation). For now
-   Use SIMPLE at the reference commit, fa5431c (main after PRs #3-#8), or
-   later.
+   [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
+   SIMPLE at 2afc46b (main after PRs #3-#10) or later. The stored
+   references were made on 60d4488 (main after #9); #10 changed only the
+   power spectrum model, which the cross-check against `pk_3d_model` needs.
 2. In the same environment, run `pip install -e .` in this folder.
 
 ### Run
@@ -69,6 +70,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       stats.py      Hotelling, per-bin and amplitude tests, each giving a p-value
       expectation.py  expected P(k) of a lognormal_galaxies catalog on its grid,
                     and SIMPLE's binning
+      intensity.py  expected line intensity of each slice along the line of sight
       configs/      the configs, as SIMPLE input files
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b)
       references/   the stored references, one HDF5 file per config
