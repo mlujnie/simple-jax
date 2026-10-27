@@ -69,6 +69,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       stats.py      Hotelling, per-bin and amplitude tests, each giving a p-value
       expectation.py  expected P(k) of a lognormal_galaxies catalog on its grid,
                     and SIMPLE's binning
+      intensity.py  expected line intensity of each slice along the line of sight
       configs/      the configs, as SIMPLE input files
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b)
       references/   the stored references, one HDF5 file per config

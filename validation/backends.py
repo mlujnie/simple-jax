@@ -15,11 +15,13 @@ on its own and together.
 import os
 import tempfile
 
+import astropy.units as u
 import numpy as np
 
 PIPELINES = ["reference"]
 GENERATORS = ["cpp"]
 TRACERS = ["intensity", "n_gal", "cross"]
+I_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.AA)  # specific intensity I_lambda
 
 
 def run(config, seed, pipeline="reference", generator="cpp"):
@@ -32,6 +34,8 @@ def run(config, seed, pipeline="reference", generator="cpp"):
                       as in SIMPLE's Pk_multipoles. No noise is subtracted.
     N_gal             number of galaxies in the catalog
     N_exp             expected number of galaxies, n_bar V from the luminosity function
+    mean_intensity    the intensity that the intensity map is divided by, in I_UNIT
+    intensity_mean    mean of the intensity map over the box, in I_UNIT
     box_size          side lengths of the box in Mpc/h
     k_G, P_G          the generator's Gaussian power spectrum table, in h/Mpc
                       and (Mpc/h)^3 (the same for every seed)
@@ -62,6 +66,9 @@ def run_reference(config, seed):
             "k_G": k_G,
             "P_G": P_G,
         }
+        if lim.run_pk["intensity"] or lim.run_pk["cross"]:
+            results["mean_intensity"] = lim.mean_intensity.to_value(I_UNIT)
+            results["intensity_mean"] = np.mean(lim.intensity_mesh).to_value(I_UNIT)
         for tracer in TRACERS:
             if lim.run_pk[tracer]:
                 k, P0, P2 = lim.Pk_multipoles(tracer=tracer)
