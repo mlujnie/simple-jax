@@ -14,7 +14,7 @@ The automated review helps the human reviewer; it does not replace them.
 | Area | What to look at |
 | --- | --- |
 | Physics and maths | derivations, expectations, model choices |
-| Test design | every planned test exists; thresholds, tolerances and seeds |
+| Test design | every planned test in `validation/TEST_PLAN.md` exists; thresholds, tolerances and seeds |
 | Stored references | any change to `validation/references/` |
 | Code readability | whether the code and its comments can be followed step by step |
 | Review rules and CI | `REVIEW.md`, `CLAUDE.md`, `.github/` |
@@ -77,7 +77,9 @@ Standard:
 * **Physics and maths.** Formulas against the sources above. Anything that
   differs from the paper or from SIMPLE must be explained in the PR.
 * **Test design.** Each new behaviour has a test; each test checks what its
-  name and docstring say; thresholds and tolerances are justified.
+  name and docstring say; thresholds and tolerances are justified. A test
+  that is added or changed has its line in `validation/TEST_PLAN.md` updated,
+  and that line matches what the test does.
 * **Stored references.** A change to `validation/references/` has a line in
   its CHANGELOG with the date, config, commits and reason.
 * **Project rules** (`CLAUDE.md`): tilde notation, the full setup for every

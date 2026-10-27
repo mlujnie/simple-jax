@@ -31,5 +31,8 @@ repository. How pull requests are reviewed is in `REVIEW.md`.
 * A change to `validation/references/` is named in the PR title and in the
   template's "Stored references changed" line, and gets a line in
   `validation/references/CHANGELOG.md`.
+* A PR that adds or changes a planned test updates its line in
+  `validation/TEST_PLAN.md`. A new test that is not in the plan is added
+  there too.
 * Answer every finding of the automated reviewer on the PR: fix it, or say
   why not.
