@@ -50,8 +50,9 @@ def expected(request):
     and cross (cross_P0, _P2, in I_UNIT (Mpc/h)^3); the multipoles of their
     Poisson noise (noise_<tracer>_P0, _P2), where that of n_gal is for a
     noise power of 1 (it is scaled per realization); the mean intensity of
-    the box (I_mean); the mean galaxy density (n_bar); the grid-lognormal P_LN on the rfft half grid; and
-    which bins are below half the Nyquist frequency (low_k)."""
+    the box (I_mean); the mean galaxy density (n_bar); the grid-lognormal
+    P_LN on the rfft half grid; and which bins are below half the Nyquist
+    frequency (low_k)."""
     config = load_config(request.param)
     reference = load_reference(request.param)
     L = reference["box_size"][0][0]
