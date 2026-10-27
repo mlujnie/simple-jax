@@ -32,9 +32,8 @@ The tests come in three tiers, chosen with pytest markers:
 ### Install
 
 1. Install SIMPLE and lognormal_galaxies as in
-   [SIMPLE's README](https://github.com/mlujnie/simple#installation). For now
-   Use SIMPLE at the reference commit, fa5431c (main after PRs #3-#8), or
-   later.
+   [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
+   SIMPLE at the reference commit, 60d4488 (main after PRs #3-#9), or later.
 2. In the same environment, run `pip install -e .` in this folder.
 
 ### Run
