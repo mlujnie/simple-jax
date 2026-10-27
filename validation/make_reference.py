@@ -64,6 +64,8 @@ def make_reference(config_name, overwrite=False):
         raise FileExistsError(f"{filename} exists; pass --overwrite to remake it")
     config = load_config(config_name)
     ensemble = run_ensemble(config, seeds.REFERENCE)
+    # before the file is written: rewriting a stored reference would mark simple-jax dirty
+    versions = code_versions()
 
     os.makedirs(REFERENCE_DIR, exist_ok=True)
     with h5py.File(filename, "w") as f:
@@ -77,7 +79,7 @@ def make_reference(config_name, overwrite=False):
         with open(os.path.join(VALIDATION_DIR, "configs", config_name + ".yaml")) as config_file:
             f.attrs["config"] = config_file.read()
         f.attrs["created"] = datetime.date.today().isoformat()
-        for key, value in code_versions().items():
+        for key, value in versions.items():
             f.attrs[key] = value
     print(f"Wrote {filename}")
 
