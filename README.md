@@ -33,7 +33,9 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
-   SIMPLE at the reference commit, 60d4488 (main after PRs #3-#9), or later.
+   SIMPLE at 2afc46b (main after PRs #3-#10) or later. The stored
+   references were made on 60d4488 (main after #9); #10 changed only the
+   power spectrum model, which the cross-check against `pk_3d_model` needs.
 2. In the same environment, run `pip install -e .` in this folder.
 
 ### Run
