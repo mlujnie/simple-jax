@@ -20,9 +20,10 @@ The automated review helps the human reviewer; it does not replace them.
 | Review rules and CI | `REVIEW.md`, `CLAUDE.md`, `.github/` |
 | Changes to SIMPLE | pull requests to [SIMPLE](https://github.com/mlujnie/simple) itself |
 
-Everything else (citations, units, ported code, plots, numbers, JAX
-numerics, plumbing, dependencies, docs, speed) is left to the automated
-review and CI, with the checks marked "thorough" below.
+No human reviews the other areas (correctness, citations, units, ported
+code, plots, numbers, JAX numerics, plumbing, dependencies, public docs,
+speed). The automated reviewer checks each of them thoroughly, as listed
+below.
 
 ## Instructions for the automated reviewer
 
@@ -38,9 +39,12 @@ Then check the list below, and post:
   2. if the PR changes `REVIEW.md`, `CLAUDE.md` or `.github/`, a line
      **Review rules or CI changed:** followed by the files;
   3. the problems, most severe first, each with `file:line`;
-  4. **For the human reviewer:** the physics, maths and test-design points
+  4. **Areas checked:** one line for each area in "Checked only by the
+     automated review" below: no problems, problems found (see above), not
+     touched by this PR, or could not check (and why);
+  5. **For the human reviewer:** the physics, maths and test-design points
      they should look at, as a short list;
-  5. **Not checked:** anything you could not verify, and why.
+  6. **Not checked:** anything you could not verify, and why.
 
 Say plainly when you are unsure. A finding you could not confirm is marked
 as unconfirmed, not left out and not stated as fact.
@@ -57,23 +61,57 @@ as unconfirmed, not left out and not stated as fact.
 
 ### Checklist
 
-Thorough (open the sources; do not judge from memory):
+#### Checked only by the automated review
 
+No human reviews these areas, so check each one thoroughly: open the code
+and the sources, and do not judge from memory or from the PR description.
+
+* **Correctness.** Bugs, edge cases, array shapes and axes, the Nyquist
+  planes, off-by-one errors in bins, wrong signs, integer division, silent
+  broadcasting.
 * **Citations.** Open every source cited in the diff. Check the authors,
   year, and that the cited equation, section or page says what the code or
   text claims. Report each citation as verified, mismatched, or not opened.
-* **Units and conventions.** Follow each quantity through the changed code:
-  h/Mpc vs 1/Mpc, Mpc/h vs Mpc, FFT normalization, k_N = π N / L, k-bin
-  edges, luminosity and intensity units.
+* **Units and conventions.** Follow each quantity through the changed code
+  and write down its unit at each step: h/Mpc vs 1/Mpc, Mpc/h vs Mpc, FFT
+  normalization, k_N = π N / L, k-bin edges, luminosity and intensity
+  units. Flag every conversion that has no comment.
 * **Ported code and licences.** When code translates lognormal_galaxies,
   SIMPLE or another project, compare it with the original line by line,
   check that a comment names the original file and function, and check that
   the original's licence allows this (this repository is GPL-3.0).
+* **Plots.** For every plot added or changed: axis labels with units;
+  vertical lines at k_N, k_N/2, k_N/3, ... on P(k) comparisons; a caption or
+  nearby text with the full setup (see `CLAUDE.md`) and how the theory P(k)
+  was computed; and the plotted quantity matches the code that makes it.
+* **Numbers in the PR and the docs.** Every number states the code and
+  commit, the tracers and the setup. Where the code or test output allows,
+  check the number itself. Flag vague labels such as "unsmoothed power
+  spectrum" on their own.
+* **JAX numerics.** float64 where precision matters (enabled with
+  `jax_enable_x64`); random keys split and never reused; no Python side
+  effects or value-dependent Python control flow inside `jit`; static
+  arguments and `vmap` axes correct; results agree with the NumPy version
+  to the stated tolerance.
+* **Plumbing.** Config loading, runners, file I/O and command-line options:
+  every option reaches the code it is meant for; defaults match the docs;
+  no hard-coded paths; bad input raises an error instead of passing
+  silently.
+* **Dependencies.** Name every new or changed dependency. It installs on
+  Python 3.8 with numpy 1.x, its licence is compatible with GPL-3.0, and
+  `pyproject.toml` lists it.
+* **Public docs.** The README, docstrings and comments match the code; the
+  README's commands work as written; nothing private (local paths, internal
+  notes, personal names) is added.
+* **Speed and GPU.** No accidental slowdowns: Python loops over cells or
+  particles, repeated `jit` compilation, copies between host and device
+  inside loops. Any speed claim states the hardware and how it was measured.
 
-Standard:
+#### Also reviewed by the human
 
-* **Correctness.** Bugs, edge cases, array shapes and axes, the Nyquist
-  planes, off-by-one errors in bins.
+Check these too, and list in "For the human reviewer" what they should look
+at.
+
 * **Physics and maths.** Formulas against the sources above. Anything that
   differs from the paper or from SIMPLE must be explained in the PR.
 * **Test design.** Each new behaviour has a test; each test checks what its
@@ -82,10 +120,7 @@ Standard:
   and that line matches what the test does.
 * **Stored references.** A change to `validation/references/` has a line in
   its CHANGELOG with the date, config, commits and reason.
-* **Project rules** (`CLAUDE.md`): tilde notation, the full setup for every
-  number and plot, Nyquist lines on P(k) plots, simple and commented code.
-* **JAX numerics.** float64 where needed, random keys never reused, `jit`
-  and `vmap` used correctly.
-* **Dependencies.** Name every new dependency. Python 3.8 with numpy 1.x
-  must keep working.
-* **Docs.** The README and docstrings still match the code.
+* **Code readability and project rules** (`CLAUDE.md`): tilde notation,
+  simple and commented code that can be followed step by step.
+* **Review rules and CI.** Flag every change to `REVIEW.md`, `CLAUDE.md` or
+  `.github/` (summary line 2), and say what it changes.
