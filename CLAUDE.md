@@ -1,0 +1,35 @@
+# Notes for AI assistants
+
+Rules for AI assistants (such as Claude) that write or review code in this
+repository. How pull requests are reviewed is in `REVIEW.md`.
+
+## Code and docs
+
+* Quantities in Fourier space get a tilde, e.g. \tilde{\delta}(\mathbf{k}).
+  The power spectrum P(k) is the exception and gets none.
+* Every number or plot states the code and commit, the tracers, the setup
+  (box, mesh, bins, cosmology, redshift, bias, mask, noise, smoothing) and
+  how the theory P(k) was computed. "Unsmoothed power spectrum" on its own
+  is not enough.
+* Power spectrum comparison plots show vertical lines at the Nyquist
+  frequency k_N and at k_N/2, k_N/3, ...
+* Cite a source wherever a journal article would, and only sources whose
+  details you have checked. Mark anything uncertain, inferred or unverified
+  as such.
+* Keep the code as simple and short as possible, and comment what it does,
+  so that a reader can follow every step.
+* Python 3.8 with numpy 1.x must keep working: the current SIMPLE needs
+  Python 3.8 for pmesh.
+
+## Pull requests
+
+* One idea per pull request.
+* Fill in every section of the PR template (`.github/pull_request_template.md`).
+  "Human review" points the human reviewer to the areas listed in
+  `REVIEW.md`; "AI review" says what the automated reviewer should check
+  closely.
+* A change to `validation/references/` is named in the PR title and in the
+  template's "Stored references changed" line, and gets a line in
+  `validation/references/CHANGELOG.md`.
+* Answer every finding of the automated reviewer on the PR: fix it, or say
+  why not.

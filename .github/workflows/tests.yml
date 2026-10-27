@@ -1,0 +1,41 @@
+# Runs the fast tests on every pull request and on every push to main.
+# The statistical and full tiers need lognormal_galaxies and run by hand.
+name: Fast tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  fast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0  # all branches, so main can be compared below
+
+      # Python 3.8 with numpy 1.x, as in the environment of the current SIMPLE.
+      # uv downloads Python 3.8, which the runner images no longer include.
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install simple-jax in Python 3.8
+        run: |
+          uv venv --python 3.8
+          uv pip install -e .
+
+      # SIMPLE itself is not installed, so the tests that need it are skipped.
+      - name: Run the fast tests
+        run: .venv/bin/python -m pytest -m fast
+
+      # Shows a warning on the PR when the stored references change.
+      - name: Flag changes to the stored references
+        if: github.event_name == 'pull_request'
+        run: |
+          changed=$(git diff --name-only origin/${{ github.base_ref }}...HEAD -- validation/references/)
+          if [ -n "$changed" ]; then
+            echo "::warning title=Stored references changed::$(echo $changed)"
+          fi
