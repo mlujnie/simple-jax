@@ -14,3 +14,7 @@ with, and why.
   rises by 0.080%, the intensity P(k) by 0.16% and the cross P(k) by 0.080%;
   the n_gal entries are bit-identical. lognormal_galaxies bb7334c,
   simple-jax cbd5824.
+- 2026-10-27 realspace_masked: first reference, SIMPLE 2afc46b,
+  lognormal_galaxies bb7334c, simple-jax 436729f. Same seeds as the
+  realspace_unsmoothed reference, so the catalogs and the N_gal and mean
+  intensity entries are the same; only the P(k) entries carry the mask.

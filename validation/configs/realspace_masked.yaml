@@ -1,0 +1,56 @@
+# Config 2: config 1 (realspace_unsmoothed) with a HETDEX-like observation
+# mask, and nothing else changed. Its P(k) is tested against the
+# grid-lognormal expectation convolved with the mask's window function.
+#
+# The mask (inputs/hetdex_like_mask_64.h5, made by python -m validation.mask)
+# is the mask of the SIMPLE paper's validation, made with its seed 0 on a sky
+# grid of 1 Mpc/h cells and averaged over 8 x 8 of them onto this 64^3 grid.
+# It is the same in every slice along the line of sight. Its mean is 0.169
+# and the mean of its square 0.0367.
+#
+# File names starting with "inputs/" are relative to the validation folder.
+# seed_lognormal, out_dir and outfile_prefix are set by validation/backends.py.
+
+verbose : False
+redshift : 2.224537598696936
+bias : 1.5
+box_size : 'np.array([512, 512, 512]) * u.Mpc / cosmo.h'
+N_mesh : [64, 64, 64]
+single_redshift : False
+RSD : False
+obs_mask : 'inputs/hetdex_like_mask_64.h5'
+
+# luminosity function, all galaxies
+luminosity_function : 'inputs/luminosity_function_example.csv'
+luminosity_unit : '1e42 * u.erg / u.s'
+Lmin : '(1e41 * u.erg / u.s)'
+Lmax : '(np.inf * u.erg / u.s)'
+galaxy_selection :
+  intensity : 'all'
+  n_gal : 'all'
+
+# line, no smoothing
+lambda_restframe : '1215.67 * u.angstrom'
+brightness_temperature : False
+do_spectral_smooth : False
+do_spectral_tophat_smooth : False
+do_angular_smooth : False
+sigma_beam : '0 * u.arcsec'
+dlambda : '2.38 * u.angstrom'
+footprint_radius : '9 * u.arcmin'
+
+# power spectra
+run_pk :
+  intensity : True
+  n_gal : True
+  cross : True
+kmin : 0.01
+kmax : 0.39
+nkbin : 37
+
+# cosmology and input P(k) for lognormal_galaxies
+calc_pk_lognormal : False
+cosmology : 'inputs/example_cosmology.ecsv'
+lnAs : 3.094
+n_s : 0.9645
+input_pk_filename : 'inputs/example_pk.dat'

@@ -33,9 +33,10 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
-   SIMPLE at 2afc46b (main after PRs #3-#10) or later. The stored
-   references were made on 60d4488 (main after #9); #10 changed only the
-   power spectrum model, which the cross-check against `pk_3d_model` needs.
+   SIMPLE at b059471 (main after PRs #3-#11) or later. The reference of
+   config 1 was made on 60d4488 (main after #9), that of the masked config
+   on 2afc46b; #10 and #11 changed only the power spectrum model, which the
+   cross-check against `pk_3d_model` needs.
 2. In the same environment, run `pip install -e .` in this folder.
 
 ### Run
@@ -71,7 +72,11 @@ They are only remade on purpose (`--overwrite`), with a line in
       expectation.py  expected P(k) of a lognormal_galaxies catalog on its grid,
                     and SIMPLE's binning
       intensity.py  expected line intensity of each slice along the line of sight
-      configs/      the configs, as SIMPLE input files
-      inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b)
+      mask.py       the HETDEX-like mask of the masked config (python -m validation.mask
+                    writes inputs/hetdex_like_mask_64.h5)
+      configs/      the configs, as SIMPLE input files: realspace_unsmoothed (config 1)
+                    and realspace_masked (config 1 with the mask)
+      inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
+                    and the mask
       references/   the stored references, one HDF5 file per config
       tests/        the tests; conftest.py adds --pipeline and --generator

@@ -84,8 +84,8 @@ def line_weights(config):
     I       mean intensity of each slice along the line of sight, (n,): the
             average of K(z) rho_L over the slice, because the galaxies are
             spread evenly within their cells
-    shot_I  Poisson noise power of the intensity map, average of K(z)^2 over
-            the box times rho_L2, in I_UNIT^2 (Mpc/h)^3
+    shot_I  Poisson noise power of the intensity map in each slice, (n,): the
+            average of K(z)^2 over the slice times rho_L2, in I_UNIT^2 (Mpc/h)^3
     n_bar   mean galaxy density from the luminosity function, in (h/Mpc)^3
     """
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
@@ -99,6 +99,6 @@ def line_weights(config):
     h = cosmo.h
     return {
         "I": K.mean(axis=1) * rho_L,
-        "shot_I": np.mean(K**2) * rho_L2 * h**3,  # Mpc^3 = h^3 (Mpc/h)^3
+        "shot_I": np.mean(K**2, axis=1) * rho_L2 * h**3,  # Mpc^3 = h^3 (Mpc/h)^3
         "n_bar": n_bar / h**3,
     }
