@@ -4,17 +4,20 @@ A galaxy of luminosity L at redshift z adds the specific intensity
 
     I_lambda = K(z) L / V_cell,   K(z) = c / (4 pi lambda_0 H(z) (1 + z)^2 sr)
 
-to its cell, where lambda_0 is the rest-frame wavelength of the line. So the
-mean intensity at redshift z is K(z) rho_L, where rho_L = int L phi(L) dL is
-the comoving luminosity density. For I_nu this is the usual
-I_nu = c rho_L / (4 pi nu_0 H(z)) (Bernal & Kovetz 2022, A&ARv 30, 5,
-Eq. 1), and I_lambda = I_nu c / lambda_obs^2 with lambda_obs = lambda_0 (1 + z).
+to its cell, where lambda_0 is the rest-frame wavelength of the line
+(Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4, Eq. 4). So the mean
+intensity at redshift z is K(z) rho_L, where rho_L = int L phi(L) dL is the
+comoving luminosity density.
 
 The box spans a range of redshifts along the line of sight (the x axis), so
 the mean intensity changes from slice to slice: in config 1 by a factor 1.8.
-SIMPLE divides the map by one mean intensity for the whole box, so the
-fluctuations are weighted by the mean intensity of their slice, and the
-expected power spectrum is that of w(x) delta(x) (see grid_lognormal_pk).
+The expected power spectrum then has this mean intensity in its window
+function (same paper, Eqs. 11 and 13, as in SIMPLE's
+pk_3d_model.get_intensity_model). Here it is evaluated on the grid with the
+grid-lognormal P_LN (see grid_lognormal_pk). The mean intensities are computed
+here without SIMPLE's code, so that an error in SIMPLE's
+mean_intensity_per_redshift, which both its map and its model use, cannot
+cancel in the tests.
 """
 import astropy.constants as const
 import astropy.units as u

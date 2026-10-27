@@ -8,11 +8,12 @@ the bins below half the Nyquist frequency are tested (18 bins): with 50
 realizations, Hotelling's test fails a correct code too often when the number
 of bins comes close to the number of realizations.
 
-The intensity map is divided by one mean intensity for the whole box, but the
-mean intensity of a slice changes with its redshift along the line of sight
-(validation/intensity.py). So the intensity and cross power spectra are
-tested in physical units, against the expectation for fluctuations weighted
-by the mean intensity I(x) of their slice.
+The mean intensity of a slice changes with its redshift along the line of
+sight (validation/intensity.py). So the intensity and cross power spectra are
+tested in physical units, against the model of the SIMPLE paper (Lujan
+Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4, Eqs. 11 and 13), whose window
+function contains the mean intensity I(x) of each slice, evaluated on the grid
+with the grid-lognormal P_LN.
 """
 import numpy as np
 import pytest

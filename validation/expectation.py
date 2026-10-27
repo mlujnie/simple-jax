@@ -53,6 +53,9 @@ def grid_lognormal_pk(P_G, box_size, n, w1=None, w2=None):
     R(r_x) = (1/n) sum_a w1[a + r_x] w2[a] (periodic, like the grid), so
 
         P(k) = V_c sum_r R(r_x) [exp(xi_G(r)) - 1] exp(-i k.r).
+
+    This is the convolution with the window function in Eqs. 11 and 13 of
+    Lujan Niemeyer, Bernal & Komatsu (2023, ApJ 958, 4), done in real space.
     """
     V = box_size**3
     N_cells = n**3
