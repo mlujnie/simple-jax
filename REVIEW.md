@@ -7,7 +7,8 @@ Every pull request to SIMPLE-JAX gets three checks before it is merged:
    which follows the instructions below,
 3. a human review of the areas in the next table.
 
-The automated review helps the human reviewer; it does not replace them.
+The automated review checks every area, including the ones the human
+reviewer checks; it helps the human reviewer and does not replace them.
 
 ## What the human reviewer checks
 
@@ -20,10 +21,11 @@ The automated review helps the human reviewer; it does not replace them.
 | Review rules and CI | `REVIEW.md`, `CLAUDE.md`, `.github/` |
 | Changes to SIMPLE | pull requests to [SIMPLE](https://github.com/mlujnie/simple) itself |
 
-No human reviews the other areas (correctness, citations, units, ported
-code, plots, numbers, JAX numerics, plumbing, dependencies, public docs,
-speed). The automated reviewer checks each of them thoroughly, as listed
-below.
+The automated reviewer checks these areas thoroughly as well (changes to
+SIMPLE need the same workflow in the SIMPLE repository). No human
+reviews the other areas (correctness, citations, units, ported code,
+plots, numbers, JAX numerics, plumbing, dependencies, public docs, speed),
+so for them the automated review is the only check.
 
 ## Instructions for the automated reviewer
 
@@ -39,9 +41,9 @@ Then check the list below, and post:
   2. if the PR changes `REVIEW.md`, `CLAUDE.md` or `.github/`, a line
      **Review rules or CI changed:** followed by the files;
   3. the problems, most severe first, each with `file:line`;
-  4. **Areas checked:** one line for each area in "Checked only by the
-     automated review" below: no problems, problems found (see above), not
-     touched by this PR, or could not check (and why);
+  4. **Areas checked:** one line for each area in the checklist below,
+     in both groups: no problems, problems found (see above), not touched
+     by this PR, or could not check (and why);
   5. **For the human reviewer:** the physics, maths and test-design points
      they should look at, as a short list;
   6. **Not checked:** anything you could not verify, and why.
@@ -61,10 +63,10 @@ as unconfirmed, not left out and not stated as fact.
 
 ### Checklist
 
-#### Checked only by the automated review
+Check every area in both groups thoroughly: open the code and the
+sources, and do not judge from memory or from the PR description.
 
-No human reviews these areas, so check each one thoroughly: open the code
-and the sources, and do not judge from memory or from the PR description.
+#### Checked only by the automated review
 
 * **Correctness.** Bugs, edge cases, array shapes and axes, the Nyquist
   planes, off-by-one errors in bins, wrong signs, integer division, silent
@@ -109,18 +111,28 @@ and the sources, and do not judge from memory or from the PR description.
 
 #### Also reviewed by the human
 
-Check these too, and list in "For the human reviewer" what they should look
-at.
+Check these as thoroughly as the group above. In "For the human reviewer",
+list what the human should look at, and what you found.
 
-* **Physics and maths.** Formulas against the sources above. Anything that
-  differs from the paper or from SIMPLE must be explained in the PR.
-* **Test design.** Each new behaviour has a test; each test checks what its
-  name and docstring say; thresholds and tolerances are justified. A test
-  that is added or changed has its line in `validation/TEST_PLAN.md` updated,
-  and that line matches what the test does.
-* **Stored references.** A change to `validation/references/` has a line in
-  its CHANGELOG with the date, config, commits and reason.
-* **Code readability and project rules** (`CLAUDE.md`): tilde notation,
-  simple and commented code that can be followed step by step.
+* **Physics and maths.** Re-derive each new or changed formula step by step
+  from the sources above, and compare it with SIMPLE's implementation
+  (for example `pk_3d_model.py`). Check limiting cases (e.g. k → 0, the
+  linear limit) and that both sides of each equation have the same units.
+  Anything that differs from the paper or from SIMPLE must be explained in
+  the PR.
+* **Test design.** Compare `validation/TEST_PLAN.md` with the tests: every
+  test marked done exists and tests what its line says, and a test that is
+  added or changed has its line updated. For each new test, ask whether it
+  would fail if the code it tests were wrong; name a plausible bug it would
+  miss. Thresholds and tolerances are justified (for statistical tests, by
+  how often a correct code fails), and seed lists stay disjoint.
+* **Stored references.** A change to `validation/references/` was made with
+  `make_reference.py`, has a line in its CHANGELOG with the date, config,
+  commits and reason, and every change in the stored values is explained.
+* **Code readability and project rules** (`CLAUDE.md`). Each step can be
+  followed from the code and its comments; no abstraction or line that is
+  not needed; tilde notation.
 * **Review rules and CI.** Flag every change to `REVIEW.md`, `CLAUDE.md` or
-  `.github/` (summary line 2), and say what it changes.
+  `.github/` (summary line 2), say what it changes, and say plainly if it
+  weakens a check: an area removed, a test skipped, or the reviewer given
+  more permissions.
