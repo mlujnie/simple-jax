@@ -71,7 +71,11 @@ They are only remade on purpose (`--overwrite`), with a line in
       expectation.py  expected P(k) of a lognormal_galaxies catalog on its grid,
                     and SIMPLE's binning
       intensity.py  expected line intensity of each slice along the line of sight
-      configs/      the configs, as SIMPLE input files
-      inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b)
+      mask.py       the HETDEX-like mask of the masked config (python -m validation.mask
+                    writes inputs/hetdex_like_mask_64.h5)
+      configs/      the configs, as SIMPLE input files: realspace_unsmoothed (config 1)
+                    and realspace_masked (config 1 with the mask)
+      inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
+                    and the mask
       references/   the stored references, one HDF5 file per config
       tests/        the tests; conftest.py adds --pipeline and --generator

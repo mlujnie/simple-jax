@@ -55,14 +55,17 @@ def test_binning_matches_simple():
         np.testing.assert_allclose(a, b, rtol=1e-12)
 
 
-def test_weighted_fields_against_mocks():
-    # Independent numpy mocks of the intensity and galaxy maps of config 1,
-    # on a small grid: a lognormal field, Poisson galaxies spread evenly in
-    # their cells, random luminosities, and a strong trend K(x) of the
-    # intensity per luminosity along the line of sight. The intensity map is
-    # divided by one mean for the box and each slice's mean is subtracted,
-    # as in SIMPLE. Their mean power spectra must match grid_lognormal_pk
-    # with weights, and not the unweighted one.
+def test_masked_fields_against_mocks():
+    # Independent numpy mocks of the intensity and galaxy maps of a masked
+    # config, on a small grid: a lognormal field normalized by its own
+    # variance (as lognormal_galaxies does), Poisson galaxies spread evenly in
+    # their cells, random luminosities, a strong trend K(x) of the intensity
+    # per luminosity along the line of sight, and a mask that changes across
+    # the slices. As in SIMPLE, the intensity map is divided by one mean for
+    # the box, each slice's mean is subtracted, and then both maps are
+    # multiplied by the mask. Their mean power spectra must match
+    # expected_multipoles, with the k_perp = 0 modes removed before the
+    # window, for the signal and for the Poisson noise.
     L, n, n_real = 256.0, 16, 2000
     V, h = L**3, L / n
     Vc = h**3
@@ -71,45 +74,52 @@ def test_weighted_fields_against_mocks():
     L1, L2 = np.exp(s**2 / 2), np.exp(2 * s**2)
     K = lambda x: (1 + 0.6 * x / L) ** -2.5
     bins = (0.02, 0.19, 8)
+    rng = np.random.default_rng(0)
+    # half of the sky columns observed, with weights from 0.5 to 1.5
+    W = (rng.uniform(size=(n, n)) < 0.5) * rng.uniform(0.5, 1.5, size=(n, n))
 
     k, mu, k_perp = expectation.k_grid(L, n)
     P_G_grid = np.where(k > 0, P_G(np.where(k > 0, k, 1.0)), 0.0)
-    sigma2 = np.fft.irfftn(P_G_grid, s=(n, n, n))[0, 0, 0] * n**3 / V  # xi_G(0)
     I_bar = np.mean(K((np.arange(n) + 0.5) * h)) * n_bar * L1   # mean over the slice centres
-    rng = np.random.default_rng(0)
     results = []
     for _ in range(n_real):
         G = np.fft.irfftn(np.fft.rfftn(rng.standard_normal((n, n, n))) * np.sqrt(P_G_grid * n**3 / V),
                           s=(n, n, n))
-        counts = rng.poisson(n_bar * Vc * np.exp(G - sigma2 / 2))
+        counts = rng.poisson(n_bar * Vc * np.exp(G - np.mean(G**2) / 2))
         cell = np.repeat(np.arange(n**3), counts.ravel())
         x = (cell // n**2 + rng.uniform(size=cell.size)) * h   # x is axis 0
         lum = rng.lognormal(0.0, s, size=cell.size)
         F_I = np.bincount(cell, K(x) * lum / Vc, minlength=n**3).reshape(n, n, n) / I_bar
-        F_I -= F_I.mean(axis=(1, 2))[:, None, None]
-        F_g = counts / (n_bar * Vc) - 1
+        F_I = (F_I - F_I.mean(axis=(1, 2))[:, None, None]) * W
+        F_g = (counts / (n_bar * Vc) - 1) * W
         t_I, t_g = np.fft.rfftn(F_I) / n**3, np.fft.rfftn(F_g) / n**3
-        P_I = expectation.bin_multipoles(V * np.abs(t_I) ** 2, k, mu, *bins)
-        P_X = expectation.bin_multipoles(V * np.real(t_I * np.conj(t_g)), k, mu, *bins)
-        results.append(np.concatenate([P_I[1], P_I[2], P_X[1], P_X[2]]))
+        P = [V * np.abs(t_I) ** 2, V * np.abs(t_g) ** 2, V * np.real(t_I * np.conj(t_g))]
+        results.append(np.concatenate([expectation.bin_multipoles(p, k, mu, *bins)[1:] for p in P]).ravel())
     results = np.array(results)
 
-    # weights: K averaged over each slice, times n_bar <L> / I_bar
+    # weights along the line of sight: K averaged over each slice, times n_bar <L> / I_bar
     x_sub = (np.arange(n)[:, None] + (np.arange(64) + 0.5) / 64) * h
-    w = K(x_sub).mean(axis=1) * n_bar * L1 / I_bar
-    shot_I = np.mean(K(x_sub) ** 2) * n_bar * L2 / I_bar**2
-    shot_X = np.mean(w) / n_bar
-    _, Wp0, Wp2 = expectation.bin_multipoles((k_perp > 0) * 1.0, k, mu, *bins)
+    w = (K(x_sub).mean(axis=1) * n_bar * L1 / I_bar)[:, None, None]
+    shot_I = (np.mean(K(x_sub) ** 2, axis=1) * n_bar * L2 / I_bar**2)[:, None, None]
+    P_LN, white = expectation.grid_lognormal_pk(P_G, L, n), np.ones_like(k)
 
-    _, P0, P2 = expectation.expected_multipoles(P_G, L, n, *bins, True)
-    X0, X2 = np.mean(w) * P0, np.mean(w) * P2  # the galaxy map has weight 1
+    def expected(removed):
+        # signal plus Poisson noise; the galaxy map loses only k = 0, and its noise nothing
+        def E(P, removed, W1, W2=None):
+            return np.ravel(expectation.expected_multipoles(P, L, *bins, removed, W1, W2)[1:])
+        return np.concatenate([
+            E(P_LN, removed, W * w) + E(white, removed, W * np.sqrt(shot_I)),
+            E(P_LN, k == 0, W) + E(white, False, W) / n_bar,
+            E(P_LN, removed, W * w, W) + E(white, removed, W * w / n_bar, W)])
 
-    def expected(w_I):
-        _, I0, I2 = expectation.expected_multipoles(P_G, L, n, *bins, True, w_I)
-        return np.concatenate([I0 + shot_I * Wp0, I2 + shot_I * Wp2,
-                               X0 + shot_X * Wp0, X2 + shot_X * Wp2])
-
-    assert stats.hotelling(results, expected(w))[1] > stats.ALPHA
-    # the unweighted expectation, mean(w)^2 P_LN for the intensity, is rejected
-    naive = expected(np.full(n, np.mean(w)))
-    assert stats.hotelling(results, naive)[1] < 1e-10
+    assert stats.hotelling(results, expected(k_perp == 0))[1] > stats.ALPHA
+    # removing the k_perp = 0 modes after the window instead is rejected
+    def removed_after(P, W1, W2=None):
+        P = expectation.convolve_window(np.where(k == 0, 0.0, P), W1, W1 if W2 is None else W2)
+        return np.ravel(expectation.bin_multipoles(np.where(k_perp == 0, 0.0, P), k, mu, *bins)[1:])
+    after = expected(k_perp == 0)
+    after[:16] = removed_after(P_LN, W * w) + removed_after(white, W * np.sqrt(shot_I))
+    assert stats.hotelling(results[:, :16], after[:16])[1] < 1e-10
+    # without the weights w, the expectation is rejected too
+    w = np.mean(w)
+    assert stats.hotelling(results, expected(k_perp == 0))[1] < 1e-10
