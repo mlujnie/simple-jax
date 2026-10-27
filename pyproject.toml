@@ -8,8 +8,9 @@ version = "0.0.1"
 description = "A JAX port of SIMPLE, and its validation against the current code"
 readme = "README.md"
 license = {file = "LICENSE"}
-# The validation code also runs in the environment of the current SIMPLE,
-# which needs Python 3.8 for pmesh, so it must not use newer Python or numpy 2.
+# The validation code runs both in the environment of the current SIMPLE,
+# which needs Python 3.8 with numpy 1.x for pmesh, and in a recent Python with
+# numpy 2 next to the JAX code, so it must work in both.
 requires-python = ">=3.8"
 dependencies = ["numpy", "scipy", "astropy", "h5py", "pyyaml", "pytest"]
 

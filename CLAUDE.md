@@ -18,8 +18,10 @@ repository. How pull requests are reviewed is in `REVIEW.md`.
   as such.
 * Keep the code as simple and short as possible, and comment what it does,
   so that a reader can follow every step.
-* Python 3.8 with numpy 1.x must keep working: the current SIMPLE needs
-  Python 3.8 for pmesh.
+* Python versions. The JAX code targets a recent Python with numpy 2. The
+  validation code (`validation/`) must work in both Python 3.8 with numpy
+  1.x, next to the current SIMPLE (which needs 3.8 for pmesh), and the
+  recent Python, next to the JAX code. CI runs the fast tests in both.
 
 ## Pull requests
 

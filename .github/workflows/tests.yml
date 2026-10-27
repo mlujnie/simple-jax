@@ -9,22 +9,30 @@ on:
 
 jobs:
   fast:
+    # The validation code must work in both Pythons (see CLAUDE.md):
+    # 3.8 with numpy 1.x, as next to the current SIMPLE, and a recent
+    # Python with numpy 2, as next to the JAX code.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.12"]
+    name: fast (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0  # all branches, so main can be compared below
 
-      # Python 3.8 with numpy 1.x, as in the environment of the current SIMPLE.
-      # uv downloads Python 3.8, which the runner images no longer include.
+      # uv downloads the Python version, including 3.8, which the runner
+      # images no longer include.
       - name: Install uv
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Install simple-jax in Python 3.8
+      - name: Install simple-jax in Python ${{ matrix.python }}
         run: |
-          uv venv --python 3.8
+          uv venv --python ${{ matrix.python }}
           uv pip install -e .
 
       # SIMPLE itself is not installed, so the tests that need it are skipped.
@@ -33,7 +41,7 @@ jobs:
 
       # Shows a warning on the PR when the stored references change.
       - name: Flag changes to the stored references
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && matrix.python == '3.8'
         run: |
           changed=$(git diff --name-only origin/${{ github.base_ref }}...HEAD -- validation/references/)
           if [ -n "$changed" ]; then

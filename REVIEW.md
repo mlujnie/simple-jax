@@ -99,9 +99,9 @@ sources, and do not judge from memory or from the PR description.
   every option reaches the code it is meant for; defaults match the docs;
   no hard-coded paths; bad input raises an error instead of passing
   silently.
-* **Dependencies.** Name every new or changed dependency. It installs on
-  Python 3.8 with numpy 1.x, its licence is compatible with GPL-3.0, and
-  `pyproject.toml` lists it.
+* **Dependencies.** Name every new or changed dependency. It installs in
+  the Python versions its code must run in (see `CLAUDE.md`), its licence
+  is compatible with GPL-3.0, and `pyproject.toml` lists it.
 * **Public docs.** The README, docstrings and comments match the code; the
   README's commands work as written; nothing private (local paths, internal
   notes, personal names) is added.

@@ -22,6 +22,7 @@ import astropy.constants as const
 import astropy.units as u
 import numpy as np
 from astropy.cosmology import Cosmology
+from scipy.integrate import trapezoid
 from scipy.interpolate import interp1d
 from scipy.optimize import brentq
 
@@ -56,7 +57,7 @@ def luminosity_moments(config):
     # integrate over ln L, on a grid much finer than the table
     ln_L = np.linspace(np.log(Lmin), np.log(Lmax), 200001)
     phi = np.exp(log_phi(ln_L))
-    return [np.trapz(np.exp((m + 1) * ln_L) * phi, ln_L) * L_unit**m for m in (0, 1, 2)]
+    return [trapezoid(np.exp((m + 1) * ln_L) * phi, ln_L) * L_unit**m for m in (0, 1, 2)]
 
 
 def slice_redshifts(config, cosmo, n_sub=32):
