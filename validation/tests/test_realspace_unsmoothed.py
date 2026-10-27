@@ -46,16 +46,15 @@ def expected():
     I = line["I"]
 
     k, E0, E2 = expectation.expected_multipoles(P_G, L, n, *bins)
-    _, I0, I2 = expectation.expected_multipoles(P_G, L, n, *bins, remove_k_perp_0=True,
-                                                w1=I, w2=I)
-    _, X0, X2 = expectation.expected_multipoles(P_G, L, n, *bins, remove_k_perp_0=True,
-                                                w1=I, w2=np.ones(n))
+    _, I0, I2 = expectation.expected_multipoles(P_G, L, n, *bins, remove_k_perp_0=True, w=I)
+    # the galaxy map has weight 1, so the cross spectrum is mean(I) P_LN
+    _, X0, X2 = expectation.expected_multipoles(P_G, L, n, *bins, remove_k_perp_0=True)
     k_grid, mu, k_perp = expectation.k_grid(L, n)
     _, W0, W2 = expectation.bin_multipoles(np.ones_like(k_grid), k_grid, mu, *bins)
     _, Wp0, Wp2 = expectation.bin_multipoles((k_perp > 0) * 1.0, k_grid, mu, *bins)
     k_Nyquist = np.pi * n / L
     return {"n_gal_P0": E0, "n_gal_P2": E2, "intensity_P0": I0, "intensity_P2": I2,
-            "cross_P0": X0, "cross_P2": X2, "W0": W0, "W2": W2, "Wp0": Wp0, "Wp2": Wp2,
+            "cross_P0": np.mean(I) * X0, "cross_P2": np.mean(I) * X2, "W0": W0, "W2": W2, "Wp0": Wp0, "Wp2": Wp2,
             "I_mean": np.mean(I), "shot_I": line["shot_I"], "n_bar": line["n_bar"],
             "P_LN": expectation.grid_lognormal_pk(P_G, L, n), "low_k": k < k_Nyquist / 2}
 

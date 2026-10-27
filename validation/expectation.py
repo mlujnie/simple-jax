@@ -43,19 +43,22 @@ def k_grid(box_size, n):
     return k, mu, k_perp
 
 
-def grid_lognormal_pk(P_G, box_size, n, w1=None, w2=None):
+def grid_lognormal_pk(P_G, box_size, n, w=None):
     """Expected power spectrum of the lognormal density field on the n^3 grid,
     without shot noise, on the rfft half grid. P_G is a function of |k|.
 
-    With weights w1 and w2 (one per slice along the line of sight), it is
-    instead the expected cross power spectrum of the fields w1 delta and
-    w2 delta. Their correlation function is R(r_x) [exp(xi_G(r)) - 1], with
-    R(r_x) = (1/n) sum_a w1[a + r_x] w2[a] (periodic, like the grid), so
+    With weights w (one per slice along the line of sight), it is instead
+    the expected power spectrum of the field w delta. Its correlation
+    function is R(r_x) [exp(xi_G(r)) - 1], with
+    R(r_x) = (1/n) sum_a w[a + r_x] w[a] (periodic, like the grid), so
 
         P(k) = V_c sum_r R(r_x) [exp(xi_G(r)) - 1] exp(-i k.r).
 
     This is the convolution with the window function in Eqs. 11 and 13 of
     Lujan Niemeyer, Bernal & Komatsu (2023, ApJ 958, 4), done in real space.
+    It is not mean(w)^2 times P_LN, nor mean(w^2) times P_LN, because R(r_x)
+    changes with r_x. The cross power spectrum of w delta with delta is
+    exactly mean(w) P_LN.
     """
     V = box_size**3
     N_cells = n**3
@@ -64,9 +67,9 @@ def grid_lognormal_pk(P_G, box_size, n, w1=None, w2=None):
     # xi_G(r) = (1/V) sum_k P_G e^{ik.r}; irfftn includes a factor 1/N_cells
     xi_G = np.fft.irfftn(P_G_grid, s=(n, n, n)) * (N_cells / V)
     xi = np.expm1(xi_G)
-    if w1 is not None:
-        # np.roll(w1, -r)[a] = w1[a + r]; axis 0 of xi is r_x
-        R = np.array([np.mean(np.roll(w1, -r) * w2) for r in range(n)])
+    if w is not None:
+        # np.roll(w, -r)[a] = w[a + r]; axis 0 of xi is r_x
+        R = np.array([np.mean(np.roll(w, -r) * w) for r in range(n)])
         xi = R[:, None, None] * xi
     # P_LN(k) = V_c sum_r [exp(xi_G) - 1] e^{-ik.r}, with V_c = V / N_cells
     return np.fft.rfftn(xi).real * (V / N_cells)
@@ -86,19 +89,18 @@ def bin_multipoles(P, k, mu, kmin, kmax, nkbin):
     return mean(k), mean(P), 5 * mean(P * L2)
 
 
-def expected_multipoles(P_G, box_size, n, kmin, kmax, nkbin, remove_k_perp_0=False,
-                        w1=None, w2=None):
+def expected_multipoles(P_G, box_size, n, kmin, kmax, nkbin, remove_k_perp_0=False, w=None):
     """Expected monopole and quadrupole of a real-space lognormal_galaxies
     catalog painted on its own grid, without shot noise. Returns the mean k,
-    P0 and P2 in SIMPLE's bins. w1 and w2 are weights along the line of
-    sight, as in grid_lognormal_pk.
+    P0 and P2 in SIMPLE's bins. w are weights along the line of sight, as in
+    grid_lognormal_pk.
 
     The modes that SIMPLE's estimator removes are zero here too, and still
     count in the bin means: k = 0 for n_gal, and every mode with k_perp = 0
     for intensity and cross (remove_k_perp_0=True), because those subtract
     the mean of each slice along the line of sight.
     """
-    P = grid_lognormal_pk(P_G, box_size, n, w1, w2)
+    P = grid_lognormal_pk(P_G, box_size, n, w)
     k, mu, k_perp = k_grid(box_size, n)
     P[k == 0] = 0.0
     if remove_k_perp_0:

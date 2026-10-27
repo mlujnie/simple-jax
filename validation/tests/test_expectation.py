@@ -101,13 +101,15 @@ def test_weighted_fields_against_mocks():
     shot_X = np.mean(w) / n_bar
     _, Wp0, Wp2 = expectation.bin_multipoles((k_perp > 0) * 1.0, k, mu, *bins)
 
-    def expected(w1, w2):
-        _, I0, I2 = expectation.expected_multipoles(P_G, L, n, *bins, True, w1, w2)
-        _, X0, X2 = expectation.expected_multipoles(P_G, L, n, *bins, True, w1, np.ones(n))
+    _, P0, P2 = expectation.expected_multipoles(P_G, L, n, *bins, True)
+    X0, X2 = np.mean(w) * P0, np.mean(w) * P2  # the galaxy map has weight 1
+
+    def expected(w_I):
+        _, I0, I2 = expectation.expected_multipoles(P_G, L, n, *bins, True, w_I)
         return np.concatenate([I0 + shot_I * Wp0, I2 + shot_I * Wp2,
                                X0 + shot_X * Wp0, X2 + shot_X * Wp2])
 
-    assert stats.hotelling(results, expected(w, w))[1] > stats.ALPHA
+    assert stats.hotelling(results, expected(w))[1] > stats.ALPHA
     # the unweighted expectation, mean(w)^2 P_LN for the intensity, is rejected
-    naive = expected(np.full(n, np.mean(w)), np.full(n, np.mean(w)))
+    naive = expected(np.full(n, np.mean(w)))
     assert stats.hotelling(results, naive)[1] < 1e-10
