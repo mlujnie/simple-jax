@@ -15,9 +15,8 @@ The expected power spectrum then has this mean intensity in its window
 function (same paper, Eqs. 11 and 13, as in SIMPLE's
 pk_3d_model.get_intensity_model). Here it is evaluated on the grid with the
 grid-lognormal P_LN (see grid_lognormal_pk). The mean intensities are computed
-here without SIMPLE's code, so that an error in SIMPLE's
-mean_intensity_per_redshift, which both its map and its model use, cannot
-cancel in the tests.
+here without SIMPLE's code, so that the mean of SIMPLE's intensity map can be
+tested against them.
 """
 import astropy.constants as const
 import astropy.units as u
