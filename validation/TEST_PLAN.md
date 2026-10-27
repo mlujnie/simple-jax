@@ -44,7 +44,7 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 | Sky-subtraction transfer function | fixed noise-free mesh: ratio = (1 − 2 jinc(k_perp R))², as `D_sq_tophat_of_k` | fast | planned |
 | Noise cube | per-slice std vs `sigma_noise(z)`, mean ≈ 0, flat noise power S̄ V; scalar, table and HDF5-mesh `sigma_noise` | stat | planned |
 | Estimator and binning | `Pk_multipoles` and `bin_scipy` on a fixed Gaussian field and on one planted mode; mode counts per bin | fast | planned |
-| Mask | masked P(k) on fixed meshes vs reference; masked ensemble vs the window-convolved model | fast + stat | partial: ensemble vs the window-convolved model done for `realspace_masked` (`test_multipole`); stored mask (`test_mask.py`); fixed-mesh test planned. `pk_3d_model` adds the intensity and cross noise after the window (strict xfail in `test_noise_matches_pk_3d_model`) |
+| Mask | masked P(k) on fixed meshes vs reference; masked ensemble vs the window-convolved model | fast + stat | partial: ensemble vs the window-convolved model done for `realspace_masked` (`test_multipole`); stored mask (`test_mask.py`); fixed-mesh test planned. `pk_3d_model` (SIMPLE b059471 or later) agrees with the masked expectation, noise included (`test_noise_matches_pk_3d_model`) |
 | Catalog geometry | `cosmo_redshift` vs astropy `z_at_value`; `RSD_Position = Position + v(1+z)/H`; flux = L / 4πD_L²; positions inside the box | fast | planned |
 | Cross power and shot noise | cross spectrum, and `get_cross_shot_noise` = 0 for undetected intensity × detected n_gal | stat | partial: cross spectrum done for config 1 (`test_multipole`) |
 | Seed reproducibility | same seed, same output; different seeds differ | fast | done: `test_seeds.py` |

@@ -193,13 +193,10 @@ def test_signal_matches_pk_3d_model(expected, tracer, tmp_path):
 
 @pytest.mark.fast
 @pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
-def test_noise_matches_pk_3d_model(expected, tracer, tmp_path, request):
-    # The same for SIMPLE's Poisson noise. With a mask, SIMPLE's model adds the
-    # intensity and cross noise after the window and sets it to zero at
-    # k_perp = 0, but the estimator removes these modes before the mask; a
-    # strict xfail, so that it shows when SIMPLE changes this.
-    if expected["config"] == "realspace_masked" and tracer != "n_gal":
-        request.applymarker(pytest.mark.xfail(strict=True, reason="pk_3d_model adds the noise after the window"))
+def test_noise_matches_pk_3d_model(expected, tracer, tmp_path):
+    # The same for SIMPLE's Poisson noise. With a mask, the intensity and
+    # cross noise go through the window after the k_perp = 0 modes are
+    # removed, as in the estimator (SIMPLE b059471, PR #11, or later).
     P0, P2 = np.subtract(pk_3d_model_multipoles(expected, tracer, tmp_path, noise=True),
                          pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False))
     scale = 1 / expected["n_bar"] if tracer == "n_gal" else 1  # n_gal noise is for a power of 1
