@@ -39,6 +39,26 @@ The tests come in three tiers, chosen with pytest markers:
    cross-check against `pk_3d_model` needs.
 2. In the same environment, run `pip install -e .` in this folder.
 
+On macOS (an osx-64 conda environment with Python 3.8, and pfft-python and
+pmesh from the bccp channel), these errors came up and were fixed as follows:
+
+* `import pmesh` fails with `Library not loaded: @rpath/libmpi.12.dylib`.
+  `conda list mpich` shows the `external_0` build, a placeholder for an MPI
+  installed outside conda that contains no library. Replace it with a real
+  build:
+
+      conda install -c conda-forge "mpich[version='3.3.2', build='h*']"
+
+* `No module named 'simple.config'`: SIMPLE's `simple/config.py` is not in
+  git. Copy `simple/config_example.py` to it and set the path of
+  lognormal_galaxies, compiled on the same machine (SIMPLE's README, step 4).
+* `ValueError: Use of bounds is incompatible with 'method=Brent'`: astropy
+  older than 5.2 passes bounds to scipy (1.10 or later) in `z_at_value`.
+  Install astropy 5.2.2, the last version for Python 3.8.
+
+The warnings `numpy.ndarray size changed` and `numpy.ufunc size changed` mean
+that a compiled package was built against an older numpy; they are harmless.
+
 ### Run
 
     pytest -m fast
@@ -53,7 +73,8 @@ repeated once with 50 other seeds and fails only if it fails again.
 ### References
 
 The stored references in `validation/references/` are made with the current
-SIMPLE at the reference commit (fa5431c), for example
+SIMPLE at the commits listed in `validation/references/CHANGELOG.md`, for
+example
 
     python -m validation.make_reference realspace_unsmoothed
 
