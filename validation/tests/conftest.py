@@ -6,7 +6,9 @@ The defaults run the current code: SIMPLE with lognormal_galaxies.
 """
 import pytest
 
-from validation import backends
+from validation import backends, seeds, stats
+from validation.configs import load_config
+from validation.ensemble import run_ensemble
 
 
 def pytest_addoption(parser):
@@ -22,3 +24,34 @@ def run(pytestconfig):
     pipeline = pytestconfig.getoption("--pipeline")
     generator = pytestconfig.getoption("--generator")
     return lambda config, seed: backends.run(config, seed, pipeline, generator)
+
+
+@pytest.fixture(scope="session")
+def ensemble(pytestconfig):
+    """ensemble(config_name, seed_list): the stacked results, computed once per session."""
+    pipeline = pytestconfig.getoption("--pipeline")
+    generator = pytestconfig.getoption("--generator")
+    cache = {}
+
+    def get(config_name, seed_list):
+        key = (config_name, tuple(seed_list))
+        if key not in cache:
+            cache[key] = run_ensemble(load_config(config_name), seed_list, pipeline, generator)
+        return cache[key]
+    return get
+
+
+@pytest.fixture(scope="session")
+def check(ensemble):
+    """check(config_name, p_values) runs a statistical test. p_values(ensemble)
+    returns a dictionary of named p-values. Even a correct code fails one of
+    them now and then, so a failure with the seeds in seeds.TEST is repeated
+    once with the disjoint seeds.RERUN, and the test fails only if that fails too."""
+    def check(config_name, p_values):
+        first = p_values(ensemble(config_name, seeds.TEST))
+        if min(first.values()) >= stats.ALPHA:
+            return
+        again = p_values(ensemble(config_name, seeds.RERUN))
+        assert min(again.values()) >= stats.ALPHA, (
+            f"p < {stats.ALPHA:.4f} with both seed lists: {first}, then {again}")
+    return check

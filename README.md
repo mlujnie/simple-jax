@@ -33,23 +33,43 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). For now
-   SIMPLE has to include PRs #7 (`nkbin`) and #8; a tagged reference commit
-   will follow.
+   Use SIMPLE at the reference commit, fa5431c (main after PRs #3-#8), or
+   later.
 2. In the same environment, run `pip install -e .` in this folder.
 
 ### Run
 
+    pytest -m fast
     pytest -m statistical
     pytest -m statistical --pipeline reference --generator cpp   # the same, explicit
+
+A statistical test runs 50 realizations (the seeds in `validation/seeds.py`)
+and compares them with the expectation or with the stored reference ensemble.
+Even a correct code fails such a test now and then, so a failing test is
+repeated once with 50 other seeds and fails only if it fails again.
+
+### References
+
+The stored references in `validation/references/` are made with the current
+SIMPLE at the reference commit (fa5431c), for example
+
+    python -m validation.make_reference realspace_unsmoothed
+
+They are only remade on purpose (`--overwrite`), with a line in
+`validation/references/CHANGELOG.md`.
 
 ### Layout
 
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
+      ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
+      seeds.py      the fixed seed lists of the statistical tier
+      make_reference.py  makes the stored references
       configs.py    load_config(name): a config as a SIMPLE input dictionary
       stats.py      Hotelling, per-bin and amplitude tests, each giving a p-value
       expectation.py  expected P(k) of a lognormal_galaxies catalog on its grid,
                     and SIMPLE's binning
       configs/      the configs, as SIMPLE input files
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b)
+      references/   the stored references, one HDF5 file per config
       tests/        the tests; conftest.py adds --pipeline and --generator
