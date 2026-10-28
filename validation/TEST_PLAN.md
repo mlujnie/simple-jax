@@ -24,7 +24,7 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 | Test | Tier | Status |
 | --- | --- | --- |
 | Statistical tests: Hotelling T², per-bin and amplitude give uniform p-values for a correct code and fail an offset | fast | done: `test_stats.py` |
-| Grid-lognormal expectation: linear limit, Bessel series, SIMPLE's binning, weighted and masked fields | fast | done: `test_expectation.py` |
+| Grid-lognormal expectation: linear limit, Bessel series, SIMPLE's binning (full-grid means, SIMPLE #12), weighted and masked fields | fast | done: `test_expectation.py` |
 | Seed lists are disjoint and share no density field | fast | done: `test_seed_lists.py` |
 | Calibration: the current code against itself with disjoint seeds passes every statistical test | stat | planned |
 | Diagnostic report: one HTML page per run | — | planned |
