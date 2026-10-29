@@ -49,7 +49,8 @@ def make_mock(n_gal, single_redshift=False, seed=1):
     lim.cat = {
         "Position": rng.uniform(0, box, size=(n_gal, 3)) * lim.Mpch,
         "Velocity": velocity,
-        # 1 + v_x / c, as in load_lognormal_catalog_cpp
+        # 1 + v_x / c, as in load_lognormal_catalog_cpp. Set here, so how the
+        # generator's loader computes it is left to the generator tests.
         "RSD_redshift_factor": (1 + velocity[:, 0] / const.c).to_value(1),
     }
     return lim
