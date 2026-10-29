@@ -34,7 +34,7 @@ The tests come in three tiers, chosen with pytest markers:
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
    SIMPLE at b7dbdf2 (main after PR #12) or later, which bins P(k) with
-   means over the full FFT grid; the expectation here and both stored
+   means over the full FFT grid; the expectation here and all stored
    references use that binning (see `validation/references/CHANGELOG.md`).
 2. In the same environment, run `pip install -e .` in this folder.
 
@@ -94,9 +94,14 @@ They are only remade on purpose (`--overwrite`), with a line in
       intensity.py  expected line intensity of each slice along the line of sight
       mask.py       the HETDEX-like mask of the masked config (python -m validation.mask
                     writes inputs/hetdex_like_mask_64.h5)
-      configs/      the configs, as SIMPLE input files: realspace_unsmoothed (config 1)
-                    and realspace_masked (config 1 with the mask)
+      paper_small.py  the smooth flux limit and the pixel-noise mesh of the
+                    realspace_paper_small configs (python -m validation.paper_small
+                    writes inputs/flux_limits_smooth.ecsv and inputs/sigma_noise_64.h5)
+      configs/      the configs, as SIMPLE input files: realspace_unsmoothed (config 1),
+                    realspace_masked (config 1 with the mask) and
+                    realspace_paper_small_all, _detected, _undetected (config 3: the
+                    masked config with a flux limit, smoothing and pixel noise)
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
-                    and the mask
+                    the mask, the smooth flux limit and the noise mesh
       references/   the stored references, one HDF5 file per config
       tests/        the tests; conftest.py adds --pipeline and --generator

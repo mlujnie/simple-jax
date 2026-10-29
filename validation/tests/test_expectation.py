@@ -147,3 +147,76 @@ def test_masked_fields_against_mocks():
     # without the weights w, the expectation is rejected too
     w = np.mean(w)
     assert stats.hotelling(results, expected(k_perp == 0))[1] < 1e-10
+
+
+def test_smoothed_noisy_intensity_against_mocks():
+    # The same kind of numpy mocks for the parts that realspace_paper_small
+    # adds: the intensity map is smoothed with a Gaussian along and across
+    # the line of sight (multiplying its Fourier modes by D), then a pixel
+    # noise is added whose sigma changes from cell to cell and is 0 off the
+    # mask, then each slice's mean is subtracted and the maps are masked. The
+    # galaxy map is not smoothed. The mean power spectra must match: the
+    # signal and Poisson noise with D^2 (D for the cross) before the window,
+    # and the pixel noise from slice_mean_white_noise. K changes only a
+    # little along the line of sight, so that the expectation's approximation
+    # (the smoothing applied before the weights w) is far below the mocks'
+    # precision.
+    L, n, n_real = 256.0, 16, 2000
+    V, h = L**3, L / n
+    Vc = h**3
+    P_G = lambda k: 5e5 * k * np.exp(-(k / 0.08) ** 2)
+    n_bar, s = 2e-3, 0.8
+    L1, L2 = np.exp(s**2 / 2), np.exp(2 * s**2)
+    K = lambda x: 1 + 0.1 * np.cos(2 * np.pi * x / L)
+    s_par, s_perp = 12.0, 8.0
+    bins = (0.02, 0.19, 8)
+    rng = np.random.default_rng(1)
+    W = (rng.uniform(size=(n, n)) < 0.5) * rng.uniform(0.5, 1.5, size=(n, n))
+    # pixel noise: sigma grows along the line of sight and changes across it, 0 off the mask
+    sigma = 1.5 * (1 + np.arange(n) / n)[:, None, None] * rng.uniform(0.5, 1.5, size=(n, n)) * (W > 0)
+
+    k, mu, k_perp = expectation.k_grid(L, n)
+    k1 = 2 * np.pi * np.fft.fftfreq(n, d=h)
+    D_mock = np.exp(-(k1[:, None, None] ** 2 * s_par**2 + (k1[None, :, None] ** 2 + k1[None, None, : n // 2 + 1] ** 2) * s_perp**2) / 2)
+    P_G_grid = np.where(k > 0, P_G(np.where(k > 0, k, 1.0)), 0.0)
+    I_bar = np.mean(K((np.arange(n) + 0.5) * h)) * n_bar * L1
+    results = []
+    for _ in range(n_real):
+        G = np.fft.irfftn(np.fft.rfftn(rng.standard_normal((n, n, n))) * np.sqrt(P_G_grid * n**3 / V),
+                          s=(n, n, n))
+        counts = rng.poisson(n_bar * Vc * np.exp(G - np.mean(G**2) / 2))
+        cell = np.repeat(np.arange(n**3), counts.ravel())
+        x = (cell // n**2 + rng.uniform(size=cell.size)) * h
+        lum = rng.lognormal(0.0, s, size=cell.size)
+        F_I = np.bincount(cell, K(x) * lum / Vc, minlength=n**3).reshape(n, n, n) / I_bar
+        F_I = np.fft.irfftn(np.fft.rfftn(F_I) * D_mock, s=(n, n, n))   # smoothing
+        F_I = F_I + sigma * rng.standard_normal((n, n, n))              # pixel noise
+        F_I = (F_I - F_I.mean(axis=(1, 2))[:, None, None]) * W
+        F_g = (counts / (n_bar * Vc) - 1) * W
+        t_I, t_g = np.fft.rfftn(F_I) / n**3, np.fft.rfftn(F_g) / n**3
+        P = [V * np.abs(t_I) ** 2, V * np.real(t_I * np.conj(t_g))]
+        results.append(np.concatenate([expectation.bin_multipoles(p, k, mu, *bins)[1:] for p in P]).ravel())
+    results = np.array(results)
+
+    x_sub = (np.arange(n)[:, None] + (np.arange(64) + 0.5) / 64) * h
+    w = (K(x_sub).mean(axis=1) * n_bar * L1 / I_bar)[:, None, None]
+    shot_I = (np.mean(K(x_sub) ** 2, axis=1) * n_bar * L2 / I_bar**2)[:, None, None]
+    P_LN = expectation.grid_lognormal_pk(P_G, L, n)
+    D = expectation.gaussian_damping(L, n, s_par, s_perp)
+    removed = k_perp == 0
+    pixel = expectation.slice_mean_white_noise(W, sigma**2 * Vc, n)
+
+    def E(P, W1, W2=None):
+        return np.ravel(expectation.expected_multipoles(P, L, *bins, removed, W1, W2)[1:])
+
+    def expected(pixel):
+        return np.concatenate([
+            E(P_LN * D**2, W * w) + E(D**2, W * np.sqrt(shot_I))
+            + np.ravel(expectation.bin_multipoles(pixel, k, mu, *bins)[1:]),
+            E(P_LN * D, W * w, W) + E(D, W * w / n_bar, W)])
+
+    assert stats.hotelling(results, expected(pixel))[1] > stats.ALPHA
+    # a pixel noise that is just white after the mask, mean(W^2 sigma^2) Vc
+    # without the slice-mean correction, is rejected
+    flat = np.where(removed, 0.0, np.mean(W**2 * sigma**2) * Vc)
+    assert stats.hotelling(results[:, :16], expected(flat)[:16])[1] < 1e-10

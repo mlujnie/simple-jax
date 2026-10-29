@@ -13,7 +13,7 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 | --- | --- | --- |
 | `realspace_unsmoothed` | all galaxies; no selection, noise, mask or smoothing; 64³ cells in a 512 Mpc/h box | done |
 | `realspace_masked` | `realspace_unsmoothed` with the HETDEX-like mask (`get_hetdex_mask`, seed 0, averaged onto 64²) | done |
-| `realspace_paper_small` | the paper config scaled down: ÷5 flux limits, ÷30 noise, HETDEX-like mask, all three intensity selections, spectral and angular smoothing | planned |
+| `realspace_paper_small_all`, `_detected`, `_undetected` | `realspace_masked` with the paper's ÷5 flux limits as a smooth cubic in z, detected galaxies for n_gal and all, detected or undetected ones for the intensity, Gaussian spectral and angular smoothing of 4 and 2 Mpc/h, and pixel noise σ(z)/√(IFUs in the cell) (the paper's ÷30 noise, scaled to the Poisson noise; 0 off the mask) | done |
 | `rsd_full` | `realspace_paper_small` with RSD | planned |
 | `single_redshift`, `limit_ngal`, `probabilistic_selection`, `brightness_temperature` / `nu_restframe` | one small config per code branch | planned |
 | `generator_only` | the lognormal_galaxies tests on a 64³ grid | planned |
@@ -24,7 +24,7 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 | Test | Tier | Status |
 | --- | --- | --- |
 | Statistical tests: Hotelling T², per-bin and amplitude give uniform p-values for a correct code and fail an offset | fast | done: `test_stats.py` |
-| Grid-lognormal expectation: linear limit, Bessel series, SIMPLE's binning (full-grid means, SIMPLE #12), weighted and masked fields | fast | done: `test_expectation.py` |
+| Grid-lognormal expectation: linear limit, Bessel series, SIMPLE's binning (full-grid means, SIMPLE #12), weighted and masked fields, smoothing and pixel noise | fast | done: `test_expectation.py` |
 | Seed lists are disjoint and share no density field | fast | done: `test_seed_lists.py` |
 | Calibration: the current code against itself with disjoint seeds passes every statistical test | stat | planned |
 | Diagnostic report: one HTML page per run | — | planned |
@@ -33,12 +33,12 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 
 | Test | What it checks | Tier | Status |
 | --- | --- | --- | --- |
-| Number of galaxies | realized total vs `N_gal`; detected count per slice vs `mean_intensity_per_redshift(tracer="n_gal", galaxy_selection="detected")` × slice volume | stat | partial: total done for config 1 (`test_galaxy_count`); detected count needs a config with a selection |
+| Number of galaxies | realized total vs `N_gal`; detected count per slice vs `mean_intensity_per_redshift(tracer="n_gal", galaxy_selection="detected")` × slice volume | stat | done: total for config 1 (`test_galaxy_count`); galaxies of the n_gal map per slice, all (configs 1, 2) or detected (config 3), vs the luminosity function's n̄ averaged over the slice (`test_galaxies_per_slice`) |
 | Luminosity function | histogram of log10 L vs N_gal dn/dlog10L; Lmin ≤ L; the high-L tail | stat | planned |
 | Selection function | fixed fluxes: `detected == flux > min_flux` exactly; detected fraction per slice; probabilistic branch per flux-ratio bin; `limit_ngal` | fast + stat | planned |
-| Mean intensity per slice | mesh mean per slice vs `mean_intensity_per_redshift`, for all, detected and undetected | stat | partial: all galaxies done for config 1 (`test_mean_intensity`) |
+| Mean intensity per slice | mesh mean per slice vs `mean_intensity_per_redshift`, for all, detected and undetected | stat | done: box mean (`test_mean_intensity`) and each slice, after the smoothing (`test_mean_intensity_per_slice`), for all (configs 1–3), detected and undetected (config 3) |
 | Brightness temperature and ν_restframe | the mean-intensity test on those branches | stat | planned |
-| Real-space P(k) vs theory | ensemble-mean monopole and quadrupole vs the model per bin, for intensity, n_gal and cross; not for sky-subtracted tracers | stat | partial: configs 1 and 2 (mask) done (`test_multipole`, checked against `pk_3d_model` by `test_signal_matches_pk_3d_model` and `test_noise_matches_pk_3d_model`); noise and smoothing need `realspace_paper_small` |
+| Real-space P(k) vs theory | ensemble-mean monopole and quadrupole vs the model per bin, for intensity, n_gal and cross; not for sky-subtracted tracers | stat | done for configs 1–3 (mask, selections, smoothing, Poisson and pixel noise) in `test_multipole`, checked against `pk_3d_model` by `test_signal_matches_pk_3d_model` and `test_noise_matches_pk_3d_model`; not for top-hat spectral smoothing |
 | Redshift-space P(k) vs the current code | monopole and quadrupole vs the stored reference ensemble, two-sample Hotelling and per-bin | stat | planned |
 | Smoothing transfer function | fixed mesh: P_smoothed / P_unsmoothed = D²(k_par, k_perp) for Gaussian and top-hat spectral and Gaussian angular smoothing | fast | planned |
 | Sky-subtraction transfer function | fixed noise-free mesh: ratio = (1 − 2 jinc(k_perp R))², as `D_sq_tophat_of_k` | fast | planned |
@@ -46,7 +46,7 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 | Estimator and binning | `Pk_multipoles` and `bin_scipy` on a fixed Gaussian field and on one planted mode; mode counts per bin | fast | planned |
 | Mask | masked P(k) on fixed meshes vs reference; masked ensemble vs the window-convolved model | fast + stat | partial: ensemble vs the window-convolved model done for `realspace_masked` (`test_multipole`); stored mask (`test_mask.py`); fixed-mesh test planned. `pk_3d_model` (SIMPLE b059471 or later) agrees with the masked expectation, noise included (`test_noise_matches_pk_3d_model`) |
 | Catalog geometry | `cosmo_redshift` vs astropy `z_at_value`; `RSD_Position = Position + v(1+z)/H`; flux = L / 4πD_L²; positions inside the box | fast | planned |
-| Cross power and shot noise | cross spectrum, and `get_cross_shot_noise` = 0 for undetected intensity × detected n_gal | stat | partial: cross spectrum done for config 1 (`test_multipole`) |
+| Cross power and shot noise | cross spectrum, and `get_cross_shot_noise` = 0 for undetected intensity × detected n_gal | stat | done: cross spectrum for configs 1–3 (`test_multipole`); its noise, 0 for undetected intensity × detected n_gal, against `pk_3d_model` (`test_noise_matches_pk_3d_model`) |
 | Seed reproducibility | same seed, same output; different seeds differ | fast | done: `test_seeds.py` |
 | Save/load and downsampling | `save_to_file` / `from_file` round trip and `downsample_all_meshes` give the same P(k) | fast | planned |
 | Model regression | `Power_Spectrum_Model` outputs on fixed inputs vs a stored reference | fast | planned |

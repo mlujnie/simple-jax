@@ -127,3 +127,47 @@ def expected_multipoles(P, box_size, kmin, kmax, nkbin, removed, W1=1.0, W2=None
     P = convolve_window(np.where(removed, 0.0, P), W1, W1 if W2 is None else W2)
     k, mu, k_perp = k_grid(box_size, P.shape[0])
     return bin_multipoles(P, k, mu, kmin, kmax, nkbin)
+
+
+def gaussian_damping(box_size, n, s_par, s_perp):
+    """D(k) = exp(-(k_par^2 s_par^2 + k_perp^2 s_perp^2) / 2) on the rfft half
+    grid: SIMPLE's Gaussian smoothing of the intensity map multiplies each
+    Fourier mode by D, so its power by D^2 (pk_3d_model's D_sq_par_of_k times
+    D_sq_perp_of_k). k_par = |k_x|, the line of sight is the x axis."""
+    k, mu, k_perp = k_grid(box_size, n)
+    return np.exp(-((mu * k * s_par) ** 2 + (k_perp * s_perp) ** 2) / 2)
+
+
+def slice_mean_white_noise(W, a2, n):
+    """Expected power spectrum, on the rfft half grid, of a white noise e that
+    is independent from cell to cell, with power a2(x) in cell x (its variance
+    times the cell volume) on an n^3 grid, after SIMPLE's estimator subtracts the mean of
+    each slice along the line of sight (over all n_perp cells of the slice)
+    and multiplies by the window W:
+
+        m(x) = W(x) [e(x) - mean of e over the slice of x].
+
+    <e(x) e(y)> is sigma^2(x) if x = y and 0 otherwise, so for x and y in the
+    same slice
+
+        <m(x) m(y)> = W(x) W(y) [sigma^2(x) delta_xy - (sigma^2(x) + sigma^2(y)) / n_perp
+                                 + (mean of sigma^2 over the slice) / n_perp]
+
+    and 0 for different slices. Its Fourier transform gives
+
+        P(k) = mean(W^2 a2) - (1 / n_par) sum over slices of
+               [2 Re(F[W a2](k_perp) F[W](k_perp)^*) - mean_perp(a2) |F[W](k_perp)|^2],
+
+    where F is the 2D Fourier transform of a slice divided by n_perp. It does
+    not depend on k_par, because different slices are independent. Without a
+    mask (W = 1) it is mean(a2) at k_perp != 0 and 0 at k_perp = 0. This is
+    the noise of a pixel noise that is added after the smoothing, as in
+    SIMPLE; pk_3d_model.white_noise_through_window computes the same.
+    """
+    W, a2 = np.broadcast_to(W, (n, n, n)), np.broadcast_to(a2, (n, n, n))
+    n_perp = n * n
+    W_hat = np.fft.rfft2(W) / n_perp  # each slice (axes 1 and 2), on the k_perp half grid
+    Wa2_hat = np.fft.rfft2(W * a2) / n_perp
+    a2_perp = np.mean(a2, axis=(1, 2))[:, None, None]
+    correction = np.mean(2 * np.real(Wa2_hat * np.conj(W_hat)) - a2_perp * np.abs(W_hat) ** 2, axis=0)
+    return np.mean(W**2 * a2) - np.broadcast_to(correction, W_hat.shape)
