@@ -18,3 +18,13 @@ with, and why.
   lognormal_galaxies bb7334c, simple-jax 436729f. Same seeds as the
   realspace_unsmoothed reference, so the catalogs and the N_gal and mean
   intensity entries are the same; only the P(k) entries carry the mask.
+- 2026-10-29 realspace_unsmoothed and realspace_masked: remade on SIMPLE
+  ec70c1b (PR #12), which bins P(k) with means over the full FFT grid
+  instead of plain means over the rfft half grid. Same seeds (101-150), so
+  N_gal, N_exp, the mean intensities and k_G, P_G are bit-identical. The
+  mean k of each bin moves by up to 1.7% (first bin). Ensemble-mean changes,
+  first bin / largest: n_gal P0 +0.19% / +0.57% (unsmoothed), +0.56% / +0.56%
+  (masked); intensity and cross P0 +4.3% in the first bin, where the removed
+  k_perp = 0 modes now weigh less; P2 changes by -0.37 P0 (n_gal) and -0.20 P0
+  (intensity, cross) in the first bin and about -0.037 P0 near k_N/2.
+  lognormal_galaxies bb7334c, simple-jax 3a4feac.
