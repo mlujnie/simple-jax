@@ -24,7 +24,11 @@ import jax.numpy as jnp  # noqa: E402
 
 def k_grid(N_mesh, box_size):
     """|k|, mu = |k_x| / |k| (0 at k = 0) and the half-grid weights, on the
-    rfft half grid, computed as in SIMPLE's get_kspec_cython."""
+    rfft half grid, computed as in SIMPLE's get_kspec_cython, but in float64.
+    SIMPLE takes the box lengths as C floats and computes the cell size L/n in
+    single precision, so where L/n is not exact in float32 (e.g. 512/31) its
+    k differ from these by up to ~3e-8 relative. For the validation and paper
+    grids (512/64, 622/311) L/n is exact and the two agree to ~1e-16."""
     kx, ky, kz = [2 * np.pi * jnp.fft.fftfreq(n, d=l / n) for n, l in zip(N_mesh, box_size)]
     kz = kz[: N_mesh[2] // 2 + 1]
     k = jnp.sqrt(kx[:, None, None]**2 + ky[None, :, None]**2 + kz[None, None, :]**2)

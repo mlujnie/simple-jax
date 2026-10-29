@@ -193,6 +193,8 @@ def test_jax_k_grid():
     # expectation.k_grid (itself checked against SIMPLE by
     # test_binning_matches_simple). The two agree to rounding, not bit for bit,
     # so a mode exactly on a bin edge may be binned differently (see M_EDGES).
+    # (SIMPLE computes L/n in float32; 512/32 and 512/31 differ there by
+    # 0 and ~3e-8, see k_grid. expectation.k_grid, like the JAX code, does not.)
     power_spectrum = pytest.importorskip("simple_jax.power_spectrum")
     for n in [32, 31]:
         k, mu, w = power_spectrum.k_grid((n, n, n), (L, L, L))
