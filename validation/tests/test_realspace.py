@@ -255,8 +255,9 @@ def test_signal_matches_pk_3d_model(expected, tracer, tmp_path):
     # across the box, this changes P by 6e-5; elsewhere by less than 3e-5.
     P0, P2 = pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False)
     E0, E2 = expected[f"{tracer}_P0"], expected[f"{tracer}_P2"]
-    assert np.max(np.abs(P0 - E0) / E0) < 1e-4
-    assert np.max(np.abs(P2 - E2) / E0) < 1e-4
+    tolerance = 1e-4 if expected["config"] == "realspace_paper_small_undetected" else 3e-5
+    assert np.max(np.abs(P0 - E0) / E0) < tolerance
+    assert np.max(np.abs(P2 - E2) / E0) < tolerance
 
 
 @pytest.mark.fast

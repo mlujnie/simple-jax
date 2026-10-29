@@ -18,15 +18,19 @@ inputs/flux_limits_smooth.ecsv
 inputs/sigma_noise_64.h5
     The standard deviation of the pixel noise in each cell, shaped as in the
     paper's noise mesh: sigma(z) / sqrt(number of IFUs in the cell), with
-    sigma(z) the noise of one IFU (HETDEX divided by 30,
-    inputs/validation_ifu_sigma_noise.ecsv, from SIMPLE's tests/input) at the
-    slice centre. A cell of
+    sigma(z) the noise of one IFU at the slice centre: the sigma_noise column
+    of inputs/validation_ifu_sigma_noise.ecsv (from SIMPLE's tests/input),
+    which is the HETDEX noise of one IFU (column I_ifu_noise) divided by 30,
+    as in the paper's validation. (The SIMPLE paper, Sec. 5, says "a factor
+    of 300"; that is a typo for 30, checked against the scripts of the
+    paper.) A cell of
     the 64^3 grid holds 8 x 8 cells of 1 Mpc/h, so it has 64 * mask IFUs. Where
     the mask is 0 there is no data, and sigma = 0. The whole mesh is
     multiplied by NOISE_SCALE, so that the pixel noise power after the mask,
     mean(W^2 sigma^2) V_cell, equals the Poisson noise power of the intensity
-    of all galaxies. Unscaled it would be 30 times larger and hide the
-    signal; equal noise terms test both.
+    of all galaxies, mean(W^2 shot_I) (test_paper_small.py checks this).
+    Unscaled it would be 30 times larger in power and hide the signal; equal
+    noise terms test both.
 """
 import os
 
@@ -40,7 +44,9 @@ from validation import intensity
 from validation.configs import VALIDATION_DIR, load_config
 
 INPUTS = os.path.join(VALIDATION_DIR, "inputs")
-NOISE_SCALE = 0.181  # (Poisson / pixel noise power)^(1/2), 3.87e-44 / 1.18e-42
+# (Poisson / unscaled pixel noise power)^(1/2) of realspace_paper_small_all,
+# (3.87e-44 / 1.18e-42)^(1/2) in I_UNIT^2 (Mpc/h)^3, rounded
+NOISE_SCALE = 0.181
 
 
 def smooth_flux_limit(table, z_low, z_high):

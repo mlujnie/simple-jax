@@ -1,10 +1,10 @@
 # Config 3 with the detected galaxies in the intensity map: the SIMPLE paper's
-# real-space validation, scaled down to the grid
-# of configs 1 and 2 (64^3 cells in a 512 Mpc/h box, z = 2.22, b = 1.5, the
-# HETDEX-like mask of config 2). It adds what the paper uses beyond the mask:
+# real-space validation, scaled down to the grid of configs 1 and 2 (64^3
+# cells in a 512 Mpc/h box, z = 2.22, b = 1.5, the HETDEX-like mask of
+# config 2). It adds what the paper uses beyond the mask:
 #
 # - a flux limit: n_gal uses the detected galaxies, the intensity all of them
-#   (this file), the detected (_detected) or the undetected (_undetected) ones.
+#   (_all), the detected (this file) or the undetected (_undetected) ones.
 #   The limit is the paper's (HETDEX / 5) as a smooth cubic in z
 #   (validation/paper_small.py explains why);
 # - Gaussian smoothing of the intensity along and across the line of sight,

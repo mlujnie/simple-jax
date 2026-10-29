@@ -8,6 +8,7 @@ from astropy.table import Table
 
 from validation import intensity, paper_small
 from validation.configs import load_config
+from validation.intensity import I_UNIT
 
 pytestmark = pytest.mark.fast
 
@@ -54,3 +55,18 @@ def test_noise_mesh():
     assert np.all(sigma[mask == 0] == 0) and np.all(sigma[mask > 0] > 0)
     per_ifu = np.where(mask > 0, sigma**2 * 64 * mask, np.nan)
     np.testing.assert_allclose(per_ifu, np.nanmean(per_ifu, axis=(1, 2))[:, None, None] + 0 * per_ifu, rtol=1e-12)
+
+
+def test_noise_scale():
+    # NOISE_SCALE makes the pixel noise power after the mask,
+    # mean(W^2 sigma^2) V_cell, equal to the Poisson noise power of the
+    # intensity of all galaxies, mean(W^2 shot_I), to the rounding of 0.181
+    config = load_config("realspace_paper_small_all")
+    with h5py.File(config["sigma_noise"], "r") as f:
+        sigma = (f["sigma_noise"][:] * u.Unit(f["sigma_noise"].attrs["unit"])).to_value(I_UNIT)
+    with h5py.File(config["obs_mask"], "r") as f:
+        W = f["mask"][:]
+    V_cell = (512 / 64) ** 3  # (Mpc/h)^3
+    pixel = np.mean(W**2 * sigma**2) * V_cell
+    poisson = np.mean(W**2 * intensity.line_weights(config)["shot_I"][:, None, None])
+    np.testing.assert_allclose(pixel, poisson, rtol=2e-3)
