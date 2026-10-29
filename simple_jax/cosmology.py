@@ -33,6 +33,7 @@ import astropy.constants as const
 import astropy.units as u
 import jax
 import numpy as np
+from astropy.cosmology import FlatLambdaCDM, FlatwCDM
 
 jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
@@ -48,7 +49,8 @@ T_GAUSS, W_GAUSS = np.polynomial.legendre.leggauss(N_GAUSS)  # nodes and weights
 
 def from_astropy(cosmo):
     """The parameters of an astropy FlatLambdaCDM or FlatwCDM as a dict."""
-    assert cosmo.Ok0 == 0, "only flat cosmologies are implemented"
+    if type(cosmo) not in (FlatLambdaCDM, FlatwCDM):
+        raise ValueError(f"only FlatLambdaCDM and FlatwCDM are implemented, not {type(cosmo).__name__}")
     m_nu = cosmo.m_nu.to_value(u.eV) if cosmo.m_nu is not None else np.zeros(3)
     return {"H0": cosmo.H0.to_value(u.km / u.s / u.Mpc), "Om0": cosmo.Om0,
             "Tcmb0": cosmo.Tcmb0.to_value(u.K), "Neff": cosmo.Neff,

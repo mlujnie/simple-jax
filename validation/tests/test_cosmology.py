@@ -9,7 +9,7 @@ are checked against central finite differences of astropy.
 import astropy.units as u
 import numpy as np
 import pytest
-from astropy.cosmology import Cosmology, FlatLambdaCDM, FlatwCDM
+from astropy.cosmology import Cosmology, FlatLambdaCDM, Flatw0waCDM, FlatwCDM, LambdaCDM
 
 from validation.configs import load_config
 
@@ -70,6 +70,26 @@ def test_gradient(parameter):
         expected = (astropy_distance(**{parameter: base[parameter] + h})
                     - astropy_distance(**{parameter: base[parameter] - h})) / (2 * h)
     np.testing.assert_allclose(gradient, expected, rtol=1e-6)
+
+
+def test_scalar_redshift():
+    # a scalar z gives a scalar, so jax.grad of H(z) works
+    jax = pytest.importorskip("jax")
+    cosmology = pytest.importorskip("simple_jax.cosmology")
+    params = cosmology.from_astropy(COSMOLOGIES["example"]())
+    assert cosmology.hubble(2.0, params).shape == ()
+    assert cosmology.comoving_distance(2.0, params).shape == ()
+    assert jax.grad(cosmology.hubble, argnums=1)(2.0, params)["Om0"] > 0
+
+
+@pytest.mark.parametrize("astropy_cosmo", [Flatw0waCDM(H0=70, Om0=0.3, w0=-0.9, wa=0.1),
+                                           LambdaCDM(H0=70, Om0=0.3, Ode0=0.6)],
+                         ids=["w0waCDM", "curved"])
+def test_unsupported_cosmology(astropy_cosmo):
+    # other cosmologies are refused, not silently treated as flat LambdaCDM or wCDM
+    cosmology = pytest.importorskip("simple_jax.cosmology")
+    with pytest.raises(ValueError):
+        cosmology.from_astropy(astropy_cosmo)
 
 
 def test_jit():
