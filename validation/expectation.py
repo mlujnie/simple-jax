@@ -103,7 +103,9 @@ def bin_multipoles(P, k, mu, kmin, kmax, nkbin):
     n_full = binned_statistic(k, w, bins=edges, statistic="sum")[0]  # full-grid modes per bin
 
     def mean(values):
-        return binned_statistic(k, w * values, bins=edges, statistic="sum")[0] / n_full
+        total = binned_statistic(k, w * values, bins=edges, statistic="sum")[0]
+        with np.errstate(invalid="ignore"):  # empty bins give nan, as before
+            return total / n_full
 
     L2 = (3 * mu**2 - 1) / 2
     return mean(k), mean(P), 5 * mean(P * L2)

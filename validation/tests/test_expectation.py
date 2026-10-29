@@ -61,17 +61,18 @@ def test_binning_matches_simple():
 def test_binning_is_a_full_grid_mean(n):
     # For an isotropic P, the full-grid mean of mu^2 over a bin is exactly
     # 1/3 by cubic symmetry, so P2 = 0. Plain half-grid means gave
-    # P2/P0 = 0.41 in the first bin here. Also compare with plain means over
-    # the full grid, for even and odd n.
+    # P2/P0 = 0.35 in the first bin here. Also compare with plain means over
+    # the full grid, for even and odd n. For n = 16 the bins go past
+    # k_N = 0.098 h/Mpc, so they include the k_z = k_N plane.
     L = 512.0
     k, mu, k_perp = expectation.k_grid(L, n)
     P = np.where(k > 0, k, 1.0) ** -1.5
-    k_mean, P0, P2 = expectation.bin_multipoles(P, k, mu, 0.01, 0.098, 8)
+    k_mean, P0, P2 = expectation.bin_multipoles(P, k, mu, 0.01, 0.15, 8)
     np.testing.assert_allclose(P2 / P0, 0.0, atol=1e-12)
 
     k1 = 2 * np.pi * np.fft.fftfreq(n, d=L / n)
     k_full = np.sqrt(k1[:, None, None]**2 + k1[None, :, None]**2 + k1[None, None, :]**2)
-    edges = np.linspace(0.01, 0.098, 9)
+    edges = np.linspace(0.01, 0.15, 9)
     def full_mean(values):
         return binned_statistic(k_full.ravel(), values.ravel(), bins=edges, statistic="mean")[0]
     np.testing.assert_allclose(k_mean, full_mean(k_full), rtol=1e-12)
