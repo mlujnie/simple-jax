@@ -107,11 +107,15 @@ def test_cross_of_two_plane_waves():
     lim.prepared_n_gal_mesh_ft = to_fourier(plane_wave(N, n0, A2, p2), lim)
     k, P0, P2 = lim.Pk_multipoles("cross")
 
-    m0 = np.sqrt(14.0)
-    b = np.searchsorted(M_EDGES, m0) - 1
+    m0 = np.sqrt(np.sum(np.square(n0)))  # |k0| / k_f
+    b = np.searchsorted(M_EDGES, m0) - 1  # the bin of k0
+    mu0 = n0[0] / m0
     expected = L**3 * A1 * A2 * np.cos(p1 - p2) / (4 * independent_modes(N, M_EDGES)[b])
     np.testing.assert_allclose(P0[b], expected, rtol=RTOL)
-    np.testing.assert_allclose(P2[b], 5 * (3 * 9 / 14 - 1) / 2 * expected, rtol=RTOL)
+    np.testing.assert_allclose(P2[b], 5 * (3 * mu0**2 - 1) / 2 * expected, rtol=RTOL)
+    others = np.arange(len(P0)) != b
+    np.testing.assert_allclose(P0[others], 0.0, atol=1e-10 * expected)
+    np.testing.assert_allclose(P2[others], 0.0, atol=1e-10 * expected)
 
 
 @pytest.mark.parametrize("n", [32, 31])
