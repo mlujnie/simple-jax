@@ -1,0 +1,166 @@
+"""Tests of SIMPLE's power spectrum estimator, Pk_multipoles, on fixed fields.
+
+Each test puts a known field into a LognormalIntensityMock as its prepared
+Fourier field (pmesh's r2c, as in SIMPLE's _get_prepared_*_mesh) and calls
+Pk_multipoles. The catalog generator never runs, so these tests check only
+the step from a field delta(x) to the binned multipoles:
+
+    P(k) = V Re[delta~_1(k) delta~_2(k)^*],  delta~(k) = (1/N) sum_x delta(x) e^{-ik.x},
+    P0 = <P>_bin,  P2 = 5 <P L_2(mu)>_bin,  mu = |k_x| / |k|  (x is the line of sight),
+
+where V is the box volume, N the number of cells and <.>_bin the mean over
+the modes of the full FFT grid whose |k| is in the bin (SIMPLE b7dbdf2 or
+later). The mask, the slice means and the noise come before this step and
+are tested by the pipeline tests.
+
+SIMPLE makes its fields in single precision (make_map uses dtype float32),
+so its results agree with exact values only to about 1e-7 to 1e-6. On the
+fields of test_random_field_against_numpy with 200 seeds, the largest
+deviations were 5e-7 in P0 and 1.3e-6 times the largest P0 in P2 (both on
+the 16 x 12 x 10 grid), so the tests use 1e-5.
+"""
+import numpy as np
+import pytest
+from scipy.stats import binned_statistic
+
+from validation.configs import load_config
+
+pytestmark = pytest.mark.fast
+
+RTOL = 1e-5  # SIMPLE's FFT is single precision (float32)
+
+
+def make_mock(N_mesh, box, kmin, kmax, nkbin):
+    """A LognormalIntensityMock from config 1, with another mesh, box and bins."""
+    simple = pytest.importorskip("simple.simple")
+    config = dict(load_config("realspace_unsmoothed"), N_mesh=list(N_mesh),
+                  box_size=f"np.array({list(box)}) * u.Mpc / cosmo.h",
+                  kmin=kmin, kmax=kmax, nkbin=nkbin)
+    return simple.LognormalIntensityMock(config)
+
+
+def to_fourier(field, lim):
+    """The field's pmesh Fourier transform, as SIMPLE prepares it."""
+    from simple.tools_python import make_map
+    return make_map(field, Nmesh=lim.N_mesh, BoxSize=lim.box_size.to_value(lim.Mpch)).r2c()
+
+
+def plane_wave(N, n0, A, phase):
+    """A cos(k0.x + phase) on an N^3 grid, with k0 = n0 times the fundamental k."""
+    j = np.indices((N, N, N))
+    return A * np.cos(2 * np.pi * np.tensordot(n0, j, axes=1) / N + phase)
+
+
+def independent_modes(N, m_edges):
+    """Exact number of independent modes (half the full-grid modes) in bins whose
+    edges are m_edges in units of the fundamental k, counted with integers."""
+    n1 = np.fft.fftfreq(N, 1 / N)  # integer wave numbers of the full grid
+    n2 = n1[:, None, None]**2 + n1[None, :, None]**2 + n1[None, None, :]**2
+    return np.histogram(n2, bins=np.asarray(m_edges)**2)[0] / 2
+
+
+# One bin per shell: edges at (m + 1/2) k_f, never on a shell |k| = sqrt(integer) k_f.
+# (With edges on shells, e.g. at integer multiples of k_f, rounding decides
+# which bin a mode on the edge goes into, so a port could differ there.)
+N, L = 32, 512.0
+K_F = 2 * np.pi / L
+M_EDGES = np.arange(18) + 0.5  # 17 bins up to 17.5 k_f, past k_N = 16 k_f
+BINS = (M_EDGES[0] * K_F, M_EDGES[-1] * K_F, len(M_EDGES) - 1)
+
+
+@pytest.mark.parametrize("tracer", ["intensity", "n_gal"])
+@pytest.mark.parametrize("n0", [(3, 1, 2), (2, 3, 0), (1, 2, 16)],
+                         ids=["general", "kz=0 plane", "kz=kN plane"])
+def test_one_plane_wave(n0, tracer):
+    # delta(x) = A cos(k0.x + phase) has delta~(+-k0) = (A/2) e^{+-i phase} and
+    # nothing else, so P(+-k0) = V A^2/4. The bin of k0 averages over 2 N_ind
+    # full-grid modes, so P0 = 2 (V A^2/4) / (2 N_ind) = V A^2 / (4 N_ind) and
+    # P2 = 5 L_2(mu0) P0; every other bin is 0. The three k0 are on a general
+    # half-grid plane (weight 2), on k_z = 0 and on k_z = k_N (weight 1, as both
+    # k0 and -k0 are stored there).
+    A, phase = 0.7, 0.3
+    lim = make_mock((N, N, N), (L, L, L), *BINS)
+    field = to_fourier(plane_wave(N, n0, A, phase), lim)
+    if tracer == "intensity":
+        lim.prepared_intensity_mesh_ft = field
+    else:
+        lim.prepared_n_gal_mesh_ft = field
+    k, P0, P2 = lim.Pk_multipoles(tracer)
+
+    m0 = np.sqrt(np.sum(np.square(n0)))  # |k0| / k_f
+    b = np.searchsorted(M_EDGES, m0) - 1  # the bin of k0
+    mu0 = n0[0] / m0
+    expected = L**3 * A**2 / (4 * independent_modes(N, M_EDGES)[b])
+    np.testing.assert_allclose(P0[b], expected, rtol=RTOL)
+    np.testing.assert_allclose(P2[b], 5 * (3 * mu0**2 - 1) / 2 * expected, rtol=RTOL)
+    others = np.arange(len(P0)) != b
+    np.testing.assert_allclose(P0[others], 0.0, atol=1e-10 * expected)
+    np.testing.assert_allclose(P2[others], 0.0, atol=1e-10 * expected)
+
+
+def test_cross_of_two_plane_waves():
+    # The same k0 with amplitudes A1, A2 and phases p1, p2:
+    # Re[delta~_1(k0) delta~_2(k0)^*] = (A1 A2 / 4) cos(p1 - p2), at k0 and -k0.
+    n0, A1, A2, p1, p2 = (3, 1, 2), 0.7, 1.3, 0.3, 1.5
+    lim = make_mock((N, N, N), (L, L, L), *BINS)
+    lim.prepared_intensity_mesh_ft = to_fourier(plane_wave(N, n0, A1, p1), lim)
+    lim.prepared_n_gal_mesh_ft = to_fourier(plane_wave(N, n0, A2, p2), lim)
+    k, P0, P2 = lim.Pk_multipoles("cross")
+
+    m0 = np.sqrt(np.sum(np.square(n0)))  # |k0| / k_f
+    b = np.searchsorted(M_EDGES, m0) - 1  # the bin of k0
+    mu0 = n0[0] / m0
+    expected = L**3 * A1 * A2 * np.cos(p1 - p2) / (4 * independent_modes(N, M_EDGES)[b])
+    np.testing.assert_allclose(P0[b], expected, rtol=RTOL)
+    np.testing.assert_allclose(P2[b], 5 * (3 * mu0**2 - 1) / 2 * expected, rtol=RTOL)
+    others = np.arange(len(P0)) != b
+    np.testing.assert_allclose(P0[others], 0.0, atol=1e-10 * expected)
+    np.testing.assert_allclose(P2[others], 0.0, atol=1e-10 * expected)
+
+
+@pytest.mark.parametrize("n", [32, 31])
+def test_mode_counts(n):
+    # bin_scipy's number of independent modes against an exact integer count,
+    # for an even grid (with a k_z = k_N plane) and an odd one (without).
+    lim = make_mock((n, n, n), (L, L, L), *BINS)
+    lim.get_kspec()
+    n_modes = lim.bin_scipy(np.ones(np.shape(lim.kspec)), return_nmodes=True)[3]
+    np.testing.assert_array_equal(n_modes, independent_modes(n, M_EDGES))
+
+
+@pytest.mark.parametrize("tracer", ["intensity", "n_gal", "cross"])
+@pytest.mark.parametrize("N_mesh, box", [((32, 32, 32), (512.0, 512.0, 512.0)),
+                                         ((16, 12, 10), (320.0, 240.0, 200.0))],
+                         ids=["cube", "not a cube"])
+def test_random_field_against_numpy(N_mesh, box, tracer):
+    # A fixed white-noise field (and a correlated second field for the cross)
+    # through Pk_multipoles, against an independent estimator in numpy: the
+    # full FFT grid, P = V Re[delta~_1 delta~_2^*], and plain means per bin.
+    # The box that is not a cube catches swapped axes.
+    rng = np.random.default_rng(42)
+    d1 = rng.standard_normal(N_mesh)
+    d2 = 0.5 * d1 + rng.standard_normal(N_mesh)
+    lim = make_mock(N_mesh, box, 0.01, 0.25, 12)
+    if tracer in ["intensity", "cross"]:
+        lim.prepared_intensity_mesh_ft = to_fourier(d1, lim)
+    if tracer in ["n_gal", "cross"]:
+        lim.prepared_n_gal_mesh_ft = to_fourier(d1 if tracer == "n_gal" else d2, lim)
+    ours = lim.Pk_multipoles(tracer)
+
+    # the numpy estimator
+    t1 = np.fft.fftn(d1) / d1.size
+    t2 = np.fft.fftn(d2 if tracer == "cross" else d1) / d1.size
+    P = np.prod(box) * np.real(t1 * np.conj(t2))
+    kx, ky, kz = np.meshgrid(*[2 * np.pi * np.fft.fftfreq(n, d=l / n) for n, l in zip(N_mesh, box)],
+                             indexing="ij")
+    k = np.sqrt(kx**2 + ky**2 + kz**2)
+    mu = np.abs(kx) / np.where(k > 0, k, 1.0)
+    edges = np.linspace(0.01, 0.25, 13)
+    def mean(values):
+        return binned_statistic(k.ravel(), values.ravel(), bins=edges, statistic="mean")[0]
+    k_mean, P0, P2 = mean(k), mean(P), 5 * mean(P * (3 * mu**2 - 1) / 2)
+
+    np.testing.assert_allclose(ours[0], k_mean, rtol=1e-12)
+    np.testing.assert_allclose(ours[1], P0, rtol=RTOL)
+    # P2 of white noise is close to 0, so its error is measured against P0
+    np.testing.assert_allclose(ours[2], P2, rtol=0, atol=RTOL * np.max(np.abs(P0)))
