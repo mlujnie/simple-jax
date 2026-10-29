@@ -153,6 +153,23 @@ def test_mode_counts(n, estimator):
     np.testing.assert_array_equal(n_modes, independent_modes(n, M_EDGES))
 
 
+@pytest.mark.parametrize("estimator", ["simple", "jax"])
+def test_mode_at_kmax(estimator):
+    # kmax = 3 k_f is a grid |k|: the modes with |n| = 3 are in the last bin,
+    # which scipy closes on the right (np.histogram does the same). The inner
+    # edge, 1.75 k_f, lies on no shell.
+    bins = (0.5 * K_F, 3 * K_F, 2)
+    if estimator == "jax":
+        power_spectrum = pytest.importorskip("simple_jax.power_spectrum")
+        k, mu, w = power_spectrum.k_grid((N, N, N), (L, L, L))
+        n_modes = power_spectrum.bin_multipoles(k, k, mu, w, *bins)[3]
+    else:
+        lim = make_mock((N, N, N), (L, L, L), *bins)
+        lim.get_kspec()
+        n_modes = lim.bin_scipy(np.ones(np.shape(lim.kspec)), return_nmodes=True)[3]
+    np.testing.assert_array_equal(n_modes, independent_modes(N, [0.5, 1.75, 3.0]))
+
+
 @pytest.mark.parametrize("estimator, cross", [("simple intensity", False), ("simple n_gal", False),
                                               ("simple cross", True), ("jax", False), ("jax", True)])
 @pytest.mark.parametrize("N_mesh, box", [((32, 32, 32), (512.0, 512.0, 512.0)),
@@ -191,10 +208,10 @@ def test_random_field_against_numpy(N_mesh, box, estimator, cross):
 def test_jax_k_grid():
     # The JAX k grid against the numpy copy of SIMPLE's get_kspec_cython in
     # expectation.k_grid (itself checked against SIMPLE by
-    # test_binning_matches_simple). The two agree to rounding, not bit for bit,
-    # so a mode exactly on a bin edge may be binned differently (see M_EDGES).
-    # (SIMPLE computes L/n in float32; 512/32 and 512/31 differ there by
-    # 0 and ~3e-8, see k_grid. expectation.k_grid, like the JAX code, does not.)
+    # test_binning_matches_simple, for n = 32). The two agree to rounding, not
+    # bit for bit, so a mode exactly on a bin edge may be binned differently
+    # (see M_EDGES). SIMPLE computes L/n in float32, and expectation.k_grid and
+    # the JAX code do not, so on n = 31 SIMPLE's k differ by ~3e-8 (see k_grid).
     power_spectrum = pytest.importorskip("simple_jax.power_spectrum")
     for n in [32, 31]:
         k, mu, w = power_spectrum.k_grid((n, n, n), (L, L, L))

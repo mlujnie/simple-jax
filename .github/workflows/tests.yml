@@ -36,9 +36,13 @@ jobs:
           uv pip install -e .
 
       # The JAX code needs a recent Python, so only the 3.12 leg tests it.
+      # The JAX tests skip when simple_jax cannot be imported, so check the
+      # import here: a broken jax install fails this leg instead of skipping.
       - name: Install jax
         if: matrix.python == '3.12'
-        run: uv pip install -e ".[jax]"
+        run: |
+          uv pip install -e ".[jax]"
+          .venv/bin/python -c "import jax, simple_jax.power_spectrum; print('jax', jax.__version__)"
 
       # SIMPLE itself is not installed, so the tests that need it are skipped.
       - name: Run the fast tests

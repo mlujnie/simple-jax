@@ -10,8 +10,10 @@ where x is the line of sight and <.>_bin is the mean over the modes of the
 full FFT grid whose |k| is in the bin. Only the rfft half grid (k_z >= 0) is
 computed. Since P(-k) = P(k), a mode with 0 < k_z < k_N stands for itself and
 -k and gets weight 2; on the k_z = 0 and k_z = k_N planes both k and -k are
-stored, so each gets weight 1. This is SIMPLE's get_kspec_cython,
-half_grid_weights and bin_scipy (SIMPLE b7dbdf2), in float64.
+stored, so each gets weight 1. This is SIMPLE b7dbdf2's get_kspec_cython
+(simple/tools.pyx, which comes from https://github.com/cblakeastro/intensitypower),
+half_grid_weights and bin_scipy (simple/tools_python.py) and Pk_multipoles
+(simple/simple.py), in float64.
 
 All k are in h/Mpc, lengths in Mpc/h and power spectra in (Mpc/h)^3.
 """
@@ -45,11 +47,14 @@ def bin_multipoles(P, k, mu, w, kmin, kmax, nkbin):
     modes) in nkbin bins from kmin to kmax, as SIMPLE's bin_scipy.
 
     The bins are [e_i, e_i+1), the last one closed on the right, as in scipy's
-    binned_statistic. (scipy also counts a mode up to about 1e-6 bin widths
-    above kmax into the last bin; this code does not.) Empty bins give nan."""
+    binned_statistic, which also puts a mode just above kmax into the last bin
+    if it equals kmax when both are rounded to `decimal` places (about 1e-6
+    of a bin width). Empty bins give nan."""
     edges = np.linspace(kmin, kmax, nkbin + 1)  # as SIMPLE, in numpy
     i = jnp.searchsorted(jnp.asarray(edges), k, side="right") - 1  # bin of each mode
-    i = jnp.where(k == edges[-1], nkbin - 1, i)  # kmax is in the last bin
+    decimal = int(-np.log10(np.min(np.diff(edges)))) + 6  # as scipy
+    on_kmax = (k >= edges[-1]) & (jnp.round(k, decimal) == np.round(edges[-1], decimal))
+    i = jnp.where(on_kmax, nkbin - 1, i)  # a mode at kmax is in the last bin
     w = jnp.where((i >= 0) & (i < nkbin), w, 0.0)  # modes outside the bins get no weight
     i = jnp.clip(i, 0, nkbin - 1)
 
