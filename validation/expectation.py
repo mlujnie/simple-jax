@@ -81,14 +81,31 @@ def convolve_window(P, W1, W2):
 
 
 def bin_multipoles(P, k, mu, kmin, kmax, nkbin):
-    """Monopole and quadrupole of P (on the rfft half grid) in nkbin bins
-    from kmin to kmax, as SIMPLE's bin_scipy: plain means over the modes of
-    the half grid whose |k| is in the bin. Returns the mean k, P0 and P2."""
+    """Monopole and quadrupole of P (on the rfft half grid of an n^3 grid) in
+    nkbin bins from kmin to kmax, as SIMPLE's bin_scipy: means over the modes
+    of the full FFT grid whose |k| is in the bin. Returns the mean k, P0 and P2.
+
+    The half grid stores k_z >= 0. Since P(-k) = P(k), a mode with
+    0 < k_z < k_N stands for itself and its partner -k and gets weight 2;
+    on the k_z = 0 and k_z = k_N planes both k and -k are stored, so each
+    gets weight 1. Plain means over the half grid would count these planes
+    twice as much, where the mean of mu^2 is 1/2 instead of 1/3, and give
+    an isotropic P a quadrupole."""
+    n = k.shape[0]
+    w = np.full(n // 2 + 1, 2.0)
+    w[0] = 1.0  # k_z = 0 plane
+    if n % 2 == 0:
+        w[-1] = 1.0  # k_z = k_N plane
+    w = np.broadcast_to(w, k.shape).ravel()
+
     edges = np.linspace(kmin, kmax, nkbin + 1)
     k, P, mu = k.ravel(), P.ravel(), mu.ravel()
+    n_full = binned_statistic(k, w, bins=edges, statistic="sum")[0]  # full-grid modes per bin
 
     def mean(values):
-        return binned_statistic(k, values, bins=edges, statistic="mean")[0]
+        total = binned_statistic(k, w * values, bins=edges, statistic="sum")[0]
+        with np.errstate(invalid="ignore"):  # empty bins give nan, as before
+            return total / n_full
 
     L2 = (3 * mu**2 - 1) / 2
     return mean(k), mean(P), 5 * mean(P * L2)

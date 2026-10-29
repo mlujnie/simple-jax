@@ -3,6 +3,7 @@ validation/expectation.py."""
 import numpy as np
 import pytest
 from scipy.special import iv
+from scipy.stats import binned_statistic
 
 from validation import expectation, stats
 
@@ -49,10 +50,33 @@ def test_binning_matches_simple():
 
     P = np.random.default_rng(1).uniform(size=k.shape)
     edges = np.linspace(0.02, 0.35, 13)
-    simple_bins = tools_python.bin_scipy(P.ravel(), edges, kspec.ravel(), muspec.ravel())
+    weights = tools_python.half_grid_weights((n, n, n)).ravel()
+    simple_bins = tools_python.bin_scipy(P.ravel(), edges, kspec.ravel(), muspec.ravel(), weights)
     ours = expectation.bin_multipoles(P, k, mu, 0.02, 0.35, 12)
     for a, b in zip(ours, simple_bins):
         np.testing.assert_allclose(a, b, rtol=1e-12)
+
+
+@pytest.mark.parametrize("n", [16, 15])
+def test_binning_is_a_full_grid_mean(n):
+    # For an isotropic P, the full-grid mean of mu^2 over a bin is exactly
+    # 1/3 by cubic symmetry, so P2 = 0. Plain half-grid means gave
+    # P2/P0 = 0.35 in the first bin here. Also compare with plain means over
+    # the full grid, for even and odd n. For n = 16 the bins go past
+    # k_N = 0.098 h/Mpc, so they include the k_z = k_N plane.
+    L = 512.0
+    k, mu, k_perp = expectation.k_grid(L, n)
+    P = np.where(k > 0, k, 1.0) ** -1.5
+    k_mean, P0, P2 = expectation.bin_multipoles(P, k, mu, 0.01, 0.15, 8)
+    np.testing.assert_allclose(P2 / P0, 0.0, atol=1e-12)
+
+    k1 = 2 * np.pi * np.fft.fftfreq(n, d=L / n)
+    k_full = np.sqrt(k1[:, None, None]**2 + k1[None, :, None]**2 + k1[None, None, :]**2)
+    edges = np.linspace(0.01, 0.15, 9)
+    def full_mean(values):
+        return binned_statistic(k_full.ravel(), values.ravel(), bins=edges, statistic="mean")[0]
+    np.testing.assert_allclose(k_mean, full_mean(k_full), rtol=1e-12)
+    np.testing.assert_allclose(P0, full_mean(np.where(k_full > 0, k_full, 1.0) ** -1.5), rtol=1e-12)
 
 
 def test_masked_fields_against_mocks():
