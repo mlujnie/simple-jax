@@ -28,3 +28,8 @@ with, and why.
   k_perp = 0 modes now weigh less; P2 changes by -0.37 P0 (n_gal) and -0.20 P0
   (intensity, cross) in the first bin and about -0.037 P0 near k_N/2.
   lognormal_galaxies bb7334c, simple-jax 3a4feac.
+- 2026-10-29 realspace_paper_small_all, realspace_paper_small_detected and
+  realspace_paper_small_undetected: first references, SIMPLE b7dbdf2 (main
+  after #12, full-grid binning), lognormal_galaxies bb7334c, simple-jax
+  6303bbc, seeds 101-150. The three share the catalogs and the n_gal map
+  (detected galaxies); they differ in the galaxies in the intensity map.

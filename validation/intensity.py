@@ -22,7 +22,8 @@ import astropy.constants as const
 import astropy.units as u
 import numpy as np
 from astropy.cosmology import Cosmology
-from scipy.integrate import trapezoid
+from astropy.table import Table
+from scipy.integrate import cumulative_trapezoid
 from scipy.interpolate import interp1d
 from scipy.optimize import brentq
 
@@ -38,8 +39,10 @@ def evaluate(value, cosmo=None):
 
 
 def luminosity_moments(config):
-    """The integrals of L^m phi(L) dL from Lmin to Lmax for m = 0, 1, 2:
-    n_bar, rho_L and rho_L2, in Mpc^-3 times (erg/s)^m.
+    """The integrals of L^m phi(L) dL for m = 0, 1, 2 over [L_low, L_high]:
+    n_bar, rho_L and rho_L2, in Mpc^-3 times (erg/s)^m. Returns a function
+    moments(L_low, L_high) of luminosities in erg/s (arrays of any shape),
+    which clips them to [Lmin, Lmax] and returns the three integrals.
 
     phi is the config's table, interpolated linearly in log L and log phi and
     extrapolated beyond the table, as SIMPLE does. Lmax = inf means
@@ -54,10 +57,39 @@ def luminosity_moments(config):
     Lmax = evaluate(config["Lmax"]).to_value(u.erg / u.s) / L_unit
     if not np.isfinite(Lmax):
         Lmax = 1e10 * Lmin
-    # integrate over ln L, on a grid much finer than the table
+    # integrate over ln L from Lmin, on a grid much finer than the table, and
+    # keep the running integral, so that any range is a difference of two values
     ln_L = np.linspace(np.log(Lmin), np.log(Lmax), 200001)
     phi = np.exp(log_phi(ln_L))
-    return [trapezoid(np.exp((m + 1) * ln_L) * phi, ln_L) * L_unit**m for m in (0, 1, 2)]
+    running = [cumulative_trapezoid(np.exp((m + 1) * ln_L) * phi, ln_L, initial=0) * L_unit**m
+               for m in (0, 1, 2)]
+
+    def moments(L_low, L_high):
+        ln_low = np.log(np.clip(np.asarray(L_low) / L_unit, Lmin, Lmax))
+        ln_high = np.log(np.clip(np.asarray(L_high) / L_unit, Lmin, Lmax))
+        return [np.interp(ln_high, ln_L, R) - np.interp(ln_low, ln_L, R) for R in running]
+    return moments
+
+
+def luminosity_limits(config, z, selection):
+    """The range [L_low, L_high] in erg/s of the galaxies of a selection
+    ('all', 'detected' or 'undetected') at redshifts z. SIMPLE detects a
+    galaxy if its flux L / (4 pi D_L^2) is above min_flux at its redshift, so
+    the limit is L_lim = 4 pi D_L(z)^2 min_flux(z). min_flux is a table of
+    redshift and min_flux, interpolated linearly and constant beyond its ends,
+    as in SIMPLE."""
+    if selection == "all":
+        return 0 * z, np.inf + 0 * z
+    cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
+    table = Table.read(config["min_flux"], format="ascii.ecsv")
+    S = table["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2)
+    min_flux = interp1d(table["redshift"], S, bounds_error=False, fill_value=(S[0], S[-1]))
+    L_lim = 4 * np.pi * cosmo.luminosity_distance(z).to_value(u.cm) ** 2 * min_flux(z)
+    if selection == "detected":
+        return L_lim, np.inf + 0 * z
+    if selection == "undetected":
+        return 0 * z, L_lim
+    raise ValueError(f"unknown galaxy selection {selection!r}")
 
 
 def slice_redshifts(config, cosmo, n_sub=32):
@@ -79,26 +111,62 @@ def slice_redshifts(config, cosmo, n_sub=32):
 
 
 def line_weights(config):
-    """The expected intensity map of a config in physical units, I_UNIT:
+    """The expected maps of a config along the line of sight, (n,) arrays:
 
-    I       mean intensity of each slice along the line of sight, (n,): the
-            average of K(z) rho_L over the slice, because the galaxies are
+    I       mean intensity of each slice, in I_UNIT: the average over the slice
+            of K(z) rho_L(z), with rho_L of the galaxies in the intensity map
+            (config["galaxy_selection"]["intensity"]), because the galaxies are
             spread evenly within their cells
-    shot_I  Poisson noise power of the intensity map in each slice, (n,): the
-            average of K(z)^2 over the slice times rho_L2, in I_UNIT^2 (Mpc/h)^3
-    n_bar   mean galaxy density from the luminosity function, in (h/Mpc)^3
+    shot_I  Poisson noise power of the intensity map in each slice, the average
+            of K(z)^2 rho_L2(z), in I_UNIT^2 (Mpc/h)^3
+    n_bar   mean density of the galaxies in the galaxy map
+            (config["galaxy_selection"]["n_gal"]) in each slice, the average of
+            n_bar(z), in (h/Mpc)^3
+    cross   Poisson noise of the cross power spectrum in each slice: the
+            average of K(z) rho_L(z) of the galaxies that are in both maps,
+            divided by n_bar (the galaxy map is divided by n_bar), in
+            I_UNIT (Mpc/h)^3; 0 if no galaxy is in both
     """
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
-    n_bar, rho_L, rho_L2 = luminosity_moments(config)
+    moments = luminosity_moments(config)
     lambda_0 = evaluate(config["lambda_restframe"])
+    selection = config["galaxy_selection"]
 
     z = slice_redshifts(config, cosmo)
     # K(z) for a luminosity density of 1 erg/s/Mpc^3
     K = (const.c / (4 * np.pi * u.sr * lambda_0 * cosmo.H(z) * (1 + z) ** 2)
          * u.erg / u.s / u.Mpc**3).to_value(I_UNIT)
+    low_I, high_I = luminosity_limits(config, z, selection["intensity"])
+    low_g, high_g = luminosity_limits(config, z, selection["n_gal"])
+    _, rho_L, rho_L2 = moments(low_I, high_I)
+    n_bar = moments(low_g, high_g)[0]
+    # the galaxies in both maps have L in both ranges (none for detected and undetected)
+    low = np.maximum(low_I, low_g)
+    rho_L_both = moments(low, np.maximum(low, np.minimum(high_I, high_g)))[1]
     h = cosmo.h
+    n_bar = n_bar.mean(axis=1) / h**3  # Mpc^-3 = h^-3 (h/Mpc)^3
     return {
-        "I": K.mean(axis=1) * rho_L,
-        "shot_I": np.mean(K**2, axis=1) * rho_L2 * h**3,  # Mpc^3 = h^3 (Mpc/h)^3
-        "n_bar": n_bar / h**3,
+        "I": np.mean(K * rho_L, axis=1),
+        "shot_I": np.mean(K**2 * rho_L2, axis=1) * h**3,  # Mpc^3 = h^3 (Mpc/h)^3
+        "n_bar": n_bar,
+        "cross": np.mean(K * rho_L_both, axis=1) / n_bar,
     }
+
+
+def smoothing_lengths(config):
+    """The Gaussian smoothing lengths s_par and s_perp of the intensity map in
+    Mpc/h (0 if that smoothing is off), as SIMPLE takes them at the central
+    redshift z for the whole box: a wavelength width dlambda is the comoving
+    length c dz / H(z) with dz = dlambda / lambda_0, and an angle sigma_beam is
+    the comoving length chi_T(z) sigma_beam (chi_T = (1 + z) D_A, the
+    transverse comoving distance). The smoothing multiplies the map's Fourier
+    modes by D(k) = exp(-(k_par^2 s_par^2 + k_perp^2 s_perp^2) / 2)."""
+    if config["do_spectral_tophat_smooth"]:
+        raise NotImplementedError("only Gaussian smoothing along the line of sight")
+    cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
+    z = config["redshift"]
+    s_par = const.c * evaluate(config["dlambda"]) / (evaluate(config["lambda_restframe"]) * cosmo.H(z))
+    s_perp = cosmo.comoving_transverse_distance(z) * evaluate(config["sigma_beam"]).to_value(u.rad)
+    # a length in Mpc times h is the length in Mpc/h
+    return (config["do_spectral_smooth"] * s_par.to_value(u.Mpc) * cosmo.h,
+            config["do_angular_smooth"] * s_perp.to_value(u.Mpc) * cosmo.h)
