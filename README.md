@@ -33,9 +33,9 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
-   SIMPLE with PR #12 (ec70c1b) or later, which bins P(k) with means over
-   the full FFT grid; the expectation here and both stored references use
-   that binning (see `validation/references/CHANGELOG.md`).
+   SIMPLE at b7dbdf2 (main after PR #12) or later, which bins P(k) with
+   means over the full FFT grid; the expectation here and both stored
+   references use that binning (see `validation/references/CHANGELOG.md`).
 2. In the same environment, run `pip install -e .` in this folder.
 
 On macOS (an osx-64 conda environment with Python 3.8, and pfft-python and
