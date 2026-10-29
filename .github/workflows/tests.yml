@@ -35,6 +35,11 @@ jobs:
           uv venv --python ${{ matrix.python }}
           uv pip install -e .
 
+      # The JAX code needs a recent Python, so only the 3.12 leg tests it.
+      - name: Install jax
+        if: matrix.python == '3.12'
+        run: uv pip install -e ".[jax]"
+
       # SIMPLE itself is not installed, so the tests that need it are skipped.
       - name: Run the fast tests
         run: .venv/bin/python -m pytest -m fast

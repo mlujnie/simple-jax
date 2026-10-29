@@ -14,8 +14,13 @@ license = {file = "LICENSE"}
 requires-python = ">=3.8"
 dependencies = ["numpy", "scipy", "astropy", "h5py", "pyyaml", "pytest"]
 
+# The JAX code (simple_jax/) needs a recent Python, so jax is optional:
+# pip install -e ".[jax]"
+[project.optional-dependencies]
+jax = ["jax"]
+
 [tool.setuptools]
-packages = ["validation"]
+packages = ["validation", "simple_jax"]
 
 [tool.setuptools.package-data]
 validation = ["configs/*.yaml", "inputs/*"]
