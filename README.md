@@ -38,6 +38,11 @@ The tests come in three tiers, chosen with pytest markers:
    references use that binning (see `validation/references/CHANGELOG.md`).
 2. In the same environment, run `pip install -e .` in this folder.
 
+The JAX code in `simple_jax/` needs a recent Python, so it cannot share
+SIMPLE's Python 3.8 environment. Install it in a second environment with
+`pip install -e ".[jax]"`. The tests of the JAX code then run there, and the
+tests that need SIMPLE are skipped.
+
 On macOS (an osx-64 conda environment with Python 3.8, and pfft-python and
 pmesh from the bccp channel), these errors came up and were fixed as follows:
 
@@ -82,6 +87,8 @@ They are only remade on purpose (`--overwrite`), with a line in
 
 ### Layout
 
+    simple_jax/       the JAX port, so far:
+      power_spectrum.py  monopole and quadrupole of P(k), as SIMPLE's Pk_multipoles
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
