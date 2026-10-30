@@ -10,7 +10,9 @@ so the galaxy densities delta_g are those of references/generator_fields.h5
     cubic   N_gal = 2^19 (nbar = 2 per cell): the number of galaxies in each
             cell, from floor(x / D) of the catalog's positions
     odd     N_gal = 4000 (nbar = 2.5 per cell): the whole binary catalog file,
-            byte by byte, and the velocity grid that the program wrote
+            byte by byte, and the velocity grid that the program wrote; as in
+            make_field_reference.run, f(k) = 1 and aH = 100 km/s/(Mpc/h) are
+            dummies, so these are not physical velocities
 
 A float32 position can round up onto the lower edge of the next cell (see
 simple_jax/lognormal_catalog.py), so floor(x / D) can put a galaxy one cell too

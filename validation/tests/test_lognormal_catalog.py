@@ -10,6 +10,8 @@ references/generator_fields.h5 (made by validation/generator/make_catalog_refere
             the number of galaxies in each cell
     odd     a 16 x 9 x 11 grid (D = 8.125 Mpc/h), N_gal = 4000: the C++
             binary catalog file and the velocity grid it was made with
+            (from a dummy f(k) = 1 and aH = 100 km/s/(Mpc/h), so not physical
+            velocities; the tests only need each galaxy's cell's value)
 
 The random numbers of the two codes differ, so the counts and positions are
 compared with their distribution, and the file format exactly.
@@ -89,18 +91,31 @@ def count_pvalues(N_cell, delta_g, N_gal, n_bins=10):
     return [sps.chi2.sf(np.sum(np.square(z)), n_bins) for z in (z_mean, z_var)]
 
 
+def cells(x, shape, D):
+    """Galaxies per cell from floor(x / D) of positions x (N, 3); x equal to
+    the box length goes into the last cell."""
+    i = np.minimum(np.floor(np.asarray(x, np.float64) / D).astype(int), np.array(shape) - 1)
+    return np.bincount(np.ravel_multi_index(i.T, shape), minlength=np.prod(shape)).reshape(shape)
+
+
+@pytest.mark.parametrize("grid", ["cubic", "odd"])
 @pytest.mark.parametrize("code", ["cpp", "jax"])
-def test_counts(code):
+def test_counts(code, grid):
     """For the same delta_g, the galaxies per cell have mean and variance
-    nbar (1 + delta_g) in every bin of delta_g. The C++ counts come from
-    floor(x / D), which puts the 4 coordinates that lie exactly on a cell
-    edge into either cell; that is negligible here."""
-    ref = reference("cubic")
-    if code == "cpp":
-        N_cell = ref["N_cell"]
+    nbar (1 + delta_g) in every bin of delta_g. Both codes' counts come from
+    the galaxies' positions, floor(x / D), so this also checks that the
+    positions follow the counts. A coordinate rounded onto a cell edge (4 of
+    the C++ cubic catalog's) can be counted in the next cell; that is
+    negligible here."""
+    ref = reference(grid)
+    shape, D = tuple(ref["shape"]), ref["box"][0] / ref["shape"][0]
+    if code == "cpp" and grid == "cubic":
+        N_cell = ref["N_cell"]  # counted the same way by make_catalog_reference.py
+    elif code == "cpp":
+        N_cell = cells(read(ref["catalog_bin"].tobytes())[2][:, :3], shape, D)
     else:
-        key = jax.random.fold_in(jax.random.key(1), catalog.COUNTS_STAGE)
-        N_cell = np.asarray(lc.counts(key, ref["delta_g"], ref["N_gal"]))
+        x = lc.galaxies(1, ref["delta_g"], np.zeros(shape + (3,)), ref["N_gal"], D)[0]
+        N_cell = cells(x, shape, D)
     assert min(count_pvalues(N_cell, ref["delta_g"], ref["N_gal"])) >= stats.ALPHA
 
 
@@ -155,7 +170,7 @@ def test_seeds():
     counts and positions use the keys of their own stages. Unlike
     SIMPLE's mode seeds (10^5 values, so seed_lognormal 42 and 501 share one;
     validation/seeds.py), the keys of seeds 0 to 99999 differ for every
-    random step and between steps, and seeds above 2^32 are not truncated."""
+    random step (every *_STAGE of simple_jax.catalog) and between steps, and seeds above 2^32 are not truncated."""
     a, b, c = (jax_catalog(seed, 4000) for seed in [7, 7, 8])
     assert a == b and a != c
     ref = reference("odd")  # the keys of galaxies(): fold_in(key(seed), stage) for each step
@@ -164,7 +179,7 @@ def test_seeds():
     N_cell = lc.counts(jax.random.fold_in(key, catalog.COUNTS_STAGE), ref["delta_g"], 4000)
     x = lc.positions(jax.random.fold_in(key, catalog.POSITIONS_STAGE), N_cell, D)[0]
     assert np.array_equal(x, lc.galaxies(7, ref["delta_g"], ref["velocity"], 4000, D)[0])
-    stages = [catalog.GAUSSIAN_MODES_STAGE, catalog.COUNTS_STAGE, catalog.POSITIONS_STAGE]
+    stages = [value for name, value in vars(catalog).items() if name.endswith("_STAGE")]
     seeds = np.arange(10**5)
     keys = [jax.vmap(lambda s: jax.random.key_data(jax.random.fold_in(jax.random.key(s), stage)))(seeds)
             for stage in stages]
