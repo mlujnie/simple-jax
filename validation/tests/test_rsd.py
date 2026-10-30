@@ -9,9 +9,10 @@ of Hotelling's T^2, the per-bin and the amplitude test (validation/stats.py).
 The amplitude test is the most sensitive of the three to an error in the
 RSD displacement: with the displacement scaled by 1.05, it fails for three
 of the six multipoles and the other two tests for none; scaled by 1.1,
-Hotelling's and the amplitude test fail for all six. As in test_realspace.py, only the bins below
-half the Nyquist frequency are tested (18 bins): with 50 + 50 realizations
-Hotelling's test needs fewer bins than realizations.
+Hotelling's and the amplitude test fail for all six. As in
+test_realspace.py, only the bins below half the Nyquist frequency are tested
+(18 bins): with 50 + 50 realizations Hotelling's test needs fewer bins than
+realizations.
 
 The power spectra are compared as run() returns them, divided by the mean
 intensity and density and with their noise, since both ensembles come from

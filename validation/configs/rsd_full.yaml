@@ -6,8 +6,9 @@
 # noise as large as the Poisson noise; see that file), with RSD : True.
 #
 # SIMPLE then paints both maps at RSD_Position, the position plus the line-of-
-# sight velocity times (1 + z) / H(z), wrapped into the box, and
-# lognormal_galaxies makes the velocities from the matter field (losx = 1).
+# sight velocity times (1 + z) / H(z), in the cell whose index is wrapped into
+# the box (RSD_Position itself is not wrapped), and lognormal_galaxies makes
+# the velocities from the matter field (losx = 1).
 # The galaxies' redshift, flux, detection and intensity weight stay those of
 # the real-space position. There is no expectation for P(k) in redshift space
 # here; tests/test_rsd.py compares the code with its stored reference
