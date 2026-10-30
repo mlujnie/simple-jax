@@ -42,7 +42,8 @@ SIMPLE makes its meshes in single precision (float32). On these meshes
 |I~_smoothed - D I~| is at most 1.5e-5 of the rms of |I~| (measured for each
 case below), so the test uses 2e-4. Wrong filters give 0.7 or more: a
 Gaussian D without the 1/2, the LOS on the wrong axis, the top-hat's |sinc|
-or a top-hat twice as wide.
+or a top-hat twice as wide. Smoothing lengths too large by 0.1% give 1.9e-3
+or more, and by 0.03% give 5.7e-4 or more.
 """
 import astropy.constants as const
 import astropy.units as u
