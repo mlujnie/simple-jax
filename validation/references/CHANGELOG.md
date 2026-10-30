@@ -55,6 +55,30 @@ with, and why.
   validation/generator/dump_intermediates.patch, built with g++ 13.3.0, GSL
   2.7.1, FFTW 3.3.10; made by validation/generator/make_field_reference.py
   at simple-jax dc9bb02.
+- 2026-10-30 rsd_full: first reference, SIMPLE fb42ed3, lognormal_galaxies
+  bb7334c, simple-jax 994892e, seeds 101-150. realspace_paper_small_all with
+  RSD, for tests/test_rsd.py. Same seeds as the config 3 references, and
+  N_gal, P_G and mean_intensity are identical to theirs; the maps are
+  painted at the RSD positions. Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-30 pk_model_realspace_unsmoothed, _realspace_masked,
+  _realspace_paper_small_all, _detected, _undetected and
+  _sky_subtracted_tophat: first references of SIMPLE's `pk_3d_model`
+  (`get_models()`, do_model_shot_noise False), made by
+  `python -m validation.make_model_reference`: per tracer the signal and noise
+  P0 and P2, k, mode counts, P_shot and S_bar. SIMPLE 19f81ce (main after
+  #14, which fixes the sky-subtracted models), simple-jax 7ec8e3a;
+  lognormal_galaxies not used. Python 3.8.20, numpy 1.24.4, scipy 1.10.1,
+  astropy 5.2.2, pmesh 0.1.59 (pip). For float-precision comparisons of the
+  model (tests/test_model_regression.py).
+- 2026-10-30 single_redshift: first reference, SIMPLE 2d13927 (SIMPLE #17,
+  which gives every slice the box's redshift in single-redshift mode),
+  lognormal_galaxies bb7334c, simple-jax 39da6ed; seeds 101-150, the same
+  as realspace_unsmoothed, so N_gal, N_exp, k_G and P_G are bit-identical
+  and n_gal P(k) agrees to 1e-7. Python 3.8.20, numpy 1.24.4, scipy 1.10.1,
+  astropy 5.2.2, pmesh 0.1.59 (pip). Needs SIMPLE #17 or later: before it,
+  mean_intensity (the unit of the intensity map) was 5.81e-23 instead of
+  K(z) rho_L = 7.79e-23 erg/s/cm^2/arcsec^2/A.
 - 2026-10-30 generator_velocities: first reference, the velocity grids v(x)
   (km/s, n0 x n1 x n2 x 3) of gen_Poisson_mock_LogNormal with
   output_velocity = 1 on the two grids of generator_fields.h5 (same P_G

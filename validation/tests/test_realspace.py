@@ -6,6 +6,7 @@ realspace_paper_small_all, _detected, _undetected  (config 3) config 2 with
                       a flux limit (detected galaxies in the galaxy map; all,
                       detected or undetected ones in the intensity map),
                       Gaussian smoothing of the intensity map and pixel noise
+single_redshift       config 1 with every galaxy at the box's redshift
 
 The power spectra are tested against the grid-lognormal expectation
 (validation/expectation.py), computed from the P_G table in the stored
@@ -45,7 +46,8 @@ from validation.configs import load_config
 from validation.ensemble import load_reference
 
 CONFIGS = ["realspace_unsmoothed", "realspace_masked", "realspace_paper_small_all",
-           "realspace_paper_small_detected", "realspace_paper_small_undetected"]
+           "realspace_paper_small_detected", "realspace_paper_small_undetected",
+           "single_redshift"]
 
 
 def window(config):
@@ -178,6 +180,15 @@ def test_mean_intensity(check, expected):
     def test(ens):
         return {"t test": stats.hotelling(ens["intensity_mean"][:, None], [expected["I_mean"]])[1]}
     check(expected["config"], test)
+
+
+@pytest.mark.fast
+def test_stored_mean_intensity(expected):
+    # SIMPLE divides the intensity map by mean_intensity, the mean over the
+    # slices of K(z) rho_L, so the stored value must be the expected one (in
+    # single-redshift mode it was 25% low before SIMPLE #17)
+    stored = load_reference(expected["config"])["mean_intensity"]
+    assert np.max(np.abs(stored / expected["I_mean"] - 1)) < 1e-4
 
 
 def per_slice_p_values(X, mu):

@@ -11,6 +11,8 @@ comoving luminosity density.
 
 The box spans a range of redshifts along the line of sight (the x axis), so
 the mean intensity changes from slice to slice: in config 1 by a factor 1.8.
+With single_redshift, SIMPLE puts every galaxy at the box's redshift, and the
+mean intensity is the same in every slice.
 The expected power spectrum then has this mean intensity in its window
 function (same paper, Eqs. 11 and 13, as in SIMPLE's
 pk_3d_model.get_intensity_model). Here it is evaluated on the grid with the
@@ -126,13 +128,20 @@ def line_weights(config):
             average of K(z) rho_L(z) of the galaxies that are in both maps,
             divided by n_bar (the galaxy map is divided by n_bar), in
             I_UNIT (Mpc/h)^3; 0 if no galaxy is in both
+
+    With config["single_redshift"], z is the box's redshift in every slice.
     """
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
     moments = luminosity_moments(config)
     lambda_0 = evaluate(config["lambda_restframe"])
     selection = config["galaxy_selection"]
 
-    z = slice_redshifts(config, cosmo)
+    # with single_redshift, SIMPLE gives every galaxy the redshift of the box
+    # centre (assign_single_redshift), so each slice has the same weights
+    if config.get("single_redshift", False):
+        z = np.full((config["N_mesh"][0], 1), config["redshift"])
+    else:
+        z = slice_redshifts(config, cosmo)
     # K(z) for a luminosity density of 1 erg/s/Mpc^3
     K = (const.c / (4 * np.pi * u.sr * lambda_0 * cosmo.H(z) * (1 + z) ** 2)
          * u.erg / u.s / u.Mpc**3).to_value(I_UNIT)
