@@ -117,9 +117,17 @@ def smoothing_lengths(case):
     return s_par, s_perp
 
 
+def jax_smoothing():
+    """simple_jax.smoothing; the test skips where JAX is not installed, but
+    fails if smoothing.py itself cannot be imported."""
+    pytest.importorskip("jax")
+    from simple_jax import smoothing
+    return smoothing
+
+
 def jax_smoothing_lengths(case):
     """s_par and s_perp in Mpc/h, from simple_jax.smoothing's conversions."""
-    smoothing = pytest.importorskip("simple_jax.smoothing")
+    smoothing = jax_smoothing()
     config = dict(CONFIG, **CASES[case])
     cosmo, h = cosmology()
     z = config["redshift"]
@@ -198,7 +206,7 @@ def painted_meshes(case, tracer="intensity"):
 
 def jax_meshes(case):
     """The counts mesh without and with the case's smoothing by simple_jax.smoothing."""
-    smoothing = pytest.importorskip("simple_jax.smoothing")
+    smoothing = jax_smoothing()
     unsmoothed = counts_mesh()
     tophat = CASES[case].get("do_spectral_tophat_smooth", False)
     D_filter = smoothing.aniso_filter if tophat else smoothing.aniso_filter_gaussian
@@ -241,7 +249,7 @@ def test_sigma_par_frequency(code):
                                                  nu_restframe=nu_0, dnu=dnu))
         s_par_nu = lim.sigma_par().to_value(lim.Mpch)
     else:
-        smoothing = pytest.importorskip("simple_jax.smoothing")
+        smoothing = jax_smoothing()
         cosmo, h = cosmology()
         H_z = cosmo.H(z).to_value(u.km / u.s / u.Mpc) / h  # km/s/(Mpc/h)
         s_par_nu = smoothing.sigma_par_frequency(dnu.value, nu_0.value, z, H_z)
@@ -261,7 +269,7 @@ def test_sky_background_tophat(code):
         unsmoothed = np.array(lim.paint_intensity_mesh(position="Position", tracer="intensity"))
         smoothed = np.array(lim.get_sky_background(FOOTPRINT))
     else:
-        smoothing = pytest.importorskip("simple_jax.smoothing")
+        smoothing = jax_smoothing()
         unsmoothed = counts_mesh()
         k_perp = smoothing.wavevectors(unsmoothed.shape, (BOX,) * 3)[1]
         D = smoothing.angular_tophat_filter(k_perp, smoothing.sigma_perp(FOOTPRINT.to_value(u.rad), z, D_A))
