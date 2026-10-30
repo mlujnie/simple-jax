@@ -15,7 +15,8 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 | `realspace_masked` | `realspace_unsmoothed` with the HETDEX-like mask (`get_hetdex_mask`, seed 0, averaged onto 64²) | done |
 | `realspace_paper_small_all`, `_detected`, `_undetected` | `realspace_masked` with the paper's ÷5 flux limits as a smooth cubic in z, detected galaxies for n_gal and all, detected or undetected ones for the intensity, Gaussian spectral and angular smoothing of 4 and 2 Mpc/h, and pixel noise σ(z)/√(IFUs in the cell) (the paper's ÷30 noise, scaled to the Poisson noise; 0 off the mask) | done |
 | `rsd_full` | `realspace_paper_small` with RSD | planned |
-| `single_redshift`, `limit_ngal`, `probabilistic_selection`, `brightness_temperature` / `nu_restframe` | one small config per code branch | planned |
+| `single_redshift` | `realspace_unsmoothed` with `single_redshift = True`: every galaxy at the box's redshift, so the same mean intensity, n̄ and Poisson noise in every slice | done: the statistical tests of `test_realspace.py` (galaxy and intensity means per slice, monopole and quadrupole of n_gal, intensity and cross); `test_signal_matches_pk_3d_model` and `test_noise_matches_pk_3d_model` are strict xfail for intensity and cross, because SIMPLE's `pk_3d_model` ignores `single_redshift` (fb42ed3) |
+| `limit_ngal`, `probabilistic_selection`, `brightness_temperature` / `nu_restframe` | one small config per code branch | planned |
 | `generator_only` | the lognormal_galaxies tests on a 64³ grid | planned |
 | `realspace_paper` | the unchanged paper config | planned (full tier) |
 
