@@ -82,6 +82,8 @@ def mean_per_redshift(z, tracer, selection, lf, cosmo, S_lim=None, lambda_restfr
     z = jnp.asarray(z, dtype=float)
     if tracer not in ("intensity", "n_gal"):
         raise ValueError("tracer must be 'intensity' or 'n_gal'")
+    if tracer == "intensity" and lambda_restframe is None:
+        raise ValueError("the intensity needs lambda_restframe")
     if selection == "all" or S_lim is None:
         if tracer == "n_gal":  # n_bar_gal, on 10^5 luminosities
             return jnp.full(z.shape, integral(lf["Lmin"], lf["Lmax"], 0, lf, n=100000))

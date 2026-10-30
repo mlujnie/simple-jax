@@ -14,9 +14,11 @@ is a 3D mesh, both return the mean of the painted mesh in each slice.
 
 SIMPLE needs Python 3.8 and JAX a recent Python, so the two never run
 together. Each is compared instead with numpy_copy, a copy of SIMPLE fb42ed3's
-algorithm in numpy, scipy and astropy, to 1e-10. Run in two environments
-(SIMPLE on Python 3.8, JAX on 3.13), SIMPLE and JAX differed from each other
-by at most 7.2e-14 on these inputs.
+algorithm in numpy, scipy and astropy, to 1e-10. The cases are the inputs of
+configs 1 and 3, config 3 with min_flux as a number below the luminosity
+table, and config 3 with an unsorted toy table holding phi <= 0 entries. Run
+in two environments (SIMPLE on Python 3.8, JAX on 3.13), SIMPLE and JAX
+differed from each other by at most 7.2e-14 on the inputs of configs 1 and 3.
 """
 import astropy.constants as const
 import astropy.units as u
@@ -33,9 +35,20 @@ from validation.intensity import evaluate
 
 pytestmark = pytest.mark.fast
 
-# config 1 has no flux limit, so all three selections are all galaxies;
-# config 3 has the flux-limit table in z (the same in its three configs)
-CONFIGS = {"config 1": "realspace_unsmoothed", "config 3": "realspace_paper_small_detected"}
+# a toy luminosity function: a Schechter function on 12 luminosities from
+# 3e41 to 1e44 erg/s (above Lmin, so the integrals extrapolate below it),
+# unsorted and with two entries phi <= 0, which SIMPLE drops
+TOY_L = np.logspace(-0.5, 2, 12)[[5, 0, 9, 3, 11, 7, 1, 10, 4, 8, 2, 6]]  # in 1e42 erg/s
+TOY_PHI = 1e-3 * (TOY_L / 5) ** -1.6 * np.exp(-TOY_L / 5) / 5
+TOY_PHI[[2, 7]] = [0.0, -1e-4]
+# each case: a config and what replaces its inputs. Config 1 has no flux
+# limit, so all three selections are all galaxies; config 3 has the
+# flux-limit table in z (the same in its three configs). min_flux = 1e-19 as
+# a number gives L_lim < Lmin, below the table, where SIMPLE does not clip it.
+CASES = {"config 1": ("realspace_unsmoothed", {}),
+         "config 3": ("realspace_paper_small_detected", {}),
+         "config 3, min_flux 1e-19": ("realspace_paper_small_detected", {"min_flux": 1e-19}),
+         "config 3, toy table": ("realspace_paper_small_detected", {"table": (TOY_L, TOY_PHI)})}
 # redshifts in the box (z = 2.0 to 2.45) and beyond both ends of config 3's
 # flux-limit table (z = 1.933 to 2.516), where min_flux is constant
 Z = np.array([1.9, 2.0, 2.1, 2.224537598696936, 2.35, 2.45, 2.6])
@@ -44,27 +57,30 @@ TRACERS = ["intensity", "n_gal"]
 SELECTIONS = ["all", "detected", "undetected"]
 
 
-def inputs(name):
-    """The config, its luminosity unit in erg/s, its table L (in that unit)
-    and dn/dL, Lmin and Lmax (in that unit), its astropy cosmology, and
-    min_flux at Z in erg/s/cm^2 (None without a flux limit)."""
-    config = load_config(CONFIGS[name])
+def inputs(case):
+    """The case's config, its luminosity unit in erg/s, its table L (in that
+    unit) and dn/dL, Lmin and Lmax (in that unit), its astropy cosmology,
+    and min_flux at Z in erg/s/cm^2 (a number, or None without a flux limit)."""
+    name, change = CASES[case]
+    config = load_config(name)
     unit = evaluate(config["luminosity_unit"]).to_value(u.erg / u.s)
     table = Table.read(config["luminosity_function"], format="csv")
+    L_table, phi_table = change.get("table", (np.asarray(table["L"]), np.asarray(table["dn/dL"])))
     Lmin, Lmax = [evaluate(config[key]).to_value(u.erg / u.s) / unit for key in ("Lmin", "Lmax")]
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
-    S_lim = None
-    if "min_flux" in config:
+    S_lim = change.get("min_flux")
+    if S_lim is None and "min_flux" in config:
         flux_table = Table.read(config["min_flux"], format="ascii.ecsv")
         S = flux_table["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2)
         S_lim = np.interp(Z, flux_table["redshift"], S)  # constant beyond the ends
-    return config, unit, np.asarray(table["L"]), np.asarray(table["dn/dL"]), Lmin, Lmax, cosmo, S_lim
+    return config, unit, L_table, phi_table, Lmin, Lmax, cosmo, S_lim
 
 
-def numpy_copy(name, tracer, selection):
+def numpy_copy(case, tracer, selection):
     """SIMPLE's mean_intensity_per_redshift at Z, in Mpc^-3 or I_UNIT."""
-    config, unit, L_table, phi_table, Lmin, Lmax, cosmo, S_lim = inputs(name)
-    log_phi = interp1d(np.log10(L_table), np.log10(phi_table), fill_value="extrapolate")
+    config, unit, L_table, phi_table, Lmin, Lmax, cosmo, S_lim = inputs(case)
+    keep = phi_table > 0  # interp1d sorts the table
+    log_phi = interp1d(np.log10(L_table[keep]), np.log10(phi_table[keep]), fill_value="extrapolate")
     Lmax = Lmax if np.isfinite(Lmax) else 1e10 * Lmin
 
     def integral(L_low, L_high, moment, n=10000):
@@ -89,21 +105,27 @@ def numpy_copy(name, tracer, selection):
     return I.to_value(I_UNIT)
 
 
-def make_mock(name):
-    """A LognormalIntensityMock of the config; skips if SIMPLE is not installed."""
+def make_mock(case):
+    """A LognormalIntensityMock of the case; skips if SIMPLE is not installed."""
     simple = pytest.importorskip("simple.simple")
-    return simple.LognormalIntensityMock(dict(load_config(CONFIGS[name]), seed_lognormal=1))
+    name, change = CASES[case]
+    config = dict(load_config(name), seed_lognormal=1)
+    if "min_flux" in change:
+        config["min_flux"] = change["min_flux"] * u.erg / u.s / u.cm**2
+    if "table" in change:
+        config["luminosity_function"] = {"L": change["table"][0], "dn/dL": change["table"][1]}
+    return simple.LognormalIntensityMock(config)
 
 
-def run(code, name, tracer, selection):
+def run(code, case, tracer, selection):
     """mean_intensity_per_redshift at Z from SIMPLE or simple_jax, in Mpc^-3 or I_UNIT."""
     if code == "simple":
-        value = make_mock(name).mean_intensity_per_redshift(Z, galaxy_selection=selection,
+        value = make_mock(case).mean_intensity_per_redshift(Z, galaxy_selection=selection,
                                                             tracer=tracer)
         return value.to_value(u.Mpc**-3 if tracer == "n_gal" else I_UNIT)
     mean_intensity = pytest.importorskip("simple_jax.mean_intensity")  # skips without jax
     from simple_jax.cosmology import from_astropy
-    config, unit, L_table, phi_table, Lmin, Lmax, cosmo, S_lim = inputs(name)
+    config, unit, L_table, phi_table, Lmin, Lmax, cosmo, S_lim = inputs(case)
     lf = mean_intensity.luminosity_function_table(L_table, phi_table, Lmin, Lmax, unit)
     lambda_0 = evaluate(config["lambda_restframe"]).to_value(u.AA)
     return np.asarray(mean_intensity.mean_per_redshift(Z, tracer, selection, lf,
@@ -112,11 +134,11 @@ def run(code, name, tracer, selection):
 
 @pytest.mark.parametrize("selection", SELECTIONS)
 @pytest.mark.parametrize("tracer", TRACERS)
-@pytest.mark.parametrize("name", CONFIGS)
+@pytest.mark.parametrize("case", CASES)
 @pytest.mark.parametrize("code", CODES)
-def test_matches_simple_algorithm(code, name, tracer, selection):
-    np.testing.assert_allclose(run(code, name, tracer, selection),
-                               numpy_copy(name, tracer, selection), rtol=1e-10)
+def test_matches_simple_algorithm(code, case, tracer, selection):
+    np.testing.assert_allclose(run(code, case, tracer, selection),
+                               numpy_copy(case, tracer, selection), rtol=1e-10)
 
 
 @pytest.mark.parametrize("code", CODES)
@@ -150,3 +172,13 @@ def test_jit():
         def f(z, S):
             return mean_intensity.mean_per_redshift(z, tracer, "detected", lf, params, S, 1215.67)
         np.testing.assert_allclose(jax.jit(f)(Z, S_lim), f(Z, S_lim), rtol=1e-14)
+
+
+def test_intensity_needs_rest_wavelength():
+    # as SIMPLE, a ValueError without lambda_restframe
+    mean_intensity = pytest.importorskip("simple_jax.mean_intensity")
+    from simple_jax.cosmology import from_astropy
+    config, unit, L_table, phi_table, Lmin, Lmax, cosmo, S_lim = inputs("config 3")
+    lf = mean_intensity.luminosity_function_table(L_table, phi_table, Lmin, Lmax, unit)
+    with pytest.raises(ValueError):
+        mean_intensity.mean_per_redshift(Z, "intensity", "all", lf, from_astropy(cosmo))
