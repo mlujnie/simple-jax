@@ -93,6 +93,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       catalog.py         each galaxy's redshift, RSD position, luminosity, flux and cell, as SIMPLE's catalog stage
       selection.py       flux-limit selection, as SIMPLE's apply_selection_function
       smoothing.py       Gaussian, top-hat and sky top-hat smoothing of a mesh, as SIMPLE's filters
+      gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
