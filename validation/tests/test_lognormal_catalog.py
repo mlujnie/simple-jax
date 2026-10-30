@@ -1,0 +1,179 @@
+"""Tests of simple_jax.lognormal_catalog: the Poisson counts, positions and
+output of lognormal_galaxies (gen_Poisson_mock_LogNormal.cpp, branch
+intensity-mapping, bb7334c), on the C++ catalogs stored in
+references/generator_catalog.h5 and on the JAX ones.
+
+Both codes draw from the same C++ galaxy densities delta_g, those of
+references/generator_fields.h5 (made by validation/generator/make_catalog_reference.py):
+
+    cubic   config 1's 64^3 grid (512 Mpc/h, D = 8 Mpc/h), N_gal = 2^19:
+            the number of galaxies in each cell
+    odd     a 16 x 9 x 11 grid (D = 8.125 Mpc/h), N_gal = 4000: the C++
+            binary catalog file and the velocity grid it was made with
+
+The random numbers of the two codes differ, so the counts and positions are
+compared with their distribution, and the file format exactly.
+"""
+import functools
+import os
+import tempfile
+
+import h5py
+import numpy as np
+import pytest
+from scipy import stats as sps
+
+from validation import stats
+
+lc = pytest.importorskip("simple_jax.lognormal_catalog")  # skips the module if jax is not installed
+import jax  # noqa: E402
+
+from simple_jax import catalog, lognormal_field as lf  # noqa: E402
+
+pytestmark = pytest.mark.fast
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+@functools.lru_cache()
+def reference(grid):
+    """The stored C++ arrays and attributes of a grid, with delta_g of
+    generator_fields.h5, the grid shape and the box lengths D n_i."""
+    with h5py.File(os.path.join(HERE, "references", "generator_catalog.h5"), "r") as f:
+        ref = {key: f[grid][key][()] for key in f[grid]}
+        ref.update(f[grid].attrs)
+    with h5py.File(os.path.join(HERE, "references", "generator_fields.h5"), "r") as f:
+        ref["delta_g"] = f[grid]["delta_g"][()]
+    ref["shape"], ref["box"] = lf.grid(ref["lengths"], int(ref["nmax"]))
+    return ref
+
+
+def read(data):
+    """The C++ binary catalog (bytes), read with the dtypes of SIMPLE's
+    transform_bin_to_h5 (simple/tools_python.py): the box lengths, N and the
+    rows (x, y, z, v_x, v_y, v_z)."""
+    box = np.frombuffer(data, np.float64, 3)
+    N = int(np.frombuffer(data, np.int64, 1, offset=24)[0])
+    return box, N, np.frombuffer(data, np.float32, 6 * N, offset=32).reshape(N, 6)
+
+
+def written(box, x, v):
+    """The bytes of the file that lc.write writes."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "catalog.bin")
+        lc.write(path, box, x, v)
+        with open(path, "rb") as f:
+            return f.read()
+
+
+def jax_catalog(seed, N_gal):
+    """The JAX catalog on the odd grid (C++ delta_g and velocities), as the file's bytes."""
+    ref = reference("odd")
+    x, v = lc.galaxies(seed, ref["delta_g"], ref["velocity"], N_gal, ref["box"][0] / ref["shape"][0])
+    return written(ref["box"], x, v)
+
+
+def count_pvalues(N_cell, delta_g, N_gal, n_bins=10):
+    """p-values of the counts' mean and variance against Poisson with
+    lambda = nbar (1 + delta_g), in 10 bins of delta_g with equal numbers of
+    cells. In each bin, z_mean = sum(N - lambda) / sqrt(sum lambda) and
+    z_var = sum((N - lambda)^2 - lambda) / sqrt(sum(lambda + 2 lambda^2))
+    (Var((N - lambda)^2) = mu_4 - lambda^2 = lambda + 2 lambda^2 for a
+    Poisson variable) are close to N(0, 1); the sums of z^2 over the bins are
+    chi^2 with 10 degrees of freedom."""
+    lam = N_gal / delta_g.size * (1 + delta_g.ravel())
+    d = N_cell.ravel() - lam
+    bins = np.array_split(np.argsort(delta_g.ravel()), n_bins)
+    z_mean = [d[b].sum() / np.sqrt(lam[b].sum()) for b in bins]
+    z_var = [(d[b]**2 - lam[b]).sum() / np.sqrt((lam[b] + 2 * lam[b]**2).sum()) for b in bins]
+    return [sps.chi2.sf(np.sum(np.square(z)), n_bins) for z in (z_mean, z_var)]
+
+
+@pytest.mark.parametrize("code", ["cpp", "jax"])
+def test_counts(code):
+    """For the same delta_g, the galaxies per cell have mean and variance
+    nbar (1 + delta_g) in every bin of delta_g. The C++ counts come from
+    floor(x / D), which puts the 4 coordinates that lie exactly on a cell
+    edge into either cell; that is negligible here."""
+    ref = reference("cubic")
+    if code == "cpp":
+        N_cell = ref["N_cell"]
+    else:
+        key = jax.random.fold_in(jax.random.key(1), catalog.COUNTS_STAGE)
+        N_cell = np.asarray(lc.counts(key, ref["delta_g"], ref["N_gal"]))
+    assert min(count_pvalues(N_cell, ref["delta_g"], ref["N_gal"])) >= stats.ALPHA
+
+
+@pytest.mark.parametrize("code", ["cpp", "jax"])
+def test_positions(code):
+    """Each galaxy in its cell, uniform within it (independently along the
+    three axes, tested by their correlation), the cells in C order, and
+    with the velocity of its cell, on the odd grid. As both codes round
+    i D + u D to float32, a coordinate can land on the upper edge of its cell
+    (which floor puts in the next cell); those are counted, not failed: the
+    coordinates exactly on an edge (other than 0) must be few, and every other
+    galaxy must be in the cell that the order and the velocity say."""
+    ref = reference("odd")
+    data = ref["catalog_bin"].tobytes() if code == "cpp" else jax_catalog(2, 10**5)
+    box, N, rows = read(data)
+    shape, D = ref["shape"], ref["box"][0] / ref["shape"][0]
+    x = rows[:, :3].astype(np.float64)
+    assert np.all((x >= 0) & (x <= box))
+    i = np.floor(x / D).astype(int)
+    on_edge = (x > 0) & (x == i * D)
+    assert on_edge.sum() <= 10  # about 3e-6 per coordinate here
+    ok = ~on_edge.any(axis=1)
+    flat = np.ravel_multi_index(i[ok].T, shape)
+    assert np.all(np.diff(flat) >= 0)  # cell by cell, in C order
+    velocity = ref["velocity"].reshape(-1, 3).astype(np.float32)
+    assert np.array_equal(rows[ok, 3:], velocity[flat])  # the cell's velocity, as float32
+    u = (x[ok] / D - i[ok]).T  # offset in the cell, per axis
+    p = [sps.kstest(u_axis, "uniform").pvalue for u_axis in u]  # uniform
+    p += [sps.pearsonr(u[a], u[b]).pvalue for a, b in [(0, 1), (1, 2), (0, 2)]]  # uncorrelated axes
+    assert min(p) >= stats.ALPHA
+
+
+def test_output_format():
+    """The JAX writer gives the C++ file byte by byte: the C++ catalog, read
+    and written again, is unchanged. The header holds the grid's box D n_i
+    (not the input lengths) and N as a 64-bit integer, then N rows of six
+    float32; SIMPLE's reader dtypes read a JAX file back unchanged."""
+    ref = reference("odd")
+    data = ref["catalog_bin"].tobytes()
+    box, N, rows = read(data)
+    assert np.array_equal(box, ref["box"]) and len(data) == 32 + 24 * N
+    assert written(box, rows[:, :3], rows[:, 3:]) == data
+    x, v = lc.galaxies(3, ref["delta_g"], ref["velocity"], 4000, box[0] / ref["shape"][0])
+    box_jax, N_jax, rows_jax = read(written(box, x, v))
+    assert np.array_equal(box_jax, box) and N_jax == len(x)
+    assert x.dtype == v.dtype == np.float32
+    assert np.array_equal(rows_jax, np.hstack([x, v]))
+
+
+def test_seeds():
+    """The same seed gives the same catalog, another seed another, and the
+    counts and positions use the keys of their own stages. Unlike
+    SIMPLE's mode seeds (10^5 values, so seed_lognormal 42 and 501 share one;
+    validation/seeds.py), the keys of seeds 0 to 99999 differ for every
+    random step and between steps, and seeds above 2^32 are not truncated."""
+    a, b, c = (jax_catalog(seed, 4000) for seed in [7, 7, 8])
+    assert a == b and a != c
+    ref = reference("odd")  # the keys of galaxies(): fold_in(key(seed), stage) for each step
+    D = ref["box"][0] / ref["shape"][0]
+    key = jax.random.key(7)
+    N_cell = lc.counts(jax.random.fold_in(key, catalog.COUNTS_STAGE), ref["delta_g"], 4000)
+    x = lc.positions(jax.random.fold_in(key, catalog.POSITIONS_STAGE), N_cell, D)[0]
+    assert np.array_equal(x, lc.galaxies(7, ref["delta_g"], ref["velocity"], 4000, D)[0])
+    stages = [catalog.GAUSSIAN_MODES_STAGE, catalog.COUNTS_STAGE, catalog.POSITIONS_STAGE]
+    seeds = np.arange(10**5)
+    keys = [jax.vmap(lambda s: jax.random.key_data(jax.random.fold_in(jax.random.key(s), stage)))(seeds)
+            for stage in stages]
+    keys = np.concatenate([np.asarray(k) for k in keys])
+    assert len(np.unique(keys, axis=0)) == len(stages) * len(seeds)
+    assert not np.array_equal(jax.random.key_data(jax.random.key(1)), jax.random.key_data(jax.random.key(2**32 + 1)))
+
+
+def test_stages():
+    """The catalog's stage numbers never change (test_stages_distinct in
+    test_lognormal_field.py checks that all stages differ)."""
+    assert (catalog.COUNTS_STAGE, catalog.POSITIONS_STAGE) == (4, 5)
