@@ -1,0 +1,64 @@
+# generator_only: config 1's geometry with RSD and only the galaxy map, to
+# test the lognormal catalog generator. 64^3 mesh in a 512 Mpc/h box (8 Mpc/h
+# cells, Nyquist k_N = 0.393 h/Mpc), z = 2.22, b = 1.5, all galaxies, 37 bins
+# from 0.01 to 0.39 h/Mpc; no selection, noise, mask or smoothing.
+#
+# The real-space catalog P(k) is config 1's (realspace_unsmoothed, tested
+# against the grid-lognormal expectation); this config adds the velocities.
+# There is no expectation in redshift space here, so tests/test_generator.py
+# compares the n_gal multipoles of the tested generator with the stored
+# reference ensemble of lognormal_galaxies (references/generator_only.h5).
+#
+# f_growth_filename is the growth rate table f(k) that lognormal_galaxies'
+# eisensteinhubaonu/compute_pk (bb7334c) writes for this cosmology (Planck18,
+# z = 2.2245, n_s = 0.9645, ln(10^10 A_s) = 3.094, m_nu = 0.06 eV; Eisenstein &
+# Hu with massive neutrinos), with the arguments SIMPLE passes, copied
+# unchanged. SIMPLE would make the same table itself; it is given here so that
+# the JAX generator, which has no port of compute_pk, gets the same f(k).
+#
+# File names starting with "inputs/" are relative to the validation folder.
+# seed_lognormal, out_dir and outfile_prefix are set by validation/backends.py.
+
+verbose : False
+redshift : 2.224537598696936
+bias : 1.5
+box_size : 'np.array([512, 512, 512]) * u.Mpc / cosmo.h'
+N_mesh : [64, 64, 64]
+single_redshift : False
+RSD : True
+
+# luminosity function, all galaxies
+luminosity_function : 'inputs/luminosity_function_example.csv'
+luminosity_unit : '1e42 * u.erg / u.s'
+Lmin : '(1e41 * u.erg / u.s)'
+Lmax : '(np.inf * u.erg / u.s)'
+galaxy_selection :
+  intensity : 'all'
+  n_gal : 'all'
+
+# line, no smoothing (SIMPLE needs these even without an intensity map)
+lambda_restframe : '1215.67 * u.angstrom'
+brightness_temperature : False
+do_spectral_smooth : False
+do_spectral_tophat_smooth : False
+do_angular_smooth : False
+sigma_beam : '0 * u.arcsec'
+dlambda : '2.38 * u.angstrom'
+footprint_radius : '9 * u.arcmin'
+
+# power spectra: the galaxy map only
+run_pk :
+  intensity : False
+  n_gal : True
+  cross : False
+kmin : 0.01
+kmax : 0.39
+nkbin : 37
+
+# cosmology and input P(k) and f(k) for the generator
+calc_pk_lognormal : False
+cosmology : 'inputs/example_cosmology.ecsv'
+lnAs : 3.094
+n_s : 0.9645
+input_pk_filename : 'inputs/example_pk.dat'
+f_growth_filename : 'inputs/example_fnu.txt'

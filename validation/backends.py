@@ -6,24 +6,35 @@ SIMPLE code now and against SIMPLE-JAX later. There are two switches:
 pipeline:  the code from the galaxy catalog to the power spectra.
            "reference" is the current SIMPLE code; "jax" will be SIMPLE-JAX.
 generator: the code that makes the lognormal galaxy catalog.
-           "cpp" is lognormal_galaxies (C++), called by SIMPLE; "jax" will be
-           its JAX port.
+           "cpp" is lognormal_galaxies (C++), called by SIMPLE; "jax" is its
+           JAX port (simple_jax.gaussian_power, lognormal_field and
+           lognormal_catalog, chained in jax_catalog).
 
 The two switches are separate, so that each half of the port can be validated
 on its own and together.
 
+SIMPLE needs Python 3.8 (for pmesh) and JAX a recent Python, so they cannot
+run in one process. With pipeline "reference" and generator "jax",
+run_reference_jax_generator runs the JAX generator in a second Python, given
+by the environment variable SIMPLE_JAX_PYTHON, which writes the catalog in
+lognormal_galaxies' binary format for SIMPLE to read ("backend mixing").
+
 run_injected() runs only the pipeline, on a given catalog and noise mesh, so
 that two pipelines can be compared at float precision (tests/test_injection.py).
 """
+import json
 import os
+import subprocess
+import sys
 import tempfile
+from unittest import mock
 
 import astropy.constants as const
 import astropy.units as u
 import numpy as np
 
 PIPELINES = ["reference"]
-GENERATORS = ["cpp"]
+GENERATORS = ["cpp", "jax"]
 TRACERS = ["intensity", "n_gal", "cross"]
 I_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.AA)  # specific intensity I_lambda
 
@@ -51,6 +62,8 @@ def run(config, seed, pipeline="reference", generator="cpp"):
     """
     if pipeline == "reference" and generator == "cpp":
         return run_reference(config, seed)
+    if pipeline == "reference" and generator == "jax":
+        return run_reference_jax_generator(config, seed)
     raise ValueError(f"pipeline {pipeline!r} with generator {generator!r} is not available yet")
 
 
@@ -95,6 +108,68 @@ def run_reference(config, seed):
                 results[tracer + "_P0"] = np.asarray(P0)
                 results[tracer + "_P2"] = np.asarray(P2)
     return results
+
+
+def run_reference_jax_generator(config, seed):
+    """Run the current SIMPLE code on the catalog of the JAX generator: as
+    run_reference, but SIMPLE's call of lognormal_galaxies
+    (run_lognormal_simulation_cpp) is replaced by a call of jax_catalog in
+    the Python SIMPLE_JAX_PYTHON, with the inputs SIMPLE would give the C++
+    code. The JAX generator writes the catalog and its P_G table where the
+    C++ code would, and SIMPLE goes on as usual."""
+    from simple.simple import LognormalIntensityMock
+
+    def jax_generator(lim, *args, **kwargs):
+        cosmo, z = lim.astropy_cosmo, lim.redshift
+        inputs = {
+            "pk_file": lim.input_pk_filename,
+            "bias": lim.bias,
+            "lengths": list(lim.box_size.to_value(lim.Mpch)),
+            "nmax": int(max(lim.N_mesh)),
+            "N_gal": lim.N_gal,
+            "seed": lim.seed_lognormal,  # as the JAX key; SIMPLE draws no seeds from it here
+            # the velocities need a growth rate table; SIMPLE's default one is
+            # made by lognormal_galaxies' compute_pk, which is not ported
+            "f_file": lim.f_growth_filename if os.path.exists(lim.f_growth_filename) else None,
+            # aH in km/s/(Mpc/h), as SIMPLE sets it for lognormal_galaxies
+            "aH": 100 * np.sqrt(cosmo.Om0 * (1 + z)**3 + cosmo.Ode0) / (1 + z),
+            "catalog_file": lim.lognormal_bin_filename,
+            "pkG_file": os.path.join(lim.out_dir, "inputs", lim.outfile_prefix + "_pkG.dat"),
+        }
+        if inputs["f_file"] is None and lim.RSD:
+            raise ValueError("the JAX generator needs f_growth_filename in the config for RSD")
+        subprocess.run([os.environ["SIMPLE_JAX_PYTHON"], "-m", "validation.backends", json.dumps(inputs)],
+                       check=True, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+    with mock.patch.object(LognormalIntensityMock, "run_lognormal_simulation_cpp", jax_generator):
+        return run_reference(config, seed)
+
+
+def jax_catalog(pk_file, bias, lengths, nmax, N_gal, seed, f_file, aH):
+    """The lognormal catalog of the JAX generator, from the inputs that
+    SIMPLE gives lognormal_galaxies: the input P(k) file (k in h/Mpc, P in
+    (Mpc/h)^3), the bias, the box lengths (Mpc/h), the largest number of
+    cells along an axis, the expected number of galaxies, seed_lognormal, the
+    growth rate table f(k) (a file of k, f; None for zero velocities) and aH
+    in km/s/(Mpc/h). Returns the box (D n_i, Mpc/h), positions (N, 3) in Mpc/h
+    and velocities (N, 3) in km/s, both float32, and the galaxies' P_G table
+    (k_G, P_G). Needs JAX, so a recent Python."""
+    from simple_jax import gaussian_power, lognormal_catalog, lognormal_field as lf
+
+    k_in, P_in = np.loadtxt(pk_file, unpack=True)[:2]
+    _, (k_g, P_g), (k_m, P_m) = gaussian_power.gaussian_power_tables(k_in, P_in, bias)
+    shape, box = lf.grid(lengths, nmax)
+    modes_g, modes_m = lf.gaussian_modes(seed, shape, box, lf.power_on_grid(k_g, P_g, shape, box),
+                                         lf.power_on_grid(k_m, P_m, shape, box))
+    delta_g = lf.lognormal(lf.gaussian_field(modes_g, shape, box))
+    velocity = np.zeros(shape + (3,))  # SIMPLE uses the velocities only with RSD
+    if f_file is not None:
+        k_f, f = np.loadtxt(f_file, unpack=True)[:2]
+        delta_m = lf.lognormal(lf.gaussian_field(modes_m, shape, box))
+        v_modes = lf.velocity_modes(delta_m, lf.velocity_factor(k_f, f, aH, shape, box), box)
+        velocity = lf.velocity_field(v_modes, shape, box)
+    x, v = lognormal_catalog.galaxies(seed, delta_g, velocity, N_gal, box[0] / shape[0])
+    return box, np.asarray(x), np.asarray(v), (k_g, P_g)
 
 
 def run_injected(config, catalog, pipeline="reference"):
@@ -162,3 +237,17 @@ def run_reference_injected(config, catalog):
             results[tracer + "_P0"] = np.asarray(P0)
             results[tracer + "_P2"] = np.asarray(P2)
     return results
+
+
+if __name__ == "__main__":
+    # python -m validation.backends '<inputs as JSON>' (see run_reference_jax_generator):
+    # write the JAX catalog and P_G table where SIMPLE expects lognormal_galaxies' output
+    from simple_jax import lognormal_catalog
+
+    inputs = json.loads(sys.argv[1])
+    catalog_file, pkG_file = inputs.pop("catalog_file"), inputs.pop("pkG_file")
+    box, x, v, (k_G, P_G) = jax_catalog(**inputs)
+    for filename in [catalog_file, pkG_file]:
+        os.makedirs(os.path.dirname(filename), exist_ok=True)
+    lognormal_catalog.write(catalog_file, box, x, v)
+    np.savetxt(pkG_file, np.column_stack([k_G, P_G]))
