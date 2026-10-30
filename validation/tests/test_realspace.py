@@ -7,6 +7,8 @@ realspace_paper_small_all, _detected, _undetected  (config 3) config 2 with
                       detected or undetected ones in the intensity map),
                       Gaussian smoothing of the intensity map and pixel noise
 single_redshift       config 1 with every galaxy at the box's redshift
+realspace_limit_ngal  realspace_paper_small_detected with a target density of
+                      detected galaxies (limit_ngal) instead of the flux limit
 realspace_brightness_temperature  config 1 with the map in brightness
                       temperature and the line given by its frequency
 
@@ -49,7 +51,7 @@ from validation.ensemble import load_reference
 
 CONFIGS = ["realspace_unsmoothed", "realspace_masked", "realspace_paper_small_all",
            "realspace_paper_small_detected", "realspace_paper_small_undetected",
-           "single_redshift", "realspace_brightness_temperature"]
+           "single_redshift", "realspace_limit_ngal", "realspace_brightness_temperature"]
 
 
 def window(config):
@@ -259,14 +261,29 @@ def pk_3d_model_multipoles(expected, tracer, tmp_path, noise):
     return unit * P0, unit * P2
 
 
+# SIMPLE's model (19f81ce) ignores limit_ngal: it turns limit_ngal into a flux
+# limit only in apply_selection_function, which the model does not call, so it
+# models all galaxies instead of the detected ones. For realspace_limit_ngal
+# the comparisons that depend on the selection are therefore expected to fail:
+# the intensity and cross signal by 40 and 19 %, the n_gal and cross noise by
+# 53 and 42 %, and the intensity noise raises a TypeError (min_flux is None).
+# Not to be fixed in SIMPLE (decided 2026-10-30: limit_ngal is hardly used);
+# strict, so that they fail if SIMPLE changes this.
+LIMIT_NGAL_MODEL = pytest.mark.xfail(strict=True, raises=(AssertionError, TypeError),
+                                     reason="pk_3d_model ignores limit_ngal (won't fix)")
+
+
 @pytest.mark.fast
 @pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
-def test_signal_matches_pk_3d_model(expected, tracer, tmp_path):
+def test_signal_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # SIMPLE's own model, without noise, must give the expectation above.
     # The two differ only in the mean intensity and density of a slice:
     # SIMPLE takes them at the slice centre, intensity.py averages them over
     # the slice. For the undetected intensity, which falls by a factor 3.3
     # across the box, this changes P by 6e-5; elsewhere by less than 3e-5.
+    # The n_gal signal does not depend on the selection.
+    if expected["config"] == "realspace_limit_ngal" and tracer != "n_gal":
+        request.applymarker(LIMIT_NGAL_MODEL)
     P0, P2 = pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False)
     E0, E2 = expected[f"{tracer}_P0"], expected[f"{tracer}_P2"]
     tolerance = 1e-4 if expected["config"] == "realspace_paper_small_undetected" else 3e-5
@@ -276,12 +293,14 @@ def test_signal_matches_pk_3d_model(expected, tracer, tmp_path):
 
 @pytest.mark.fast
 @pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
-def test_noise_matches_pk_3d_model(expected, tracer, tmp_path):
+def test_noise_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # The same for SIMPLE's noise (Poisson, and pixel noise for the
     # intensity). With a mask, the intensity and cross noise go through the
     # window after the k_perp = 0 modes are removed, as in the estimator
     # (SIMPLE b059471, PR #11, or later). For a T_b map this needs SIMPLE #18
     # or later; before it, the intensity Poisson noise stopped with a TypeError.
+    if expected["config"] == "realspace_limit_ngal":
+        request.applymarker(LIMIT_NGAL_MODEL)
     P0, P2 = np.subtract(pk_3d_model_multipoles(expected, tracer, tmp_path, noise=True),
                          pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False))
     E0, E2 = expected[f"noise_{tracer}_P0"], expected[f"noise_{tracer}_P2"]
