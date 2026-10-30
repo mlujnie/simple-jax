@@ -261,9 +261,12 @@ def pk_3d_model_multipoles(expected, tracer, tmp_path, noise):
 # SIMPLE's model (19f81ce) ignores limit_ngal: it turns limit_ngal into a flux
 # limit only in apply_selection_function, which the model does not call, so it
 # models all galaxies instead of the detected ones. For realspace_limit_ngal
-# the comparisons that depend on the selection are therefore expected to fail
-# (by 19 to 53 %); strict, so that they fail once SIMPLE is fixed.
-LIMIT_NGAL_MODEL = pytest.mark.xfail(strict=True, reason="pk_3d_model ignores limit_ngal")
+# the comparisons that depend on the selection are therefore expected to fail:
+# the intensity and cross signal by 40 and 19 %, the n_gal and cross noise by
+# 53 and 42 %, and the intensity noise raises a TypeError (min_flux is None).
+# Not to be fixed in SIMPLE (Maja, 2026-10-30: limit_ngal is hardly used);
+# strict, so that they fail if SIMPLE changes this.
+LIMIT_NGAL_MODEL = pytest.mark.xfail(strict=True, reason="pk_3d_model ignores limit_ngal (won't fix)")
 
 
 @pytest.mark.fast
