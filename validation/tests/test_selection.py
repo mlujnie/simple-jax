@@ -27,10 +27,11 @@ and L_lim(z) = 4 pi D_L(z)^2 S_lim:
 Each test sets the mock's catalog by hand, so the generator never runs, and
 computes the expected values with numpy and astropy, not with SIMPLE's code.
 
-The min_flux tests also run on the JAX port, simple_jax.selection, with the
-same expected values (SIMPLE and JAX never run in the same environment, see
-test_estimator.py): the same inputs for S_lim as a number and as a table in
-z; for the 3D mesh, inputs drawn in the same way, but in another order.
+The min_flux tests also run on the JAX port, simple_jax.selection, with
+expected values computed in the same way (SIMPLE and JAX never run in the
+same environment, see test_estimator.py): the same inputs for S_lim as a
+number and as a table in z; for the 3D mesh, inputs drawn in the same way,
+but in another order.
 The JAX port takes each galaxy's cell indices as input, so it has a single
 cell lookup. Its probabilistic selection draws from jax.random, so it agrees
 with SIMPLE in distribution, not galaxy by galaxy. limit_ngal is not ported
@@ -213,6 +214,9 @@ def test_probabilistic_selection(tmp_path, backend, RSD, use_indices):
         flux_ratio = S / selection.flux_limit_in_cell(mesh, cell)
         detected = np.asarray(selection.detected_probabilistic(jax.random.PRNGKey(5), flux_ratio,
                                                                r_table, p_table))
+        # another key gives other detections, so the draw depends on the key
+        other = selection.detected_probabilistic(jax.random.PRNGKey(6), flux_ratio, r_table, p_table)
+        assert (np.asarray(other) != detected).any()
     else:
         lim.cat["flux"] = S * FLUX
         np.random.seed(5)  # SIMPLE draws the detections from numpy's global random state
