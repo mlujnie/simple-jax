@@ -26,6 +26,13 @@ and L_lim(z) = 4 pi D_L(z)^2 S_lim:
 
 Each test sets the mock's catalog by hand, so the generator never runs, and
 computes the expected values with numpy and astropy, not with SIMPLE's code.
+
+The min_flux tests also run on the JAX port, simple_jax.selection, with the
+same inputs and the same expected values (SIMPLE and JAX never run in the
+same environment, see test_estimator.py). The JAX port takes each galaxy's
+cell indices as input, so it has a single cell lookup. Its probabilistic
+selection draws from jax.random, so it agrees with SIMPLE in distribution,
+not galaxy by galaxy. limit_ngal is not ported yet.
 """
 import astropy.units as u
 import numpy as np
@@ -58,6 +65,11 @@ def make_mock(n_gal, seed=1, **config):
     return lim
 
 
+def jax_selection():
+    """simple_jax.selection; skips the test if JAX is not installed."""
+    return pytest.importorskip("simple_jax.selection")
+
+
 def cells(lim, position):
     """The cell of each galaxy, floor(x / cell length) mod 64 in each axis."""
     cell = lim.box_size.to_value(lim.Mpch) / 64
@@ -82,95 +94,131 @@ def test_no_flux_limit():
     assert lim.cat["detected"].all()
 
 
-def test_flux_limit_number():
+@pytest.mark.parametrize("backend", ["simple", "jax"])
+def test_flux_limit_number(backend):
     # random fluxes around S_lim, and one exactly at S_lim (not detected)
     S_lim = 2e-17
-    lim = make_mock(1000, min_flux=S_lim * FLUX)
     S = np.append(np.random.default_rng(2).uniform(0, 2 * S_lim, 999), S_lim)
-    lim.cat["flux"] = S * FLUX
-    lim.apply_selection_function()
-    np.testing.assert_array_equal(lim.cat["detected"], S > S_lim)
-    assert not lim.cat["detected"][-1]
+    if backend == "jax":
+        detected = np.asarray(jax_selection().detected(S, S_lim))
+    else:
+        lim = make_mock(1000, min_flux=S_lim * FLUX)
+        lim.cat["flux"] = S * FLUX
+        lim.apply_selection_function()
+        detected = lim.cat["detected"]
+    np.testing.assert_array_equal(detected, S > S_lim)
+    assert not detected[-1]
 
 
-def test_flux_limit_of_redshift():
+@pytest.mark.parametrize("backend", ["simple", "jax"])
+def test_flux_limit_of_redshift(backend):
     # the table of config 3, at redshifts spread beyond both of its ends. The
     # last two galaxies sit exactly at the limit beyond the table's ends,
     # where the limit is the stored end value. Neither is detected. (At the
     # table's own redshifts, scipy's interp1d need not return the stored
     # value to the last bit, so no galaxy is placed there.)
-    table = Table.read(load_config("realspace_paper_small_detected")["min_flux"], format="ascii.ecsv")
+    filename = load_config("realspace_paper_small_detected")["min_flux"]
+    table = Table.read(filename, format="ascii.ecsv")
     z_table, S_table = np.asarray(table["redshift"]), table["min_flux"].quantity.to_value(FLUX)
-    lim = make_mock(1002, min_flux=load_config("realspace_paper_small_detected")["min_flux"])
     rng = np.random.default_rng(3)
     z = np.concatenate([rng.uniform(z_table[0] - 0.1, z_table[-1] + 0.1, 1000),
                         [z_table[0] - 0.05, z_table[-1] + 0.05]])
     S_lim = np.interp(z, z_table, S_table)  # constant beyond the ends
     S = np.append(rng.uniform(0.5, 1.5, 1000) * S_lim[:1000], S_lim[1000:])
-    lim.cat["cosmo_redshift"] = z
-    lim.cat["flux"] = S * FLUX
-    lim.apply_selection_function()
-    np.testing.assert_array_equal(lim.cat["detected"], S > S_lim)
-    assert not lim.cat["detected"][1000:].any()
+    if backend == "jax":
+        selection = jax_selection()
+        detected = np.asarray(selection.detected(S, selection.flux_limit_of_redshift(z, z_table, S_table)))
+    else:
+        lim = make_mock(1002, min_flux=filename)
+        lim.cat["cosmo_redshift"] = z
+        lim.cat["flux"] = S * FLUX
+        lim.apply_selection_function()
+        detected = lim.cat["detected"]
+    np.testing.assert_array_equal(detected, S > S_lim)
+    assert not detected[1000:].any()
 
 
-@pytest.mark.parametrize("RSD", [False, True], ids=["real space", "RSD"])
-@pytest.mark.parametrize("use_indices", [False, True], ids=["positions", "indices"])
-def test_flux_limit_mesh(RSD, use_indices):
-    # A random limit in each cell. The galaxy's cell comes from its Position,
-    # or from its RSD_Position with RSD; SIMPLE uses the stored cell indices
-    # if they are in the catalog, else the positions. The RSD positions, and
-    # the stored indices, are independent of the real positions, so a mix-up
-    # shows. The last galaxy sits exactly at its cell's limit, so it is not
-    # detected.
+# SIMPLE looks up each galaxy's cell from its Position, or from its
+# RSD_Position with RSD, or uses the cell indices stored in the catalog if
+# there are any; JAX takes the cell indices as input.
+CELL_CASES = [("simple", RSD, use_indices) for RSD in (False, True) for use_indices in (False, True)]
+CELL_CASES.append(("jax", False, True))
+CELL_IDS = ["simple-real space-positions", "simple-real space-indices",
+            "simple-RSD-positions", "simple-RSD-indices", "jax-indices"]
+
+
+def mesh_mock(n_gal, mesh, RSD, use_indices, rng, **config):
+    """A SIMPLE mock with the flux limit mesh and n_gal galaxies, and the cell
+    of each galaxy that SIMPLE should look up. The RSD positions and the
+    stored indices are random, independent of the real positions, so that
+    a mix-up shows."""
+    lim = make_mock(n_gal, min_flux=mesh * FLUX, RSD=RSD, **config)
+    lim.cat["RSD_Position"] = rng.uniform(0, 1, size=(n_gal, 3)) * lim.box_size
+    if use_indices:
+        lim.cat["RSD_indices" if RSD else "realspace_indices"] = rng.integers(0, 64, size=(n_gal, 3))
+        return lim, lim.cat["RSD_indices" if RSD else "realspace_indices"]
+    return lim, cells(lim, "RSD_Position" if RSD else "Position")
+
+
+@pytest.mark.parametrize("backend, RSD, use_indices", CELL_CASES, ids=CELL_IDS)
+def test_flux_limit_mesh(backend, RSD, use_indices):
+    # A random limit in each cell. The last galaxy sits exactly at its
+    # cell's limit, so it is not detected.
     rng = np.random.default_rng(4)
     mesh = rng.uniform(0.5, 1.5, size=(64, 64, 64)) * 1e-17
-    lim = make_mock(1000, min_flux=mesh * FLUX, RSD=RSD)
-    lim.cat["RSD_Position"] = rng.uniform(0, 1, size=(1000, 3)) * lim.box_size
-    position = "RSD_Position" if RSD else "Position"
-    if use_indices:  # random cells, independent of the positions
-        lim.cat["RSD_indices" if RSD else "realspace_indices"] = rng.integers(0, 64, size=(1000, 3))
-    ix, iy, iz = (lim.cat["RSD_indices" if RSD else "realspace_indices"] if use_indices
-                  else cells(lim, position)).T
+    if backend == "jax":
+        cell = rng.integers(0, 64, size=(1000, 3))
+    else:
+        lim, cell = mesh_mock(1000, mesh, RSD, use_indices, rng)
+    ix, iy, iz = np.asarray(cell).T
     S = rng.uniform(0.5, 1.5, 1000) * 1e-17
     S[-1] = mesh[ix[-1], iy[-1], iz[-1]]
-    lim.cat["flux"] = S * FLUX
-    lim.apply_selection_function()
-    np.testing.assert_array_equal(lim.cat["detected"], S > mesh[ix, iy, iz])
-    assert not lim.cat["detected"][-1]
+    if backend == "jax":
+        selection = jax_selection()
+        detected = np.asarray(selection.detected(S, selection.flux_limit_in_cell(mesh, cell)))
+    else:
+        lim.cat["flux"] = S * FLUX
+        lim.apply_selection_function()
+        detected = lim.cat["detected"]
+    np.testing.assert_array_equal(detected, S > mesh[ix, iy, iz])
+    assert not detected[-1]
 
 
-@pytest.mark.parametrize("RSD", [False, True], ids=["real space", "RSD"])
-@pytest.mark.parametrize("use_indices", [False, True], ids=["positions", "indices"])
-def test_probabilistic_selection(tmp_path, RSD, use_indices):
+@pytest.mark.parametrize("backend, RSD, use_indices", CELL_CASES, ids=CELL_IDS)
+def test_probabilistic_selection(tmp_path, backend, RSD, use_indices):
     # 10^5 galaxies with flux ratios r = S / S_lim[cell] uniform in [0, 3],
     # binned in r. The table p(r) runs from p = 0.1 at r = 0.5 to 0.9 at
     # r = 2, so SIMPLE's p = 0 below and p = 1 above the table differ from
     # its end values. With p_i = p(r_i), the detected count in a bin has mean
-    # sum p_i and variance sum p_i (1 - p_i). The cells come from positions
-    # or stored indices, real or RSD, as in test_flux_limit_mesh: this branch
-    # has its own lookups of the cell.
+    # sum p_i and variance sum p_i (1 - p_i). For SIMPLE, all of its cell
+    # lookups are tested, as in test_flux_limit_mesh: this branch has its own.
+    r_table, p_table = [0.5, 1.0, 1.5, 2.0], [0.1, 0.3, 0.6, 0.9]
     table = tmp_path / "selection_function.csv"
-    table.write_text("flux_ratio,p\n0.5,0.1\n1.0,0.3\n1.5,0.6\n2.0,0.9\n")
+    table.write_text("flux_ratio,p\n" + "".join(f"{r},{p}\n" for r, p in zip(r_table, p_table)))
     n_gal = 10**5
     rng = np.random.default_rng(5)
     mesh = rng.uniform(0.5, 1.5, size=(64, 64, 64)) * 1e-17
-    lim = make_mock(n_gal, min_flux=mesh * FLUX, selection_function=str(table), RSD=RSD)
-    lim.cat["RSD_Position"] = rng.uniform(0, 1, size=(n_gal, 3)) * lim.box_size
-    position = "RSD_Position" if RSD else "Position"
-    if use_indices:  # random cells, independent of the positions
-        lim.cat["RSD_indices" if RSD else "realspace_indices"] = rng.integers(0, 64, size=(n_gal, 3))
-    ix, iy, iz = (lim.cat["RSD_indices" if RSD else "realspace_indices"] if use_indices
-                  else cells(lim, position)).T
+    if backend == "jax":
+        cell = rng.integers(0, 64, size=(n_gal, 3))
+    else:
+        lim, cell = mesh_mock(n_gal, mesh, RSD, use_indices, rng, selection_function=str(table))
+    ix, iy, iz = np.asarray(cell).T
     r = rng.uniform(0, 3, n_gal)
-    lim.cat["flux"] = r * mesh[ix, iy, iz] * FLUX
-    # SIMPLE draws the detections from numpy's global random state
-    np.random.seed(5)
-    lim.apply_selection_function()
-    detected = lim.cat["detected"]
+    S = r * mesh[ix, iy, iz]
+    if backend == "jax":
+        selection = jax_selection()
+        import jax  # installed, since simple_jax.selection imported
+        flux_ratio = S / selection.flux_limit_in_cell(mesh, cell)
+        detected = np.asarray(selection.detected_probabilistic(jax.random.PRNGKey(5), flux_ratio,
+                                                               r_table, p_table))
+    else:
+        lim.cat["flux"] = S * FLUX
+        np.random.seed(5)  # SIMPLE draws the detections from numpy's global random state
+        lim.apply_selection_function()
+        detected = lim.cat["detected"]
 
     assert not detected[r < 0.5].any() and detected[r > 2].all()
-    p = np.interp(r, [0.5, 1.0, 1.5, 2.0], [0.1, 0.3, 0.6, 0.9])
+    p = np.interp(r, r_table, p_table)
     bins = np.digitize(r, np.arange(0.5, 2.01, 0.25))  # bins 1 to 6 are in the table
     inside = (bins >= 1) & (bins <= 6)
     count, mean, var = (np.bincount(bins[inside], weights=w[inside])[1:]
