@@ -16,6 +16,11 @@ middle redshift and L_x its length along x:
             redshifts from the smallest to the largest z of the catalog
     cell    floor(x / cell length) in each axis, wrapped into the periodic box
 
+Unlike SIMPLE's interp1d, which raises an error outside its tables,
+jnp.interp clamps to the end values: a box longer than D(2 z_mid), or
+positions beyond the 0.1 margin of the z(D) table, give wrong redshifts
+without an error.
+
 D and D_L come from simple_jax.cosmology. Positions are in Mpc/h, velocities
 in km/s, luminosities in erg/s and fluxes in erg/s/cm^2.
 """
