@@ -7,10 +7,9 @@ A galaxy of luminosity L at redshift z adds the specific intensity
 to its cell, where lambda_0 is the rest-frame wavelength of the line
 (Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4; Eq. 4 of arXiv:2307.08475
 v3, which has the (1 + z)^-2; see also the erratum in SIMPLE's README). So the
-mean intensity at
-redshift z is K(z) rho_L, where rho_L = int L phi(L) dL is the comoving
-luminosity density. If the map is a brightness temperature, K(z) is the
-temperature of rho_L = 1 instead (see line_factor).
+mean intensity at redshift z is K(z) rho_L, where rho_L = int L phi(L) dL is
+the comoving luminosity density. If the map is a brightness temperature, K(z)
+is the temperature of rho_L = 1 instead (see line_factor).
 
 The box spans a range of redshifts along the line of sight (the x axis), so
 the mean intensity changes from slice to slice: in config 1 by a factor 1.8.
