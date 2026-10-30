@@ -5,9 +5,11 @@ A galaxy of luminosity L at redshift z adds the specific intensity
     I_lambda = K(z) L / V_cell,   K(z) = c / (4 pi lambda_0 H(z) (1 + z)^2 sr)
 
 to its cell, where lambda_0 is the rest-frame wavelength of the line
-(Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4, Eq. 4). So the mean
-intensity at redshift z is K(z) rho_L, where rho_L = int L phi(L) dL is the
-comoving luminosity density.
+(Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4, Eq. 4, with the
+(1 + z)^-2 of the erratum in SIMPLE's README). So the mean intensity at
+redshift z is K(z) rho_L, where rho_L = int L phi(L) dL is the comoving
+luminosity density. If the map is a brightness temperature, K(z) is the
+temperature of rho_L = 1 instead (see line_factor).
 
 The box spans a range of redshifts along the line of sight (the x axis), so
 the mean intensity changes from slice to slice: in config 1 by a factor 1.8.
@@ -29,7 +31,7 @@ from scipy.integrate import cumulative_trapezoid
 from scipy.interpolate import interp1d
 from scipy.optimize import brentq
 
-from validation.backends import I_UNIT
+from validation.backends import I_UNIT, intensity_unit  # noqa: F401 (tests import I_UNIT from here)
 
 
 def evaluate(value, cosmo=None):
@@ -112,28 +114,49 @@ def slice_redshifts(config, cosmo, n_sub=32):
     return np.interp(chi_points, chi(z_grid), z_grid)
 
 
+def line_factor(config, cosmo, z):
+    """K(z): the mean intensity, in intensity_unit(config), that a luminosity
+    density of 1 erg/s/Mpc^3 gives at redshift z.
+
+    For I_lambda (the line given by lambda_restframe = lambda_0):
+        K = c / (4 pi lambda_0 H(z) (1 + z)^2 sr).
+    For a brightness temperature (the line given by nu_restframe = nu_0),
+    T_b = c^2 I_nu / (2 k_B nu_obs^2) (Rayleigh-Jeans) with
+    I_nu = c rho_L / (4 pi nu_0 H(z) sr) and nu_obs = nu_0 / (1 + z):
+        K = c^3 (1 + z)^2 / (8 pi k_B nu_0^3 H(z))
+    (paper Eqs. 5 and 27; like SIMPLE, the sr of I_nu is dropped in T_b).
+    """
+    if config.get("brightness_temperature"):
+        nu_0 = evaluate(config["nu_restframe"])
+        K = const.c**3 * (1 + z) ** 2 / (8 * np.pi * const.k_B * nu_0**3 * cosmo.H(z))
+    else:
+        lambda_0 = evaluate(config["lambda_restframe"])
+        K = const.c / (4 * np.pi * u.sr * lambda_0 * cosmo.H(z) * (1 + z) ** 2)
+    return (K * u.erg / u.s / u.Mpc**3).to_value(intensity_unit(config))
+
+
 def line_weights(config):
     """The expected maps of a config along the line of sight, (n,) arrays:
 
-    I       mean intensity of each slice, in I_UNIT: the average over the slice
+    I       mean intensity of each slice, in intensity_unit(config) (I_UNIT,
+            or uK for a brightness temperature): the average over the slice
             of K(z) rho_L(z), with rho_L of the galaxies in the intensity map
             (config["galaxy_selection"]["intensity"]), because the galaxies are
             spread evenly within their cells
     shot_I  Poisson noise power of the intensity map in each slice, the average
-            of K(z)^2 rho_L2(z), in I_UNIT^2 (Mpc/h)^3
+            of K(z)^2 rho_L2(z), in intensity_unit^2 (Mpc/h)^3
     n_bar   mean density of the galaxies in the galaxy map
             (config["galaxy_selection"]["n_gal"]) in each slice, the average of
             n_bar(z), in (h/Mpc)^3
     cross   Poisson noise of the cross power spectrum in each slice: the
             average of K(z) rho_L(z) of the galaxies that are in both maps,
             divided by n_bar (the galaxy map is divided by n_bar), in
-            I_UNIT (Mpc/h)^3; 0 if no galaxy is in both
+            intensity_unit (Mpc/h)^3; 0 if no galaxy is in both
 
     With config["single_redshift"], z is the box's redshift in every slice.
     """
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
     moments = luminosity_moments(config)
-    lambda_0 = evaluate(config["lambda_restframe"])
     selection = config["galaxy_selection"]
 
     # with single_redshift, SIMPLE gives every galaxy the redshift of the box
@@ -142,9 +165,7 @@ def line_weights(config):
         z = np.full((config["N_mesh"][0], 1), config["redshift"])
     else:
         z = slice_redshifts(config, cosmo)
-    # K(z) for a luminosity density of 1 erg/s/Mpc^3
-    K = (const.c / (4 * np.pi * u.sr * lambda_0 * cosmo.H(z) * (1 + z) ** 2)
-         * u.erg / u.s / u.Mpc**3).to_value(I_UNIT)
+    K = line_factor(config, cosmo, z)
     low_I, high_I = luminosity_limits(config, z, selection["intensity"])
     low_g, high_g = luminosity_limits(config, z, selection["n_gal"])
     _, rho_L, rho_L2 = moments(low_I, high_I)
@@ -174,8 +195,12 @@ def smoothing_lengths(config):
         raise NotImplementedError("only Gaussian smoothing along the line of sight")
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
     z = config["redshift"]
-    s_par = const.c * evaluate(config["dlambda"]) / (evaluate(config["lambda_restframe"]) * cosmo.H(z))
+    # 0 without spectral smoothing; with it, the width is read as dlambda,
+    # so a line given by nu_restframe cannot be smoothed here yet
+    s_par = 0 * u.Mpc
+    if config["do_spectral_smooth"]:
+        s_par = const.c * evaluate(config["dlambda"]) / (evaluate(config["lambda_restframe"]) * cosmo.H(z))
     s_perp = cosmo.comoving_transverse_distance(z) * evaluate(config["sigma_beam"]).to_value(u.rad)
     # a length in Mpc times h is the length in Mpc/h
-    return (config["do_spectral_smooth"] * s_par.to_value(u.Mpc) * cosmo.h,
+    return (s_par.to_value(u.Mpc) * cosmo.h,
             config["do_angular_smooth"] * s_perp.to_value(u.Mpc) * cosmo.h)
