@@ -54,6 +54,7 @@ MPC_CM = u.Mpc.to(u.cm)  # one Mpc in cm
 # All stage numbers are kept here, so that they stay distinct.
 LUMINOSITY_STAGE = 1
 GAUSSIAN_MODES_STAGE = 2  # simple_jax.lognormal_field
+NOISE_STAGE = 3  # simple_jax.noise
 
 
 def redshift_along_los(x, z_mid, L_x, n_x, cosmo):
