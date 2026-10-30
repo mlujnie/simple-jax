@@ -5,10 +5,13 @@ There is no expectation for P(k) in redshift space here, so this is a
 regression test: the ensemble of the tested code (seeds.TEST, or seeds.RERUN
 if that fails) is compared with the stored reference ensemble of the current
 SIMPLE (references/rsd_full.h5, seeds.REFERENCE), with the two-sample forms
-of Hotelling's T^2 and the per-bin test (validation/stats.py). As in
-test_realspace.py, only the bins below half the Nyquist frequency are tested
-(18 bins): with 50 + 50 realizations Hotelling's test needs fewer bins than
-realizations.
+of Hotelling's T^2, the per-bin and the amplitude test (validation/stats.py).
+The amplitude test is the most sensitive of the three to an error in the
+RSD displacement: with the displacement scaled by 1.05, it fails for three
+of the six multipoles and the other two tests for none; scaled by 1.1, all
+three tests fail for all six. As in test_realspace.py, only the bins below
+half the Nyquist frequency are tested (18 bins): with 50 + 50 realizations
+Hotelling's test needs fewer bins than realizations.
 
 The power spectra are compared as run() returns them, divided by the mean
 intensity and density and with their noise, since both ensembles come from
@@ -36,5 +39,6 @@ def test_multipole_vs_reference(check, tracer, multipole):
 
     def test(ens):
         X, Y = ens[key][:, low_k], reference[key][:, low_k]
-        return {"Hotelling": stats.hotelling(X, Y)[1], "per bin": stats.per_bin(X, Y)[1]}
+        return {"Hotelling": stats.hotelling(X, Y)[1], "per bin": stats.per_bin(X, Y)[1],
+                "amplitude": stats.amplitude(X, Y)[2]}
     check(CONFIG, test)
