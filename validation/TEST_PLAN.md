@@ -14,7 +14,7 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 | `realspace_unsmoothed` | all galaxies; no selection, noise, mask or smoothing; 64³ cells in a 512 Mpc/h box | done |
 | `realspace_masked` | `realspace_unsmoothed` with the HETDEX-like mask (`get_hetdex_mask`, seed 0, averaged onto 64²) | done |
 | `realspace_paper_small_all`, `_detected`, `_undetected` | `realspace_masked` with the paper's ÷5 flux limits as a smooth cubic in z, detected galaxies for n_gal and all, detected or undetected ones for the intensity, Gaussian spectral and angular smoothing of 4 and 2 Mpc/h, and pixel noise σ(z)/√(IFUs in the cell) (the paper's ÷30 noise, scaled to the Poisson noise; 0 off the mask) | done |
-| `rsd_full` | `realspace_paper_small` with RSD | planned |
+| `rsd_full` | `realspace_paper_small_all` with RSD (detected galaxies in the galaxy map, all in the intensity map; one selection is enough, since RSD acts on the catalog before the selection path, which config 3 tests for all three) | done |
 | `single_redshift`, `limit_ngal`, `probabilistic_selection`, `brightness_temperature` / `nu_restframe` | one small config per code branch | planned |
 | `generator_only` | the lognormal_galaxies tests on a 64³ grid | planned |
 | `realspace_paper` | the unchanged paper config | planned (full tier) |
@@ -39,7 +39,7 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 | Mean intensity per slice | mesh mean per slice vs `mean_intensity_per_redshift`, for all, detected and undetected | stat | done: box mean (`test_mean_intensity`) and each slice, after the smoothing (`test_mean_intensity_per_slice`), for all (configs 1–3), detected and undetected (config 3) |
 | Brightness temperature and ν_restframe | the mean-intensity test on those branches | stat | planned |
 | Real-space P(k) vs theory | ensemble-mean monopole and quadrupole vs the model per bin, for intensity, n_gal and cross; not for sky-subtracted tracers | stat | done for configs 1–3 (mask, selections, smoothing, Poisson and pixel noise) in `test_multipole`, checked against `pk_3d_model` by `test_signal_matches_pk_3d_model` and `test_noise_matches_pk_3d_model`; not for top-hat spectral smoothing |
-| Redshift-space P(k) vs the current code | monopole and quadrupole vs the stored reference ensemble, two-sample Hotelling and per-bin | stat | planned |
+| Redshift-space P(k) vs the current code | monopole and quadrupole vs the stored reference ensemble, two-sample Hotelling and per-bin | stat | done for `rsd_full` (`test_rsd.py`): P0 and P2 of n_gal, intensity and cross in the 18 bins below k_N/2, against `references/rsd_full.h5` |
 | Smoothing transfer function | fixed mesh: P_smoothed / P_unsmoothed = D²(k_par, k_perp) for Gaussian and top-hat spectral and Gaussian angular smoothing | fast | done for SIMPLE: `test_smoothing.py` checks Ĩ_smoothed = D Ĩ for every mode of one painted 64³ mesh (so P_smoothed / P_unsmoothed = D², and the sign of D), for each smoothing alone and spectral with angular, that `pk_3d_model`'s D² is the same, and that the galaxy mesh is not smoothed; s_par for a line given in frequency (`dnu`) and the JAX smoothing are planned |
 | Sky-subtraction transfer function | fixed noise-free mesh: ratio = (1 − 2 jinc(k_perp R))², as `D_sq_tophat_of_k` | fast | planned |
 | Noise cube | per-slice std vs `sigma_noise(z)`, mean ≈ 0, flat noise power S̄ V; scalar, table and HDF5-mesh `sigma_noise` | stat | planned |

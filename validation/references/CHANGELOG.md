@@ -40,3 +40,9 @@ with, and why.
   z, flux, detection and cell, the intensity and n_gal meshes and P(k). For
   float-precision comparisons of a pipeline (tests/test_injection.py). Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-30 rsd_full: first reference, SIMPLE fb42ed3, lognormal_galaxies
+  bb7334c, simple-jax 994892e, seeds 101-150. realspace_paper_small_all with
+  RSD, for tests/test_rsd.py. Same seeds as the config 3 references, and
+  N_gal, P_G and mean_intensity are identical to theirs; the maps are
+  painted at the RSD positions. Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
