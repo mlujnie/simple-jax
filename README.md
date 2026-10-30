@@ -33,14 +33,17 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
-   SIMPLE at cda6b27 (main after PR #17) or later. b7dbdf2 (PR #12) made it
+   SIMPLE at 5b792a5 (main after PR #18) or later. b7dbdf2 (PR #12) made it
    bin P(k) with means over the full FFT grid, which the expectation here and
    all stored references use (see `validation/references/CHANGELOG.md`); #14
    fixed `pk_3d_model`'s sky-subtracted models, which `test_sky_subtraction.py`
    needs; #17 fixed single-redshift mode (the slices' redshift and
    `pk_3d_model`), which the `single_redshift` tests that run SIMPLE (its
    `pk_3d_model` comparisons and statistical tests) and remaking its stored
-   reference need.
+   reference need; #18 gave `pk_3d_model`'s intensity Poisson noise the right
+   factor for T_b and I_nu maps (it always used the I_lambda one), which the
+   `realspace_brightness_temperature` noise comparison with `pk_3d_model`
+   needs.
 2. In the same environment, run `pip install -e .` in this folder.
 
 The JAX code in `simple_jax/` needs a recent Python, so it cannot share
@@ -100,7 +103,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       smoothing.py       Gaussian, top-hat and sky top-hat smoothing of a mesh, as SIMPLE's filters
       gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
       mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
-      lognormal_field.py  the Gaussian modes and the lognormal density field, as lognormal_galaxies
+      lognormal_field.py  the Gaussian modes, the lognormal density field and the velocities, as lognormal_galaxies
       lognormal_catalog.py  the galaxy catalog (Poisson counts per cell, positions within the cells), as lognormal_galaxies
       painting.py        the intensity and galaxy meshes painted from the catalog, as SIMPLE's paint_intensity_mesh and paint_galaxy_mesh
       noise.py           the pixel noise cube, as SIMPLE's get_intensity_noise_cube
@@ -132,9 +135,11 @@ They are only remade on purpose (`--overwrite`), with a line in
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
                     (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
                     fixed injected catalog) and
-                    the generator's fields, catalogs and tables
+                    the generator's fields, velocities, catalogs and tables
       generator/    makes references/generator_fields.h5 and generator_catalog.h5
                     from lognormal_galaxies (make_field_reference.py and
                     make_catalog_reference.py, with dump_intermediates.patch applied,
-                    from the P_G tables in generator_tables_realspace_unsmoothed.h5)
+                    from the P_G tables in generator_tables_realspace_unsmoothed.h5),
+                    and generator_velocities.h5 (make_velocity_reference.py, with
+                    the f(k) table of lognormal_galaxies' compute_pk)
       tests/        the tests; conftest.py adds --pipeline and --generator

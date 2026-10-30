@@ -1,8 +1,9 @@
-"""The Gaussian and lognormal density fields of lognormal_galaxies, in JAX.
+"""The Gaussian and lognormal density fields of lognormal_galaxies, and its
+velocities, in JAX.
 
-A copy of stages 3 and 4 of gen_Poisson_mock_LogNormal.cpp (branch
+A copy of stages 3 to 5 of gen_Poisson_mock_LogNormal.cpp (branch
 intensity-mapping, bb7334c; Agrawal et al. 2017, JCAP
-10, 003), L120-150 and L248-526, with use_cpkG = 0 as SIMPLE runs it:
+10, 003), L120-150, L248-526 and L577-612, with use_cpkG = 0 as SIMPLE runs it:
 
 grid    cubic cells of side D = max(L)/nmax, n_i = ceil(nmax L_i / max(L))
         cells along axis i, so the box is D n_i, which can be larger than L_i
@@ -12,6 +13,11 @@ modes   on the rfft half grid, G~_g(k) a Gaussian random field with
 field   G(x) = (1/V) sum_k G~(k) e^{ik.x}, over all modes of the grid
 delta   delta(x) = exp(G(x) - sigma^2/2) - 1, with sigma^2 the variance of this
         realization's G over the grid's cells
+v       v~(k) = i aH f(k) k/k^2 delta~_m(k) from the lognormal matter density,
+        delta~_m = (V/N) sum_x delta_m(x) e^{-ik.x}, and v(x) = (1/V) sum_k
+        v~(k) e^{ik.x}, in km/s, with v~_i = 0 at the Nyquist index of axis
+        i (wavevectors). The C++ code keeps a Nyquist part of v_x and v_y off
+        the k_z = 0 and k_N planes (validation/tests/test_velocities.py)
 
 P_G(k) is a natural cubic spline in linear k through the tables of
 simple_jax.gaussian_power, as the C++ code's GSL cspline. GSL stops if a |k|
@@ -100,3 +106,50 @@ def gaussian_field(modes, shape, box):
 def lognormal(G):
     """delta = exp(G - sigma^2/2) - 1, with sigma^2 the variance of G over the grid."""
     return jnp.exp(-G.var() / 2) * jnp.exp(G) - 1
+
+
+def wavevectors(shape, box):
+    """k_x, k_y, k_z of each mode of the rfft half grid for a first derivative,
+    shaped to broadcast against it. At the Nyquist index n/2 of an even axis
+    k_i is 0: on the grid that mode alternates in sign, (-1)^j, so +k_N and -k_N
+    describe it equally well and give opposite derivatives, and the usual rule
+    for odd-order spectral derivatives sets it to 0 (Driscoll 2022, FD and
+    Spectral Methods for PDE, Sec. 6.3). The C++ code uses -k_N in x and y and
+    +k_N in z instead (validation/tests/test_velocities.py). On an odd axis the
+    frequencies are the correct ones of np.fft.fftfreq, unlike the C++
+    (test_lognormal_field.py)."""
+    kx, ky, kz = (2 * np.pi * np.fft.fftfreq(n, L / n) for n, L in zip(shape, box))
+    kz = np.abs(kz[:shape[2] // 2 + 1])
+    for k_i, n in zip((kx, ky, kz), shape):
+        if n % 2 == 0:
+            k_i[n // 2] = 0  # the Nyquist index
+    return kx[:, None, None], ky[None, :, None], kz[None, None, :]
+
+
+def velocity_factor(k_table, f_table, aH, shape, box):
+    """i aH f(|k|) k/k^2 on the rfft half grid, for each axis (shape 3 x the
+    half grid), 0 at k = 0 and at the Nyquist index of axis i (wavevectors);
+    f(|k|) and k^2 use the full |k|. f(k) is a natural cubic spline in linear k
+    through the (k, f) table, as the C++ code's GSL cspline of its f(k) file;
+    aH in km/s/(Mpc/h), so that the velocities are in km/s."""
+    k = wavenumbers(shape, box)
+    k_modes = k[k > 0]
+    if k_modes.min() < k_table[0] or k_modes.max() > k_table[-1]:
+        raise ValueError("the grid's |k| reaches outside the f(k) table")  # GSL would stop
+    f = np.zeros(k.shape)
+    f[k > 0] = CubicSpline(k_table, f_table, bc_type="natural")(k_modes)
+    k2 = np.where(k > 0, k**2, 1.0)  # at k = 0, f = 0 gives a factor 0 instead of 0/0
+    return np.stack([1j * aH * f * k_i / k2 for k_i in np.broadcast_arrays(*wavevectors(shape, box))])
+
+
+def velocity_modes(delta_m, factor, box):
+    """v~(k) = i aH f(k) k/k^2 delta~_m(k) for each axis, from the matter
+    density delta_m(x) and velocity_factor. delta~_m(k) = (V/N) sum_x
+    delta_m(x) e^{-ik.x}, the rfftn times the cell volume, as in the C++."""
+    return factor * (jnp.fft.rfftn(delta_m) * (np.prod(box) / delta_m.size))
+
+
+def velocity_field(v_modes, shape, box):
+    """v(x) = (1/V) sum_k v~(k) e^{ik.x} for each axis, as an n_x x n_y x n_z x 3
+    array (the C++ velocity file's order), with gaussian_field's transform."""
+    return jnp.stack([gaussian_field(v, shape, box) for v in v_modes], axis=-1)

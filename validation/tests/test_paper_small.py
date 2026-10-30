@@ -1,4 +1,5 @@
-"""The inputs of the realspace_paper_small configs (validation/paper_small.py)."""
+"""The inputs of the realspace_paper_small configs (validation/paper_small.py),
+and the flux limit of realspace_limit_ngal (validation/intensity.py)."""
 import astropy.units as u
 import h5py
 import numpy as np
@@ -70,3 +71,35 @@ def test_noise_scale():
     pixel = np.mean(W**2 * sigma**2) * V_cell
     poisson = np.mean(W**2 * intensity.line_weights(config)["shot_I"][:, None, None])
     np.testing.assert_allclose(pixel, poisson, rtol=2e-3)
+
+
+def test_limit_ngal_expectation():
+    # the expected density of detected galaxies, averaged over the box, is
+    # the config's limit_ngal (4e-3 Mpc^-3), and falls along the line of sight
+    config = load_config("realspace_limit_ngal")
+    h = Cosmology.read(config["cosmology"], format="ascii.ecsv").h
+    n_bar = intensity.line_weights(config)["n_bar"] * h**3  # (h/Mpc)^3 to Mpc^-3
+    np.testing.assert_allclose(np.mean(n_bar), 4e-3, rtol=1e-9)
+    assert np.all(np.diff(n_bar) < 0)
+
+
+def test_limit_ngal_matches_simple():
+    # SIMPLE's flux limit for realspace_limit_ngal is the one derived in
+    # intensity.flux_limit, to 1e-3. It is 3.4e-4 higher (SIMPLE 19f81ce), so
+    # its detected density is 3.3e-4 below limit_ngal. Most of this (2.4e-4 in
+    # n) is SIMPLE's trapezoid integral of phi(L) on 1000 log-spaced L up to
+    # Lmax = 1e10 Lmin; its linear interpolation between 20 trial limits adds
+    # 9e-5 (both measured).
+    simple = pytest.importorskip("simple.simple")
+    config = load_config("realspace_limit_ngal")
+    lim = simple.LognormalIntensityMock(dict(config, seed_lognormal=1))
+    # one galaxy is enough: the flux limit does not depend on the catalog
+    lim.cat = {"Position": np.zeros((1, 3)) * lim.Mpch, "Velocity": np.zeros((1, 3)) * u.km / u.s,
+               "RSD_redshift_factor": np.ones(1)}
+    lim.assign_redshift_along_axis()
+    lim.assign_luminosity()
+    lim.assign_flux()
+    lim.apply_selection_function()
+    cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
+    S_lim = intensity.flux_limit(config, cosmo)(config["redshift"])
+    np.testing.assert_allclose(lim.min_flux.to_value(u.erg / u.s / u.cm**2), S_lim, rtol=1e-3)
