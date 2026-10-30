@@ -32,7 +32,11 @@ includes the Nyquist planes and gives P_smoothed / P_unsmoothed = D^2.
 Checking the complex amplitudes instead of only the power also checks the
 sign of D, which matters for the cross spectrum and where the top-hat's sinc
 is negative. The expected D is computed here with numpy and astropy, not
-with SIMPLE, and pk_3d_model's D^2 is checked against it.
+with SIMPLE, and pk_3d_model's D^2 is checked against it. A further test
+checks that the galaxy mesh is not smoothed.
+
+Not tested here: SIMPLE's s_par for a line given in frequency (nu_restframe
+and dnu), which belongs to the nu_restframe config of TEST_PLAN.md.
 
 SIMPLE makes its meshes in single precision (float32). On these meshes
 |I~_smoothed - D I~| is at most 1.5e-5 of the rms of |I~| (measured for each
@@ -69,6 +73,8 @@ CASES = {
     "angular": ANGULAR,
     "gaussian spectral and angular": dict(GAUSSIAN_SPECTRAL, **ANGULAR),  # as config 3
     "top-hat spectral and angular": dict(TOPHAT_SPECTRAL, **ANGULAR),
+    # the top-hat filter function (aniso_filter) with no spectral smoothing
+    "angular, top-hat flag on": dict(ANGULAR, do_spectral_tophat_smooth=True),
 }
 
 
@@ -108,9 +114,9 @@ def expected_D(case, k_par, k_perp):
     return D_par * D_perp
 
 
-def painted_meshes(case, n_gal=10**6):
-    """SIMPLE's intensity mesh of one fixed catalog, without and with the
-    case's smoothing. n_gal galaxies of 1e42 erg/s are placed uniformly in the
+def painted_meshes(case, tracer="intensity", n_gal=10**6):
+    """SIMPLE's mesh of the tracer for one fixed catalog, without and with
+    the case's smoothing. n_gal galaxies of 1e42 erg/s are placed uniformly in the
     box (seed 1), all at the config's redshift: the redshift and luminosity
     only scale each galaxy's signal, which does not matter for a filter."""
     simple = pytest.importorskip("simple.simple")  # skips the test if SIMPLE is not installed
@@ -126,9 +132,9 @@ def painted_meshes(case, n_gal=10**6):
     # paint once with the smoothing switched off, then with the case's settings
     smoothing = (lim.do_spectral_smooth, lim.do_angular_smooth)
     lim.do_spectral_smooth = lim.do_angular_smooth = False
-    unsmoothed = np.array(lim.paint_intensity_mesh(position="Position"))
+    unsmoothed = np.array(lim.paint_intensity_mesh(position="Position", tracer=tracer))
     lim.do_spectral_smooth, lim.do_angular_smooth = smoothing
-    smoothed = np.array(lim.paint_intensity_mesh(position="Position"))
+    smoothed = np.array(lim.paint_intensity_mesh(position="Position", tracer=tracer))
     return unsmoothed, smoothed
 
 
@@ -143,6 +149,13 @@ def test_smoothing_transfer_function(case):
     power[0, 0, 0] = 0  # k = 0 holds the mean, not the fluctuations
     rms = np.sqrt(np.mean(power))
     assert np.max(np.abs(I_smoothed_k - D * I_k)) < TOL * rms
+
+
+def test_galaxy_mesh_not_smoothed():
+    """SIMPLE smooths only the intensity, so the galaxy mesh is unchanged and
+    its cross spectrum with the intensity gets one factor D, not D^2."""
+    unsmoothed, smoothed = painted_meshes("gaussian spectral and angular", tracer="n_gal")
+    assert np.array_equal(smoothed, unsmoothed)
 
 
 @pytest.mark.parametrize("case", CASES)
