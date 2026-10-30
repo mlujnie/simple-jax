@@ -52,6 +52,30 @@ mask-mesh/mutate.py).
 
 This test replaces the planned comparison with a stored reference: an
 independent calculation of the same steps needs no reference file.
+
+The same tests run on the JAX port (simple_jax.prepare, with
+simple_jax.power_spectrum for the multipoles), where it is installed. It is
+given the smoothed map of step 1 (numpy's, with the D above), since painting
+and smoothing are tested on their own (test_painting.py, test_smoothing.py),
+and n_mean(z) directly. Its meshes and multipoles are float64 and differ from
+numpy's by at most 2.3e-14, so the JAX tests use 1e-12.
+
+test_injected_catalog compares the two codes on config 3's injected catalog
+(test_injection.py's inputs): from the stored painted meshes and noise,
+each code prepares the maps (with the mask and noise, without sky
+subtraction, which config 3 does not use) and computes P0 and P2 of each
+tracer, which must equal SIMPLE's stored ones to test_injection.MESH_RTOL
+(1e-5, set by SIMPLE's float32 maps). The JAX code computes I_mean and
+n_mean(z) itself (simple_jax.mean_intensity at simple_jax.noise's slice
+redshifts). The largest JAX differences are 9.3e-7 (intensity P2 of
+_undetected; float32 rounding in SIMPLE, as in test_injection.py) and 3.2e-9
+in I_mean, from noise.slice_redshifts' interpolated D(z) instead of SIMPLE's
+z_at_value, so I_mean is compared to 1e-7. SIMPLE starts from the same stored
+meshes, which checks the test itself. The prepared maps themselves were
+compared cell by cell in an unpublished check outside this repository
+(SIMPLE and JAX need different Pythons; the project's scripts
+prepare-port/dump_simple.py and compare_jax.py): at most 2.0e-7 of the
+largest |value|, with and without sky subtraction.
 """
 import astropy.constants as const
 import astropy.units as u
@@ -59,9 +83,14 @@ import h5py
 import numpy as np
 import pytest
 from astropy.cosmology import Cosmology
+from astropy.table import Table
 
 from validation import expectation
+from validation.backends import I_UNIT, TRACERS
 from validation.configs import load_config
+from validation.intensity import evaluate
+from validation.make_reference import INJECTION_CONFIGS
+from validation.tests.test_injection import MESH_RTOL, load_injection
 
 pytestmark = pytest.mark.fast
 
@@ -71,7 +100,8 @@ N = 64
 # (s_par = 4.0 and s_perp = 2.0 Mpc/h at z = 2.22).
 CONFIG = dict(load_config("realspace_masked"), do_spectral_smooth=True, dlambda=5.41 * u.angstrom,
               do_angular_smooth=True, sigma_beam=1.8076 * u.arcmin)
-TOL = 3e-5  # of the rms (mesh) or maximum (P) of the numpy result; SIMPLE's meshes are float32
+TOL = {"simple": 3e-5, "jax": 1e-12}  # of the rms (mesh) or maximum (P) of the numpy result
+CODES = ["simple", "jax"]
 
 
 def fixed_field(kind):
@@ -96,9 +126,40 @@ def smoothing_filter():
     return expectation.gaussian_damping(BOX, N, s_par, s_perp)
 
 
-def simple_meshes(kind):
-    """SIMPLE's prepared intensity and galaxy meshes (real space) and its
-    monopole and quadrupole of each tracer, for the fixed field f."""
+def n_mean_factor():
+    """The factor that varies n_mean(z) along the LOS (see the top)."""
+    return 1.5 + np.sin(np.arange(N) / 7)
+
+
+def mask(filename=CONFIG["obs_mask"]):
+    """The mask W in the file (by default config 2's HETDEX-like mask)."""
+    with h5py.File(filename, "r") as ff:
+        return ff["mask"][:]
+
+
+def jax_meshes(kind):
+    """simple_jax's prepared intensity and galaxy meshes (real space) and
+    its monopole and quadrupole of each tracer, for the fixed field f."""
+    prepare = pytest.importorskip("simple_jax.prepare")  # skips the test if JAX is not installed
+    from simple_jax.power_spectrum import multipoles
+    f = fixed_field(kind)
+    I_mean = 3.7  # any mean intensity and n_mean(z); the prepared meshes are in units of them
+    I_s = I_mean * np.fft.irfftn(np.fft.rfftn(f) * smoothing_filter(), s=f.shape)  # step 1
+    n_mean = 0.02 * n_mean_factor()
+    meshes = {"intensity": prepare.prepared_intensity(I_s, I_mean, [BOX] * 3, mask=mask()),
+              "n_gal": prepare.prepared_n_gal(n_mean[:, None, None] * (1 + f - np.mean(f)), n_mean, mask())}
+    pairs = {"intensity": ("intensity", None), "n_gal": ("n_gal", None), "cross": ("intensity", "n_gal")}
+    pk = {t: multipoles(meshes[a], None if b is None else meshes[b], [BOX] * 3, CONFIG["kmin"],
+                        CONFIG["kmax"], CONFIG["nkbin"]) for t, (a, b) in pairs.items()}
+    return {t: np.asarray(meshes[t]) for t in meshes}, pk, np.mean(I_s) / I_mean
+
+
+def code_meshes(code, kind):
+    """SIMPLE's or simple_jax's prepared intensity and galaxy meshes (real
+    space) and its monopole and quadrupole of each tracer, for the fixed field
+    f, and the scale mean(I_s) / I_mean."""
+    if code == "jax":
+        return jax_meshes(kind)
     simple = pytest.importorskip("simple.simple")  # skips the test if SIMPLE is not installed
     lim = simple.LognormalIntensityMock(dict(CONFIG))
     f = fixed_field(kind)
@@ -109,7 +170,7 @@ def simple_meshes(kind):
     lim.paint_intensity_mesh(position="Position")
     scale = np.mean(lim.intensity_mesh / lim.mean_intensity).to_value(1)
     # vary n_mean(z) along the LOS (see the top); it is a cached property, so it can be set
-    lim.mean_ngal_per_redshift_mesh = lim.mean_ngal_per_redshift_mesh * (1.5 + np.sin(np.arange(N) / 7))[:, None, None]
+    lim.mean_ngal_per_redshift_mesh = lim.mean_ngal_per_redshift_mesh * n_mean_factor()[:, None, None]
     lim.n_gal_mesh = lim.mean_ngal_per_redshift_mesh * (1 + f - np.mean(f))
     pk = {tracer: lim.Pk_multipoles(tracer) for tracer in ["intensity", "n_gal", "cross"]}
     meshes = {"intensity": np.array(lim.prepared_intensity_mesh_ft.c2r()),
@@ -119,8 +180,7 @@ def simple_meshes(kind):
 
 def numpy_meshes(kind, scale):
     """Steps 1-4 (see the top) with numpy, and the multipoles of each tracer."""
-    with h5py.File(CONFIG["obs_mask"], "r") as ff:
-        W = ff["mask"][:]
+    W = mask()
     f = fixed_field(kind)
     m = scale * np.fft.irfftn(np.fft.rfftn(f / np.mean(f)) * smoothing_filter(), s=f.shape)  # 1, 2
     m = m - np.mean(m, axis=(1, 2), keepdims=True)  # 3: whole-slice means
@@ -134,15 +194,109 @@ def numpy_meshes(kind, scale):
     return meshes, pk
 
 
+@pytest.mark.parametrize("code", CODES)
 @pytest.mark.parametrize("kind", ["plane waves", "white noise"])
-def test_mask_mesh(kind):
-    meshes, pk, scale = simple_meshes(kind)
+def test_mask_mesh(kind, code):
+    meshes, pk, scale = code_meshes(code, kind)
     expected_meshes, expected_pk = numpy_meshes(kind, scale)
     for tracer in meshes:
         expected = expected_meshes[tracer]
         error = np.max(np.abs(meshes[tracer] - expected)) / np.sqrt(np.mean(expected**2))
-        assert error < TOL, (tracer, error)
+        assert error < TOL[code], (tracer, error)
     for tracer in pk:
         for l, P, P_expected in zip([0, 2], pk[tracer][1:], expected_pk[tracer][1:]):
-            error = np.max(np.abs(P - P_expected)) / np.max(np.abs(P_expected))
-            assert error < TOL, (tracer, l, error)
+            error = np.max(np.abs(np.asarray(P) - P_expected)) / np.max(np.abs(P_expected))
+            assert error < TOL[code], (tracer, l, error)
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_empty_slice(code):
+    """A slice with n_mean = 0 gives 0 / 0 in its empty cells and x / 0 in the
+    others; all of them are set to 0. The other slices are W (n_gal / n_mean - 1)."""
+    n_mean = 0.02 * n_mean_factor()
+    n_mean[5] = 0.0
+    n_gal = n_mean[:, None, None] * fixed_field("white noise")
+    n_gal[5] = 0.01 * (np.arange(N * N).reshape(N, N) % 2)  # half the cells empty
+    W = mask()
+    with np.errstate(divide="ignore", invalid="ignore"):
+        expected = W * (n_gal / n_mean[:, None, None] - 1)
+    expected[5] = 0.0
+    if code == "jax":
+        prepare = pytest.importorskip("simple_jax.prepare")  # skips the test if JAX is not installed
+        delta = np.asarray(prepare.prepared_n_gal(n_gal, n_mean, W))
+    else:
+        simple = pytest.importorskip("simple.simple")  # skips the test if SIMPLE is not installed
+        lim = simple.LognormalIntensityMock(dict(CONFIG))
+        lim.mean_ngal_per_redshift_mesh = n_mean[:, None, None] * u.Mpc**-3
+        lim.n_gal_mesh = n_gal * u.Mpc**-3
+        with np.errstate(divide="ignore", invalid="ignore"):
+            lim._get_prepared_n_gal_mesh()
+        delta = np.array(lim.prepared_n_gal_mesh_ft.c2r())
+    assert np.max(np.abs(delta - expected)) < TOL[code] * np.sqrt(np.mean(expected**2))
+
+
+def jax_injected_fields(config_name):
+    """simple_jax's prepared intensity and galaxy maps from the stored meshes
+    and noise of the injected catalog, its mean intensity in I_UNIT and the
+    box side lengths in Mpc/h, all for the config's grid and mask."""
+    prepare = pytest.importorskip("simple_jax.prepare")  # skips the test if JAX is not installed
+    from simple_jax import mean_intensity, noise
+    from simple_jax.cosmology import from_astropy
+    catalog, stored = load_injection()
+    meshes, config = stored[config_name], load_config(config_name)
+    astropy_cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
+    cosmo = from_astropy(astropy_cosmo)
+    box = evaluate(config["box_size"], astropy_cosmo).to_value(u.Mpc / astropy_cosmo.h)
+    W = mask(config["obs_mask"])
+    # the luminosity function and the flux limit at the slice redshifts z, as test_mean_intensity.py
+    unit = evaluate(config["luminosity_unit"]).to_value(u.erg / u.s)
+    table = Table.read(config["luminosity_function"], format="csv")
+    Lmin, Lmax = [evaluate(config[key]).to_value(u.erg / u.s) / unit for key in ("Lmin", "Lmax")]
+    lf = mean_intensity.luminosity_function_table(table["L"], table["dn/dL"], Lmin, Lmax, unit)
+    z = noise.slice_redshifts(config["redshift"], box[0], config["N_mesh"][0], cosmo)
+    flux = Table.read(config["min_flux"], format="ascii.ecsv")
+    S_lim = np.interp(z, flux["redshift"], flux["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2))
+    lambda_0 = evaluate(config["lambda_restframe"]).to_value(u.AA)
+    selection = config["galaxy_selection"]
+    I_mean = np.mean(mean_intensity.mean_per_redshift(z, "intensity", selection["intensity"], lf,
+                                                      cosmo, S_lim, lambda_0))
+    n_mean = mean_intensity.mean_per_redshift(z, "n_gal", selection["n_gal"], lf, cosmo, S_lim)
+    delta_I = prepare.prepared_intensity(meshes["intensity_mesh"], I_mean, box,
+                                         catalog["noise_mesh"] / I_mean, W)
+    delta_g = prepare.prepared_n_gal(meshes["n_gal_mesh"], n_mean, W)
+    return delta_I, delta_g, I_mean, box
+
+
+def injected_spectra(code, config_name):
+    """P0 and P2 of each tracer from the stored meshes and noise of the
+    injected catalog, by SIMPLE or simple_jax, and the mean intensity in I_UNIT."""
+    if code == "simple":
+        simple = pytest.importorskip("simple.simple")  # skips the test if SIMPLE is not installed
+        catalog, stored = load_injection()
+        meshes = stored[config_name]
+        lim = simple.LognormalIntensityMock(dict(load_config(config_name), seed_lognormal=0))
+        lim.intensity_mesh = meshes["intensity_mesh"] * I_UNIT
+        lim.noise_mesh = catalog["noise_mesh"] * I_UNIT
+        lim.n_gal_mesh = meshes["n_gal_mesh"] * u.Mpc**-3
+        pk = {t: lim.Pk_multipoles(t)[1:] for t in TRACERS}
+        return pk, lim.mean_intensity.to_value(I_UNIT)
+    delta_I, delta_g, I_mean, box = jax_injected_fields(config_name)  # skips without JAX
+    from simple_jax.power_spectrum import multipoles
+    config = load_config(config_name)
+    pairs = {"intensity": (delta_I, None), "n_gal": (delta_g, None), "cross": (delta_I, delta_g)}
+    pk = {t: multipoles(*pairs[t], box, config["kmin"], config["kmax"], config["nkbin"])[1:]
+          for t in TRACERS}
+    return pk, I_mean
+
+
+@pytest.mark.parametrize("code", CODES)
+@pytest.mark.parametrize("config_name", INJECTION_CONFIGS)
+def test_injected_catalog(config_name, code):
+    pk, I_mean = injected_spectra(code, config_name)
+    stored = load_injection()[1][config_name]
+    np.testing.assert_allclose(I_mean, stored["mean_intensity"], rtol=1e-7)
+    for tracer in TRACERS:
+        for l, P in zip("02", pk[tracer]):
+            expected = stored[f"{tracer}_P{l}"]
+            np.testing.assert_allclose(np.asarray(P), expected, rtol=MESH_RTOL,
+                                       atol=MESH_RTOL * np.max(np.abs(expected)), err_msg=tracer + l)
