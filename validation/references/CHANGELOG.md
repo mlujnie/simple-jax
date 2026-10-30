@@ -55,3 +55,12 @@ with, and why.
   validation/generator/dump_intermediates.patch, built with g++ 13.3.0, GSL
   2.7.1, FFTW 3.3.10; made by validation/generator/make_field_reference.py
   at simple-jax dc9bb02.
+- 2026-10-30 generator_catalog: first reference, galaxy catalogs of
+  gen_Poisson_mock_LogNormal on the grids, mode seeds and delta_g of
+  generator_fields.h5 (checked to 1e-12), position seed 2 and count seed 3:
+  the galaxies per cell on config 1's 64^3 grid with N_gal = 2^19, and the
+  whole binary catalog file (N_gal = 4000) and velocity grid of the
+  16 x 9 x 11 grid. lognormal_galaxies bb7334c with
+  validation/generator/dump_intermediates.patch, built with g++ 13.3.0, GSL
+  2.7.1, FFTW 3.3.10; made by validation/generator/make_catalog_reference.py
+  at simple-jax 47f8a71.
