@@ -84,7 +84,9 @@ with, and why.
   generator_fields.h5 (checked to 1e-12), position seed 2 and count seed 3:
   the galaxies per cell on config 1's 64^3 grid with N_gal = 2^19, and the
   whole binary catalog file (N_gal = 4000) and velocity grid of the
-  16 x 9 x 11 grid. lognormal_galaxies bb7334c with
+  16 x 9 x 11 grid (from the dummy f(k) = 1 and aH = 100 km/s/(Mpc/h) of
+  make_field_reference.run, so not physical velocities; the tests use them
+  only as each cell's value). lognormal_galaxies bb7334c with
   validation/generator/dump_intermediates.patch, built with g++ 13.3.0, GSL
   2.7.1, FFTW 3.3.10; made by validation/generator/make_catalog_reference.py
   at simple-jax 47f8a71.
