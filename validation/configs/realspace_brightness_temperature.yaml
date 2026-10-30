@@ -1,0 +1,58 @@
+# Config 1 (realspace_unsmoothed) with the intensity map in brightness
+# temperature (uK) instead of I_lambda, and the line given by its rest-frame
+# frequency (nu_restframe) instead of its wavelength. Nothing else changed:
+# the catalog of a seed is the same as in config 1.
+#
+# The line is still Lyman alpha, nu_0 = c / 1215.67 Angstrom, so only the
+# conversion from luminosity to the map changes. A galaxy's weight goes from
+# c / (4 pi lambda_0 H(z) (1 + z)^2) (I_lambda) to
+# c^3 (1 + z)^2 / (8 pi k_B nu_0^3 H(z)) (T_b), i.e. by (1 + z)^4 along the
+# line of sight: the mean T_b of a slice rises by a factor 1.11 from the near
+# to the far end of the box, while I_lambda falls by a factor 1.8.
+#
+# File names starting with "inputs/" are relative to the validation folder.
+# seed_lognormal, out_dir and outfile_prefix are set by validation/backends.py.
+
+verbose : False
+redshift : 2.224537598696936
+bias : 1.5
+box_size : 'np.array([512, 512, 512]) * u.Mpc / cosmo.h'
+N_mesh : [64, 64, 64]
+single_redshift : False
+RSD : False
+
+# luminosity function, all galaxies
+luminosity_function : 'inputs/luminosity_function_example.csv'
+luminosity_unit : '1e42 * u.erg / u.s'
+Lmin : '(1e41 * u.erg / u.s)'
+Lmax : '(np.inf * u.erg / u.s)'
+galaxy_selection :
+  intensity : 'all'
+  n_gal : 'all'
+
+# line given by its frequency (Lyman alpha, c / 1215.67 Angstrom), map in
+# brightness temperature, no smoothing (dnu is required by SIMPLE but unused)
+nu_restframe : '2.4660677486488925e15 * u.Hz'
+brightness_temperature : True
+do_spectral_smooth : False
+do_spectral_tophat_smooth : False
+do_angular_smooth : False
+sigma_beam : '0 * u.arcsec'
+dnu : '1 * u.MHz'
+footprint_radius : '9 * u.arcmin'
+
+# power spectra
+run_pk :
+  intensity : True
+  n_gal : True
+  cross : True
+kmin : 0.01
+kmax : 0.39
+nkbin : 37
+
+# cosmology and input P(k) for lognormal_galaxies
+calc_pk_lognormal : False
+cosmology : 'inputs/example_cosmology.ecsv'
+lnAs : 3.094
+n_s : 0.9645
+input_pk_filename : 'inputs/example_pk.dat'

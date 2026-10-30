@@ -55,6 +55,8 @@ MPC_CM = u.Mpc.to(u.cm)  # one Mpc in cm
 LUMINOSITY_STAGE = 1
 GAUSSIAN_MODES_STAGE = 2  # simple_jax.lognormal_field
 NOISE_STAGE = 3  # simple_jax.noise
+COUNTS_STAGE = 4  # simple_jax.lognormal_catalog
+POSITIONS_STAGE = 5  # simple_jax.lognormal_catalog
 
 
 def redshift_along_los(x, z_mid, L_x, n_x, cosmo):
