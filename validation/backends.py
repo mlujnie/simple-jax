@@ -39,7 +39,8 @@ def run(config, seed, pipeline="reference", generator="cpp"):
     N_gal             number of galaxies in the catalog
     N_exp             expected number of galaxies, n_bar V from the luminosity function
     n_gal_per_slice   number of galaxies in the galaxy map (all or detected) in
-                      each slice along the line of sight (the x axis)
+                      each slice along the line of sight (the x axis), where
+                      it is painted (at its RSD position if RSD is on)
     mean_intensity    the intensity that the intensity map is divided by, in I_UNIT
     intensity_mean    mean of the intensity map over the box, in I_UNIT
     intensity_per_slice  mean of the intensity map (after smoothing, without
@@ -67,12 +68,14 @@ def run_reference(config, seed):
         # P_G table that lognormal_galaxies wrote and used for this catalog
         k_G, P_G = np.loadtxt(os.path.join(tmp_dir, "inputs", "validation_pkG.dat"),
                               unpack=True)[:2]
-        # the galaxies in the galaxy map, and the slice of each
+        # the galaxies in the galaxy map, and the slice each is painted in
+        # (at its RSD position if RSD is on)
         in_map = np.ones(len(lim.cat["Position"]), dtype=bool)
         if lim.galaxy_selection["n_gal"] != "all":
             in_map = lim.cat["detected"] == (lim.galaxy_selection["n_gal"] == "detected")
         n = lim.N_mesh[0]
-        x_index = np.asarray(lim.cat["realspace_indices"])[:, 0]
+        indices = "RSD_indices" if lim.RSD else "realspace_indices"
+        x_index = np.asarray(lim.cat[indices])[:, 0]
         results = {
             "N_gal": len(lim.cat["Position"]),
             "n_gal_per_slice": np.bincount(x_index[in_map], minlength=n),
