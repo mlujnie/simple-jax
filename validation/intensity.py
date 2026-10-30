@@ -5,8 +5,9 @@ A galaxy of luminosity L at redshift z adds the specific intensity
     I_lambda = K(z) L / V_cell,   K(z) = c / (4 pi lambda_0 H(z) (1 + z)^2 sr)
 
 to its cell, where lambda_0 is the rest-frame wavelength of the line
-(Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4, Eq. 4, with the
-(1 + z)^-2 of the erratum in SIMPLE's README). So the mean intensity at
+(Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4; Eq. 4 of arXiv:2307.08475
+v3, which has the (1 + z)^-2; see also the erratum in SIMPLE's README). So the
+mean intensity at
 redshift z is K(z) rho_L, where rho_L = int L phi(L) dL is the comoving
 luminosity density. If the map is a brightness temperature, K(z) is the
 temperature of rho_L = 1 instead (see line_factor).
@@ -124,7 +125,8 @@ def line_factor(config, cosmo, z):
     T_b = c^2 I_nu / (2 k_B nu_obs^2) (Rayleigh-Jeans) with
     I_nu = c rho_L / (4 pi nu_0 H(z) sr) and nu_obs = nu_0 / (1 + z):
         K = c^3 (1 + z)^2 / (8 pi k_B nu_0^3 H(z))
-    (paper Eqs. 5 and 27; like SIMPLE, the sr of I_nu is dropped in T_b).
+    (paper Eqs. 5 and 27). The sr of I_nu cancels, because the Rayleigh-Jeans
+    B_nu = 2 nu^2 k_B T / c^2 is per sr too.
     """
     if config.get("brightness_temperature"):
         nu_0 = evaluate(config["nu_restframe"])
