@@ -23,7 +23,10 @@ by the Fourier transform of the disk divided by its area,
 
 using d/dy [y J_1(y)] = y J_0(y), with k_perp^2 = k_y^2 + k_z^2. SIMPLE applies
 this D to every mode of the periodic mesh (angular_tophat_filter; checked on
-its own by test_smoothing.test_sky_background_tophat).
+its own by test_smoothing.test_sky_background_tophat). This is Eqs. 22-23 of
+the SIMPLE paper (Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4, Sect. 2.3,
+with s_f = R), and the factors below are its Eqs. 24-25: 1 - 2 D + D^2 for the
+auto spectrum and 1 - D for the cross spectrum.
 
 So steps 1-2 give f~ = (1 - D) (m~ + n~). Where k_perp = 0, 1 - D = 0, so
 the sky subtraction itself removes every k_perp = 0 mode, which step 3 also
@@ -52,8 +55,8 @@ linear in m + n, so any field would do.
 
 Two tests check pk_3d_model: its R (s_perp_sky) and D_sq_tophat_of_k are the
 R and D^2 above. It models the sky-subtracted intensity with the factor
-1 + D^2 - 2 sqrt(D^2) = (1 - |D|)^2 and the cross with 1 - |D|, which is
-wrong where D < 0, and get_3d_pk_model has no unit for the sky-subtracted
+1 + D^2 - 2 sqrt(D^2) = (1 - |D|)^2 and the cross with 1 - |D|, which
+differs from the paper's Eqs. 24-25 where D < 0, and get_3d_pk_model has no unit for the sky-subtracted
 tracers, so it stops with a KeyError before returning. The test of the model's
 factor is therefore marked as an expected failure (see TEST_PLAN.md). Its
 pixel-noise term S_bar V also gets no sky factor, while the simulated noise
@@ -167,9 +170,10 @@ def test_pk_3d_model_tophat(tmp_path):
     np.testing.assert_allclose(D_sq, D**2, rtol=1e-8, atol=1e-12)
 
 
-@pytest.mark.xfail(strict=True, reason="SIMPLE fb42ed3: pk_3d_model uses (1 - |D|) "
-                   "instead of (1 - D), and get_3d_pk_model has no unit for the "
-                   "sky-subtracted tracers (KeyError)")
+# only the two bugs count as the expected failure; any other error fails the test
+@pytest.mark.xfail(strict=True, raises=(KeyError, AssertionError),
+                   reason="SIMPLE fb42ed3: pk_3d_model uses (1 - |D|) instead of (1 - D), "
+                   "and get_3d_pk_model has no unit for the sky-subtracted tracers (KeyError)")
 @pytest.mark.parametrize("tracer, power", [("intensity", 2), ("cross", 1)])
 def test_pk_3d_model_sky_subtraction(tracer, power, tmp_path):
     """Without a mask and noise, pk_3d_model's sky-subtracted 3D model is its
