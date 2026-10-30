@@ -101,6 +101,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
       mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
       lognormal_field.py  the Gaussian modes and the lognormal density field, as lognormal_galaxies
+      pk_model.py        the power spectrum model, as SIMPLE's Power_Spectrum_Model (signal so far)
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)

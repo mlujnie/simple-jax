@@ -22,10 +22,11 @@ exactly.
 
 The JAX port (simple_jax.pk_model) is compared to the same references with
 the same tolerances, its inputs computed from the config by the JAX modules
-alone (jax_signal), so the test also checks the chain from the config to the
+alone (jax_inputs), so the test also checks the chain from the config to the
 model. Its signal agrees with SIMPLE's with a float64 window convolution, on
-the same inputs, to about 1e-14 (/mnt/project-files/pk-model-port/), so the
-1e-5 here is SIMPLE's float32 rounding, not the port's accuracy.
+the same inputs, to about 1e-14 (SIMPLE cda6b27, simple-jax 108311c; a
+comparison run outside this repository), so the 1e-5 here is SIMPLE's
+float32 rounding, not the port's accuracy.
 """
 import astropy.units as u
 import h5py
@@ -201,8 +202,8 @@ def test_jax_interpolate():
 
 def test_jax_kaiser():
     # the RSD signal is (b + f mu^2)^2 P_lin, as SIMPLE's kaiser_pkmu; the
-    # references have no RSD (SIMPLE and JAX agree to 2e-15 with RSD,
-    # /mnt/project-files/pk-model-port/compare_jax_out.txt)
+    # references have no RSD (SIMPLE and JAX agree to 2e-15 with RSD, in the
+    # comparison outside this repository named in the module docstring)
     pytest.importorskip("jax")
     from simple_jax import pk_model
 
@@ -210,6 +211,42 @@ def test_jax_kaiser():
     np.testing.assert_allclose(pk_model.matter_power(P, mu, 1.5, f), (1.5 + f * mu**2)**2 * P,
                                rtol=1e-14)
     np.testing.assert_allclose(pk_model.matter_power(P, mu, 1.5), 1.5**2 * P, rtol=1e-14)
+
+
+def test_jax_tophat_cross_keeps_the_sign():
+    # Without a mask the cross signal is P_m D. With a top-hat along the line
+    # of sight D = sinc(k_par s_par / 2) exp(-k_perp^2 s_perp^2 / 2) is
+    # negative where 2 pi < k_par s_par < 4 pi, and the port keeps that sign
+    # (SIMPLE uses |D| there; see the pk_model docstring). 8 cells of 1 Mpc/h
+    # along the LOS and s_par = 3 Mpc/h reach k_par s_par = 3 pi.
+    pytest.importorskip("jax")
+    from simple_jax import pk_model, power_spectrum, smoothing
+
+    N_mesh, box_size = (8, 4, 4), (8.0, 4.0, 4.0)
+    k, mu, _ = power_spectrum.k_grid(N_mesh, box_size)
+    k_par, k_perp = smoothing.wavevectors(N_mesh, box_size)
+    D = pk_model.damping(k_par, k_perp, 3.0, 0.5, tophat=True)
+    removed = pk_model.removed_modes("cross", k, k_perp)
+    P_m = pk_model.matter_power(1e3 / (1 + k), mu, 1.5)
+    model = pk_model.signal("cross", P_m, D, removed, np.ones(N_mesh), np.ones(N_mesh))
+    expected = np.where(removed, 0.0, P_m * D)
+    assert np.any(expected < 0)
+    np.testing.assert_allclose(model, expected, rtol=0, atol=1e-12 * np.max(np.abs(expected)))
+
+
+def test_jax_removed_modes():
+    # n_gal loses only k = 0, unless the flux limit is a mesh; the intensity
+    # and cross lose k_perp = 0
+    pytest.importorskip("jax")
+    from simple_jax import pk_model, power_spectrum, smoothing
+
+    k, _, _ = power_spectrum.k_grid((4, 4, 4), (4.0, 4.0, 4.0))
+    _, k_perp = smoothing.wavevectors((4, 4, 4), (4.0, 4.0, 4.0))
+    k_perp_0 = np.broadcast_to(k_perp == 0, k.shape)
+    np.testing.assert_array_equal(pk_model.removed_modes("n_gal", k, k_perp), k == 0)
+    for tracer, mesh in [("n_gal", True), ("intensity", False), ("cross", False)]:
+        removed = np.broadcast_to(pk_model.removed_modes(tracer, k, k_perp, mesh), k.shape)
+        np.testing.assert_array_equal(removed, k_perp_0)
 
 
 def test_jax_convolve_window():

@@ -3,9 +3,8 @@
 A translation of kaiser_pkmu, Pm_kspec, D_sq_par_of_k, D_sq_perp_of_k,
 sky_subtraction_factor, removed_modes, convolve_window and the signal part of
 get_3d_pk_model (simple/pk_3d_model.py, SIMPLE cda6b27), as pure functions on
-the rfft half grid, in float64. The equations are in the project document
-"pk_3d_model: the equations it follows". In short, for the fields divided by
-their mean (k in h/Mpc, lengths in Mpc/h, P in (Mpc/h)^3):
+the rfft half grid, in float64. For the fields divided by their mean (k in
+h/Mpc, lengths in Mpc/h, P in (Mpc/h)^3):
 
     P_m(k, mu)  = b^2 P_lin(k), or (b + f(k) mu^2)^2 P_lin(k) with RSD (Kaiser),
     P_X(k)      = P_m(k) T_X(k), 0 in the modes the estimator removes,
@@ -13,16 +12,26 @@ their mean (k in h/Mpc, lengths in Mpc/h, P in (Mpc/h)^3):
 
 with T_X = D^2 for the intensity, D for the cross power and 1 for n_gal,
 where D is the smoothing of the intensity map (simple_jax.smoothing), times
-1 - D_sky (cross) or (1 - D_sky)^2 (intensity) with sky subtraction. The
-windows are W_I = mask I(z) / <I> for the intensity and W_g = mask for n_gal.
-The model is binned with simple_jax.power_spectrum.bin_multipoles.
+1 - D_sky (cross) or (1 - D_sky)^2 (intensity) with sky subtraction (SIMPLE
+paper, Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4, Eqs. 11, 13 and
+22-25). The windows are W_I = obs_mask intensity_mask I(z) / <I> for the
+intensity and W_g = obs_mask galaxy_mask for n_gal (SIMPLE's masks; the
+caller builds them). The model is binned with
+simple_jax.power_spectrum.bin_multipoles.
+
+One deviation from SIMPLE: for the cross power with top-hat smoothing along
+the line of sight, SIMPLE's get_cross_model and get_cross_noise use
+|D| = sqrt(D_sq_par D_sq_perp), although SIMPLE smooths the map with the
+signed sinc(k_par s_par / 2). Here D keeps its sign, as the smoothed map
+has it. The two differ only where k_par s_par > 2 pi, which is beyond the
+Nyquist frequency unless s_par is more than two cells.
 
 Not translated: the noise (the next step), model_shot_noise (random), D_cic
 (not used by any of SIMPLE's models), the output file and the units.
 SIMPLE's pk_3d_model never derives the flux limit from limit_ngal
 (simple-jax #42), so it models a limit_ngal mock as if no flux limit was
-set; Maja decided not to fix that, since limit_ngal is not used. Here the
-windows come from the caller, which has to pass the flux limit it uses.
+set. This is not fixed, since limit_ngal is not used. Here the windows come
+from the caller, which has to pass the flux limit it uses.
 """
 import jax
 
