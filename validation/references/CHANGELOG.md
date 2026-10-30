@@ -61,7 +61,7 @@ with, and why.
   (`get_models()`, do_model_shot_noise False), made by
   `python -m validation.make_model_reference`: per tracer the signal and noise
   P0 and P2, k, mode counts, P_shot and S_bar. SIMPLE 19f81ce (main after
-  #14, which fixes the sky-subtracted models), simple-jax f372898;
+  #14, which fixes the sky-subtracted models), simple-jax 7ec8e3a;
   lognormal_galaxies not used. Python 3.8.20, numpy 1.24.4, scipy 1.10.1,
   astropy 5.2.2, pmesh 0.1.59 (pip). For float-precision comparisons of the
   model (tests/test_model_regression.py).
