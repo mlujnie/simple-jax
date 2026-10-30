@@ -262,10 +262,11 @@ def geometry():
     return z_mid, dz, z_at_value(COSMO.comoving_distance, D).value
 
 
-def limit_ngal_jax(n_lim, Lmax_inf=False):
+def limit_ngal_jax(n_lim, Lmax_inf=False, z_slices=None):
     """The flux limit from simple_jax.selection for the target n_lim: a number
     (n_lim a number), or the redshifts and S_lim of SIMPLE's table (n_lim a
-    table (z, n)). Lmax_inf sets Lmax = inf (SIMPLE: 1000 Lmin here)."""
+    table (z, n)). Lmax_inf sets Lmax = inf (SIMPLE: 1000 Lmin here), and
+    z_slices replaces SIMPLE's slice redshifts."""
     selection = jax_selection()
     import jax.numpy as jnp  # installed, since simple_jax.selection imported
     from simple_jax.cosmology import from_astropy
@@ -274,7 +275,8 @@ def limit_ngal_jax(n_lim, Lmax_inf=False):
     lf = luminosity_function_table(LF_TABLE["L"], LF_TABLE["dn/dL"], LMIN / L_UNIT, Lmax, L_UNIT)
     if Lmax_inf:
         lf["Lmax"] = np.inf
-    z_mid, dz, z_slices = geometry()
+    z_mid, dz, slices = geometry()
+    z_slices = slices if z_slices is None else z_slices
     if np.ndim(n_lim) == 0:
         return float(selection.flux_limit_for_mean_density(n_lim, z_slices, lf, from_astropy(COSMO)))
     z_table, n_table = n_lim
@@ -417,6 +419,10 @@ def test_limit_ngal_out_of_range(tmp_path, backend, target):
     if backend == "jax":
         S_lim = limit_ngal_jax(n_lim)
         assert np.isnan(S_lim if target == "number" else S_lim[1]).all()
+        if target == "number":
+            # L_lim exists, but slices at z = 0.5 and 2.2 spread n(>L_lim(z))
+            # so far that n_lim is outside the n_bar of the 20 trial limits
+            assert np.isnan(limit_ngal_jax(0.01 * n_above(LMIN), z_slices=np.array([0.5, 2.2])))
     else:
         with pytest.raises(ValueError):
             limit_ngal_simple(tmp_path, n_lim)

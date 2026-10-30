@@ -48,7 +48,10 @@ def detected(flux, S_lim):
 def flux_limit_of_redshift(z, z_table, S_table):
     """S_lim at redshifts z, interpolated linearly in the table and constant
     beyond its ends, as SIMPLE's interp1d with fill_value = (first, last).
-    z_table must be increasing (interp1d sorts it; jnp.interp does not)."""
+    z_table must be increasing (interp1d sorts it; jnp.interp does not).
+    For a table from flux_limit_table_for_density, SIMPLE's interp1d raises
+    an error beyond the ends instead. A NaN S_lim (a target out of range)
+    silently leaves the galaxies undetected, since flux > NaN is False."""
     return jnp.interp(z, jnp.asarray(z_table), jnp.asarray(S_table))
 
 
@@ -72,6 +75,10 @@ def interpolation_Lmax(lf):
     Lmax is infinite (which luminosity_function_table, like SIMPLE's
     __init__, never leaves: it replaces Lmax = inf by 1e10 Lmin)."""
     return lf["Lmax"] if np.isfinite(lf["Lmax"]) else 1000 * lf["Lmin"]
+
+
+# Under jax.jit, lf must be closed over, not passed as an argument:
+# interpolation_Lmax needs a concrete Lmax.
 
 
 def luminosity_limit(n_lim, lf):
