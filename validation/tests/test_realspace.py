@@ -303,6 +303,15 @@ def pk_3d_model_multipoles(expected, tracer, tmp_path, noise):
 LIMIT_NGAL_MODEL = pytest.mark.xfail(strict=True, raises=(AssertionError, TypeError),
                                      reason="pk_3d_model ignores limit_ngal (won't fix)")
 
+# SIMPLE's model (5b792a5) cannot model a min_flux mesh (realspace_probabilistic):
+# it takes the mean density and intensity of each slice from the painted maps,
+# which the model does not have (np.mean(None, axis=(1, 2)) raises an
+# AxisError, an IndexError). model_shot_noise, which paints maps of a random
+# catalog, stops earlier, in apply_selection_function (its Position column has
+# no to_value). Strict, so that they fail if SIMPLE changes this.
+MESH_MODEL = pytest.mark.xfail(strict=True, raises=IndexError,
+                               reason="pk_3d_model cannot model a min_flux mesh")
+
 
 @pytest.mark.fast
 @pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
@@ -315,6 +324,8 @@ def test_signal_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # The n_gal signal does not depend on the selection.
     if expected["config"] == "realspace_limit_ngal" and tracer != "n_gal":
         request.applymarker(LIMIT_NGAL_MODEL)
+    if intensity.min_flux_is_mesh(load_config(expected["config"])):
+        request.applymarker(MESH_MODEL)
     P0, P2 = pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False)
     E0, E2 = expected[f"{tracer}_P0"], expected[f"{tracer}_P2"]
     tolerance = 1e-4 if expected["config"] == "realspace_paper_small_undetected" else 3e-5
@@ -331,6 +342,8 @@ def test_noise_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # (SIMPLE b059471, PR #11, or later).
     if expected["config"] == "realspace_limit_ngal":
         request.applymarker(LIMIT_NGAL_MODEL)
+    if intensity.min_flux_is_mesh(load_config(expected["config"])):
+        request.applymarker(MESH_MODEL)
     P0, P2 = np.subtract(pk_3d_model_multipoles(expected, tracer, tmp_path, noise=True),
                          pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False))
     E0, E2 = expected[f"noise_{tracer}_P0"], expected[f"noise_{tracer}_P2"]
