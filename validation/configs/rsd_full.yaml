@@ -1,0 +1,71 @@
+# rsd_full: config 3 with redshift-space distortions. The same settings as
+# realspace_paper_small_all (64^3 cells in a 512 Mpc/h box, z = 2.22, b = 1.5,
+# the HETDEX-like mask, the paper's flux limit / 5 as a smooth cubic in z,
+# detected galaxies in the galaxy map and all galaxies in the intensity map,
+# Gaussian smoothing with s_par = 4.0 Mpc/h and s_perp = 2.0 Mpc/h, and pixel
+# noise as large as the Poisson noise; see that file), with RSD : True.
+#
+# SIMPLE then paints both maps at RSD_Position, the position plus the line-of-
+# sight velocity times (1 + z) / H(z), in the cell whose index is wrapped into
+# the box (RSD_Position itself is not wrapped), and lognormal_galaxies makes
+# the velocities from the matter field (losx = 1).
+# The galaxies' redshift, flux and intensity weight stay those of the
+# real-space position, and so does the detection, because min_flux here is a
+# table in z, evaluated at the real-space redshift. (With min_flux as a 3D
+# mesh, SIMPLE looks the limit up in the galaxy's RSD cell instead; no config
+# tests that with RSD.) There is no expectation for P(k) in redshift space
+# here; tests/test_rsd.py compares the code with its stored reference
+# ensemble (references/rsd_full.h5) instead.
+#
+# One config is enough: RSD moves the galaxies before the maps are painted,
+# and the selection path is the same as in real space, where all three
+# intensity selections of config 3 are tested.
+#
+# File names starting with "inputs/" are relative to the validation folder.
+# seed_lognormal, out_dir and outfile_prefix are set by validation/backends.py.
+
+verbose : False
+redshift : 2.224537598696936
+bias : 1.5
+box_size : 'np.array([512, 512, 512]) * u.Mpc / cosmo.h'
+N_mesh : [64, 64, 64]
+single_redshift : False
+RSD : True
+obs_mask : 'inputs/hetdex_like_mask_64.h5'
+
+# luminosity function and selection
+luminosity_function : 'inputs/luminosity_function_example.csv'
+luminosity_unit : '1e42 * u.erg / u.s'
+Lmin : '(1e41 * u.erg / u.s)'
+Lmax : '(np.inf * u.erg / u.s)'
+min_flux : 'inputs/flux_limits_smooth.ecsv'
+galaxy_selection :
+  intensity : 'all'
+  n_gal : 'detected'
+
+# line, smoothing and noise
+lambda_restframe : '1215.67 * u.angstrom'
+brightness_temperature : False
+do_spectral_smooth : True
+do_spectral_tophat_smooth : False
+do_angular_smooth : True
+sigma_beam : '1.8076 * u.arcmin'
+dlambda : '5.41 * u.angstrom'
+footprint_radius : '9 * u.arcmin'
+sigma_noise : 'inputs/sigma_noise_64.h5'
+
+# power spectra
+run_pk :
+  intensity : True
+  n_gal : True
+  cross : True
+kmin : 0.01
+kmax : 0.39
+nkbin : 37
+
+# cosmology and input P(k) for lognormal_galaxies
+calc_pk_lognormal : False
+cosmology : 'inputs/example_cosmology.ecsv'
+lnAs : 3.094
+n_s : 0.9645
+input_pk_filename : 'inputs/example_pk.dat'
