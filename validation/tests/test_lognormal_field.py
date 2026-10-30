@@ -283,6 +283,15 @@ def test_seeds():
     assert np.array_equal(a, b) and not np.allclose(a, c)
 
 
+def test_stages_distinct():
+    """Every random step has its own stage number, all kept in
+    simple_jax.catalog, and the numbers never change."""
+    from simple_jax import catalog
+    stages = [value for name, value in vars(catalog).items() if name.endswith("_STAGE")]
+    assert (catalog.LUMINOSITY_STAGE, lf.GAUSSIAN_MODES_STAGE) == (1, 2)  # never renumber
+    assert len(set(stages)) == len(stages)
+
+
 def test_power_on_grid_raises():
     """Where the C++ code would stop (|k| outside the table) or take the
     square root of a negative P_G, power_on_grid raises."""
