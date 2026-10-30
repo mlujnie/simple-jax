@@ -95,6 +95,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       smoothing.py       Gaussian, top-hat and sky top-hat smoothing of a mesh, as SIMPLE's filters
       gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
       mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
+      lognormal_field.py  the Gaussian modes and the lognormal density field, as lognormal_galaxies
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
@@ -117,4 +118,6 @@ They are only remade on purpose (`--overwrite`), with a line in
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
                     the mask, the smooth flux limit and the noise mesh
       references/   the stored references, one HDF5 file per config
+      generator/    makes references/generator_fields.h5 from lognormal_galaxies
+                    (make_field_reference.py, with dump_intermediates.patch applied)
       tests/        the tests; conftest.py adds --pipeline and --generator
