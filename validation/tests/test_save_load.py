@@ -127,7 +127,8 @@ def block_mean(mesh):
     return np.asarray(mesh, dtype=float).reshape(n, 2, n, 2, n, 2).mean(axis=(1, 3, 5))
 
 
-@pytest.mark.xfail(strict=True, reason="C: SIMPLE fb42ed3 averages fine cells 2j - 1 and 2j")
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="C: SIMPLE fb42ed3 averages fine cells 2j - 1 and 2j")
 def test_downsample_cells():
     lim = stored_mock("realspace_unsmoothed")  # no mask, because of A
     before = {key: getattr(lim, key).copy() for key in MESHES}
@@ -137,7 +138,8 @@ def test_downsample_cells():
                      FLOAT32_RTOL)
 
 
-@pytest.mark.xfail(strict=True, reason="B: SIMPLE fb42ed3 keeps the old voxel_length")
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="B: SIMPLE fb42ed3 keeps the old voxel_length")
 def test_downsample_geometry():
     # the grid after downsampling is that of a mock made with N_COARSE cells
     simple = pytest.importorskip("simple.simple")
@@ -153,7 +155,8 @@ def test_downsample_geometry():
 @pytest.mark.parametrize("config_name", [
     "realspace_unsmoothed",
     pytest.param("realspace_paper_small_all", marks=pytest.mark.xfail(
-        strict=True, reason="A: SIMPLE fb42ed3 cannot downsample the mask; then B")),
+        strict=True, raises=(AttributeError, AssertionError),
+        reason="A: SIMPLE fb42ed3 cannot downsample the mask; then B")),
 ])
 def test_downsample_pk(config_name):
     # After downsampling, the mean of each mesh is kept, and P(k) is that of
