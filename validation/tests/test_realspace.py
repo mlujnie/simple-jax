@@ -6,6 +6,8 @@ realspace_paper_small_all, _detected, _undetected  (config 3) config 2 with
                       a flux limit (detected galaxies in the galaxy map; all,
                       detected or undetected ones in the intensity map),
                       Gaussian smoothing of the intensity map and pixel noise
+realspace_limit_ngal  realspace_paper_small_detected with a target density of
+                      detected galaxies (limit_ngal) instead of the flux limit
 
 The power spectra are tested against the grid-lognormal expectation
 (validation/expectation.py), computed from the P_G table in the stored
@@ -45,7 +47,8 @@ from validation.configs import load_config
 from validation.ensemble import load_reference
 
 CONFIGS = ["realspace_unsmoothed", "realspace_masked", "realspace_paper_small_all",
-           "realspace_paper_small_detected", "realspace_paper_small_undetected"]
+           "realspace_paper_small_detected", "realspace_paper_small_undetected",
+           "realspace_limit_ngal"]
 
 
 def window(config):
