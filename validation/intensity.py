@@ -20,6 +20,8 @@ grid-lognormal P_LN (see grid_lognormal_pk). The mean intensities are computed
 here without SIMPLE's code, so that the mean of SIMPLE's intensity map can be
 tested against them.
 """
+import os
+
 import astropy.constants as const
 import astropy.units as u
 import numpy as np
@@ -104,6 +106,8 @@ def flux_limit(config, cosmo):
         table = Table.read(config["min_flux"], format="ascii.ecsv")
         S = table["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2)
         return interp1d(table["redshift"], S, bounds_error=False, fill_value=(S[0], S[-1]))
+    if os.path.isfile(str(config["limit_ngal"])):  # SIMPLE also takes a table of z
+        raise NotImplementedError("limit_ngal as a table of redshift")
     n_lim = evaluate(config["limit_ngal"], cosmo).to_value(u.Mpc**-3)
     moments = luminosity_moments(config)
     # 4 pi D_L^2 at points spread evenly over the box, in cm^2

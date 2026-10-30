@@ -264,7 +264,7 @@ def pk_3d_model_multipoles(expected, tracer, tmp_path, noise):
 # the comparisons that depend on the selection are therefore expected to fail:
 # the intensity and cross signal by 40 and 19 %, the n_gal and cross noise by
 # 53 and 42 %, and the intensity noise raises a TypeError (min_flux is None).
-# Not to be fixed in SIMPLE (Maja, 2026-10-30: limit_ngal is hardly used);
+# Not to be fixed in SIMPLE (decided 2026-10-30: limit_ngal is hardly used);
 # strict, so that they fail if SIMPLE changes this.
 LIMIT_NGAL_MODEL = pytest.mark.xfail(strict=True, reason="pk_3d_model ignores limit_ngal (won't fix)")
 
