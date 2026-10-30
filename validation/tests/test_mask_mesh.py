@@ -72,9 +72,10 @@ _undetected; float32 rounding in SIMPLE, as in test_injection.py) and 3.2e-9
 in I_mean, from noise.slice_redshifts' interpolated D(z) instead of SIMPLE's
 z_at_value, so I_mean is compared to 1e-7. SIMPLE starts from the same stored
 meshes, which checks the test itself. The prepared maps themselves were
-compared cell by cell outside the tests (SIMPLE and JAX need different
-Pythons; project files prepare-port/dump_simple.py and compare_jax.py): at
-most 2.0e-7 of the largest |value|, with and without sky subtraction.
+compared cell by cell in an unpublished check outside this repository
+(SIMPLE and JAX need different Pythons; the project's scripts
+prepare-port/dump_simple.py and compare_jax.py): at most 2.0e-7 of the
+largest |value|, with and without sky subtraction.
 """
 import astropy.constants as const
 import astropy.units as u
@@ -130,9 +131,9 @@ def n_mean_factor():
     return 1.5 + np.sin(np.arange(N) / 7)
 
 
-def mask():
-    """The HETDEX-like mask W of configs 2 and 3."""
-    with h5py.File(CONFIG["obs_mask"], "r") as ff:
+def mask(filename=CONFIG["obs_mask"]):
+    """The mask W in the file (by default config 2's HETDEX-like mask)."""
+    with h5py.File(filename, "r") as ff:
         return ff["mask"][:]
 
 
@@ -210,19 +211,23 @@ def test_mask_mesh(kind, code):
 
 def jax_injected_fields(config_name):
     """simple_jax's prepared intensity and galaxy maps from the stored meshes
-    and noise of the injected catalog, and its mean intensity in I_UNIT."""
+    and noise of the injected catalog, its mean intensity in I_UNIT and the
+    box side lengths in Mpc/h, all for the config's grid and mask."""
     prepare = pytest.importorskip("simple_jax.prepare")  # skips the test if JAX is not installed
     from simple_jax import mean_intensity, noise
     from simple_jax.cosmology import from_astropy
     catalog, stored = load_injection()
     meshes, config = stored[config_name], load_config(config_name)
-    cosmo = from_astropy(Cosmology.read(config["cosmology"], format="ascii.ecsv"))
+    astropy_cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
+    cosmo = from_astropy(astropy_cosmo)
+    box = evaluate(config["box_size"], astropy_cosmo).to_value(u.Mpc / astropy_cosmo.h)
+    W = mask(config["obs_mask"])
     # the luminosity function and the flux limit at the slice redshifts z, as test_mean_intensity.py
     unit = evaluate(config["luminosity_unit"]).to_value(u.erg / u.s)
     table = Table.read(config["luminosity_function"], format="csv")
     Lmin, Lmax = [evaluate(config[key]).to_value(u.erg / u.s) / unit for key in ("Lmin", "Lmax")]
     lf = mean_intensity.luminosity_function_table(table["L"], table["dn/dL"], Lmin, Lmax, unit)
-    z = noise.slice_redshifts(config["redshift"], BOX, N, cosmo)
+    z = noise.slice_redshifts(config["redshift"], box[0], config["N_mesh"][0], cosmo)
     flux = Table.read(config["min_flux"], format="ascii.ecsv")
     S_lim = np.interp(z, flux["redshift"], flux["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2))
     lambda_0 = evaluate(config["lambda_restframe"]).to_value(u.AA)
@@ -230,10 +235,10 @@ def jax_injected_fields(config_name):
     I_mean = np.mean(mean_intensity.mean_per_redshift(z, "intensity", selection["intensity"], lf,
                                                       cosmo, S_lim, lambda_0))
     n_mean = mean_intensity.mean_per_redshift(z, "n_gal", selection["n_gal"], lf, cosmo, S_lim)
-    delta_I = prepare.prepared_intensity(meshes["intensity_mesh"], I_mean, [BOX] * 3,
-                                         catalog["noise_mesh"] / I_mean, mask())
-    delta_g = prepare.prepared_n_gal(meshes["n_gal_mesh"], n_mean, mask())
-    return delta_I, delta_g, I_mean
+    delta_I = prepare.prepared_intensity(meshes["intensity_mesh"], I_mean, box,
+                                         catalog["noise_mesh"] / I_mean, W)
+    delta_g = prepare.prepared_n_gal(meshes["n_gal_mesh"], n_mean, W)
+    return delta_I, delta_g, I_mean, box
 
 
 def injected_spectra(code, config_name):
@@ -249,11 +254,11 @@ def injected_spectra(code, config_name):
         lim.n_gal_mesh = meshes["n_gal_mesh"] * u.Mpc**-3
         pk = {t: lim.Pk_multipoles(t)[1:] for t in TRACERS}
         return pk, lim.mean_intensity.to_value(I_UNIT)
-    delta_I, delta_g, I_mean = jax_injected_fields(config_name)  # skips without JAX
+    delta_I, delta_g, I_mean, box = jax_injected_fields(config_name)  # skips without JAX
     from simple_jax.power_spectrum import multipoles
     config = load_config(config_name)
     pairs = {"intensity": (delta_I, None), "n_gal": (delta_g, None), "cross": (delta_I, delta_g)}
-    pk = {t: multipoles(*pairs[t], [BOX] * 3, config["kmin"], config["kmax"], config["nkbin"])[1:]
+    pk = {t: multipoles(*pairs[t], box, config["kmin"], config["kmax"], config["nkbin"])[1:]
           for t in TRACERS}
     return pk, I_mean
 
