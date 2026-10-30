@@ -1,4 +1,5 @@
-"""Tests of SIMPLE's sky subtraction on a fixed mesh (SIMPLE 231f89c, PR #14, or later).
+"""Tests of SIMPLE's sky subtraction on a fixed mesh (SIMPLE 231f89c, PR #14, or later),
+and of its JAX port, simple_jax.prepare.
 
 The "sky_subtracted_intensity" and "sky_subtracted_cross" power spectra use
 the intensity map minus an estimate of the sky background that the map itself
@@ -60,11 +61,16 @@ fb42ed3, the model used (1 - |D|)^2 and 1 - |D|, which differ from the
 paper's Eqs. 24-25 where D < 0, and stopped with a KeyError; SIMPLE #14
 fixed both, and the model's noise with sky subtraction (tested there).
 
-SIMPLE's meshes are float32: |I~_SIMPLE - I~_expected| is at most 4.5e-5 of
-the rms of |I~| in these cases, so the test uses 2e-4, as test_smoothing.
-An R too large by 0.1% gives 3.0e-3, and by 0.03% gives 9.1e-4.
+The mesh tests run on SIMPLE and on simple_jax.prepare (its R from
+simple_jax.cosmology; the mask read from config 2's file), each where it is
+installed. SIMPLE's meshes are float32: |I~_SIMPLE - I~_expected| is at most
+4.5e-5 of the rms of |I~| in these cases, so the test uses 2e-4, as
+test_smoothing. An R too large by 0.1% gives 3.0e-3, and by 0.03% gives
+9.1e-4. The JAX meshes are float64 and differ by at most 1.7e-13, so the
+JAX test uses 1e-12.
 """
 import astropy.units as u
+import h5py
 import numpy as np
 import pytest
 from astropy.cosmology import Cosmology
@@ -78,7 +84,7 @@ N, BOX = 64, 512  # cells per side, Mpc/h
 # Footprint radius: R = 20 Mpc/h at z = 2.22, so that D < 0 from
 # k_perp = 3.83 / R = 0.19 h/Mpc to 7.02 / R = 0.35 h/Mpc, below k_N = 0.39 h/Mpc.
 FOOTPRINT = 18.076 * u.arcmin
-TOL = 2e-4  # of the rms of |I~|, for SIMPLE's float32 meshes
+TOL = {"simple": 2e-4, "jax": 1e-12}  # of the rms of |I~|; SIMPLE's meshes are float32
 # config 2 is config 1 (64^3 cells, 512 Mpc/h, z = 2.22) with a mask
 CONFIGS = {False: "realspace_unsmoothed", True: "realspace_masked"}
 
@@ -106,9 +112,31 @@ def tophat_D():
     return D, R
 
 
-def simple_meshes(masked, noisy):
-    """SIMPLE's prepared intensity mesh in Fourier space without and with sky
-    subtraction for the fixed fields, and the mask W (1 without a mask)."""
+def jax_meshes(masked, noisy):
+    """simple_jax.prepare's prepared intensity mesh in Fourier space without
+    and with sky subtraction for the fixed fields, and the mask W (1 without a mask)."""
+    prepare = pytest.importorskip("simple_jax.prepare")  # skips the test if JAX is not installed
+    from simple_jax.cosmology import from_astropy
+    config = load_config(CONFIGS[masked])
+    cosmo = from_astropy(Cosmology.read(config["cosmology"], format="ascii.ecsv"))
+    R = prepare.sky_radius(config["redshift"], FOOTPRINT.to_value(u.rad), cosmo)
+    W = np.ones((N, N, N))
+    if masked:
+        with h5py.File(config["obs_mask"], "r") as f:
+            W = f["mask"][:]
+    m, n = fixed_fields()
+    I_mean = 3.7  # any mean intensity; the prepared mesh is in units of it
+    args = (m * I_mean, I_mean, [BOX] * 3, n if noisy else None, W if masked else None)
+    I = prepare.prepared_intensity(*args)
+    I_sub = prepare.prepared_intensity(*args, sky_R=R)
+    return np.fft.rfftn(np.asarray(I)), np.fft.rfftn(np.asarray(I_sub)), W
+
+
+def meshes(code, masked, noisy):
+    """SIMPLE's or simple_jax's prepared intensity mesh in Fourier space without
+    and with sky subtraction for the fixed fields, and the mask W (1 without a mask)."""
+    if code == "jax":
+        return jax_meshes(masked, noisy)
     simple = pytest.importorskip("simple.simple")  # skips the test if SIMPLE is not installed
     lim = simple.LognormalIntensityMock(dict(load_config(CONFIGS[masked]),
                                              footprint_radius=FOOTPRINT))
@@ -124,27 +152,38 @@ def simple_meshes(masked, noisy):
     return I_k, I_sub_k, W
 
 
-def check_modes(actual, expected, scale):
-    """|actual - expected| < TOL times the rms of |scale| for every mode."""
+def check_modes(actual, expected, scale, tol):
+    """|actual - expected| < tol times the rms of |scale| for every mode."""
     rms = np.sqrt(np.mean(np.abs(scale)**2))
-    assert np.max(np.abs(actual - expected)) < TOL * rms
+    assert np.max(np.abs(actual - expected)) < tol * rms
 
 
+@pytest.mark.parametrize("code", ["simple", "jax"])
 @pytest.mark.parametrize("noisy", [False, True], ids=["no_noise", "noise"])
 @pytest.mark.parametrize("masked", [False, True], ids=["no_mask", "mask"])
-def test_sky_subtracted_mesh(masked, noisy):
+def test_sky_subtracted_mesh(masked, noisy, code):
     """Steps 1-4 above, for every mode: I~ without and I~_sub with sky subtraction."""
-    I_k, I_sub_k, W = simple_meshes(masked, noisy)
+    I_k, I_sub_k, W = meshes(code, masked, noisy)
     m, n = fixed_fields()
     f = m + n if noisy else m
     D = tophat_D()[0]
     expected_I_k = np.fft.rfftn(W * (f - f.mean(axis=(1, 2))[:, None, None]))
     expected_I_sub_k = np.fft.rfftn(W * np.fft.irfftn((1 - D) * np.fft.rfftn(f), s=f.shape))
-    check_modes(I_k, expected_I_k, expected_I_k)
-    check_modes(I_sub_k, expected_I_sub_k, expected_I_k)
+    check_modes(I_k, expected_I_k, expected_I_k, TOL[code])
+    check_modes(I_sub_k, expected_I_sub_k, expected_I_k, TOL[code])
     if not masked:
         # the transfer function itself: I~_sub = (1 - D) I~, so P_sub / P = (1 - D)^2
-        check_modes(I_sub_k, (1 - D) * I_k, I_k)
+        check_modes(I_sub_k, (1 - D) * I_k, I_k, TOL[code])
+
+
+def test_jax_sky_radius():
+    """simple_jax.prepare's R (simple_jax.cosmology's distance) is astropy's."""
+    prepare = pytest.importorskip("simple_jax.prepare")  # skips the test if JAX is not installed
+    from simple_jax.cosmology import from_astropy
+    config = load_config(CONFIGS[False])
+    cosmo = from_astropy(Cosmology.read(config["cosmology"], format="ascii.ecsv"))
+    R = prepare.sky_radius(config["redshift"], FOOTPRINT.to_value(u.rad), cosmo)
+    np.testing.assert_allclose(R, tophat_D()[1], rtol=1e-10)
 
 
 def power_spectrum_model(tmp_path):

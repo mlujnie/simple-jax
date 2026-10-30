@@ -38,16 +38,17 @@ GRIDS = {  # name: (box lengths in Mpc/h, nmax, seed for the Gaussian modes)
 }
 
 
-def run(exe, tables, lengths, nmax, seed, folder):
-    """Run gen_Poisson_mock_LogNormal; return the header's (n0, n1, n2) and the
-    dumped and written arrays."""
+def run(exe, tables, lengths, nmax, seed, folder, N_gal=1000):
+    """Run gen_Poisson_mock_LogNormal with N_gal galaxies, position seed 2 and
+    count seed 3; return the header's (n0, n1, n2) and the dumped and written
+    arrays. The catalog stays in folder/catalog.bin."""
     for name, k, P in [("pkG.dat", "k_G", "P_G"), ("mpkG.dat", "k_mG", "P_mG")]:
         np.savetxt(os.path.join(folder, name), np.column_stack([tables[k], tables[P]]), fmt="%.17e")
     np.savetxt(os.path.join(folder, "f.dat"), [[1e-5, 1.0], [1.0, 1.0], [1e3, 1.0]])  # dummy f(k) = 1
     f = lambda name: os.path.join(folder, name)
     args = [f("pkG.dat"), f("mpkG.dat"), "0", f("mpkG.dat"), *map(repr, lengths), str(nmax),
-            "1000", "100.0", f("f.dat"), "1.5", str(seed), "2", "3", f("catalog.bin"),
-            f("density.bin"), "1", "1", f("velocity.bin"), "0"]  # the order of SIMPLE's gen_Poisson
+            str(N_gal), "100.0", f("f.dat"), "1.5", str(seed), "2", "3", f("catalog.bin"),
+            f("density.bin"), "1", "1", f("velocity.bin"), "1"]  # the order of SIMPLE's gen_Poisson
     subprocess.run([exe] + args, check=True, env=dict(os.environ, LNG_DUMP_DIR=folder),
                    stdout=subprocess.DEVNULL)
     with open(f("density.bin"), "rb") as d:  # 3 float64 lengths, 3 int32 n, then delta_m

@@ -288,7 +288,7 @@ def test_stages_distinct():
     simple_jax.catalog, and the numbers never change."""
     from simple_jax import catalog
     stages = [value for name, value in vars(catalog).items() if name.endswith("_STAGE")]
-    assert (catalog.LUMINOSITY_STAGE, lf.GAUSSIAN_MODES_STAGE) == (1, 2)  # never renumber
+    assert (catalog.LUMINOSITY_STAGE, lf.GAUSSIAN_MODES_STAGE, catalog.NOISE_STAGE) == (1, 2, 3)  # never renumber
     assert len(set(stages)) == len(stages)
 
 
