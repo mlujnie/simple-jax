@@ -133,14 +133,18 @@ def test_RSD(single_redshift, code):
     shift = out["rsd"] - position
     # (the shift is a difference of positions of ~500 Mpc/h, hence the atol)
     np.testing.assert_allclose(shift[:, 0], v_x * (1 + z) / H, rtol=1e-12, atol=1e-10)
+    # (SIMPLE's y and z differ from the injected ones by ~1e-13 after its unit
+    # conversions, so the unchanged axes are checked to the same atol)
     np.testing.assert_allclose(shift[:, 1:], 0.0, atol=1e-10)
 
 
 @pytest.mark.parametrize("code", CODES)
-def test_flux(code):
-    # flux = L / (4 pi D_L(z)^2), with L set by hand so that no draw is needed
+@pytest.mark.parametrize("single_redshift", [False, True], ids=["along the LOS", "single"])
+def test_flux(single_redshift, code):
+    # flux = L / (4 pi D_L(z)^2), with L set by hand so that no draw is needed.
+    # With a single redshift the D_L table has zero width (all 1000 nodes at z_mid).
     L = np.random.default_rng(2).uniform(1e41, 1e44, size=1000)
-    _, _, out = run_catalog(code, 1000, L=L)
+    _, _, out = run_catalog(code, 1000, single_redshift, L=L)
     D_L = cosmology().luminosity_distance(out["z"]).to_value(u.cm)
     np.testing.assert_allclose(out["flux"], L / (4 * np.pi * D_L**2), rtol=1e-8)
 
