@@ -129,8 +129,10 @@ They are only remade on purpose (`--overwrite`), with a line in
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
                     the mask, the smooth flux limit and the noise mesh
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
-                    (pk_3d_model), injection.h5 (a fixed injected catalog) and
+                    (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
+                    fixed injected catalog) and
                     the generator's fields and tables
-      generator/    makes the generator's fields and tables from lognormal_galaxies
-                    (make_field_reference.py, with dump_intermediates.patch applied)
+      generator/    makes references/generator_fields.h5 from lognormal_galaxies
+                    (make_field_reference.py, with dump_intermediates.patch applied,
+                    from the P_G tables in generator_tables_realspace_unsmoothed.h5)
       tests/        the tests; conftest.py adds --pipeline and --generator
