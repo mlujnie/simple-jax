@@ -15,9 +15,9 @@ delta   delta(x) = exp(G(x) - sigma^2/2) - 1, with sigma^2 the variance of this
         realization's G over the grid's cells
 v       v~(k) = i aH f(k) k/k^2 delta~_m(k) from the lognormal matter density,
         delta~_m = (V/N) sum_x delta_m(x) e^{-ik.x}, and v(x) = (1/V) sum_k
-        v~(k) e^{ik.x}, in km/s. The c2r FFT keeps only the Hermitian part of
-        the k_z = 0 and k_N planes, which drops v~_i at the Nyquist index of
-        axis i there (FFTW and jnp.fft.irfftn alike; validation/tests/test_velocities.py)
+        v~(k) e^{ik.x}, in km/s. On the k_z = 0 and k_N planes, v~_i at the
+        Nyquist index of axis i is set to 0, which the C++ code's c2r FFT does
+        implicitly (validation/tests/test_velocities.py)
 
 P_G(k) is a natural cubic spline in linear k through the tables of
 simple_jax.gaussian_power, as the C++ code's GSL cspline. GSL stops if a |k|
@@ -120,7 +120,7 @@ def wavevectors(shape, box):
 
 def velocity_factor(k_table, f_table, aH, shape, box):
     """i aH f(|k|) k/k^2 on the rfft half grid, for each axis (shape 3 x the
-    half grid), and 0 at k = 0. f(k) is a natural cubic spline in linear k
+    half grid), 0 at k = 0 and for the Nyquist components below. f(k) is a natural cubic spline in linear k
     through the (k, f) table, as the C++ code's GSL cspline of its f(k) file;
     aH in km/s/(Mpc/h), so that the velocities are in km/s."""
     k = wavenumbers(shape, box)
@@ -130,7 +130,19 @@ def velocity_factor(k_table, f_table, aH, shape, box):
     f = np.zeros(k.shape)
     f[k > 0] = CubicSpline(k_table, f_table, bc_type="natural")(k_modes)
     k2 = np.where(k > 0, k**2, 1.0)  # at k = 0, f = 0 gives a factor 0 instead of 0/0
-    return np.stack([1j * aH * f * k_i / k2 for k_i in np.broadcast_arrays(*wavevectors(shape, box))])
+    factor = np.stack([1j * aH * f * k_i / k2 for k_i in np.broadcast_arrays(*wavevectors(shape, box))])
+    # On the planes k_z = 0 and k_N, which hold both k and -k, k_i at the Nyquist
+    # index of axis i is the same for k and -k, so i k_i delta~ is anti-Hermitian
+    # there. The C++ code's c2r FFT keeps only the Hermitian part, which is 0, so
+    # these factors are set to 0 here, and the modes passed to irfftn are Hermitian.
+    planes = [0] + ([shape[2] // 2] if shape[2] % 2 == 0 else [])
+    if shape[0] % 2 == 0:
+        factor[0, shape[0] // 2, :, planes] = 0
+    if shape[1] % 2 == 0:
+        factor[1, :, shape[1] // 2, planes] = 0
+    if shape[2] % 2 == 0:
+        factor[2, :, :, shape[2] // 2] = 0
+    return factor
 
 
 def velocity_modes(delta_m, factor, box):

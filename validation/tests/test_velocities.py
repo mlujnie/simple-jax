@@ -19,15 +19,17 @@ Nyquist   on the planes k_z = 0 and k_N, which hold both k and -k, the
           +k_N for z) has the same k_i as its partner -k, so i k_i delta~ is
           anti-Hermitian there. A c2r FFT keeps only the Hermitian part
           (v~(k) + v~(-k)*)/2 of the planes, which is 0 here: FFTW (3.3.10)
-          and jnp.fft.irfftn both do this, so these components are 0 in v(x).
+          does this, so these components are 0 in the C++ v(x). The JAX code
+          sets them to 0 explicitly, so that irfftn gets Hermitian input.
           Off the planes, the C++ and the JAX code both use -k_N in x and y.
 odd axes  the C++ gives index (n - 1)/2 of an odd n_x or n_y the frequency
           -(n + 1)/2 (test_lognormal_field.py); the JAX code uses the right
           one. On the planes the c2r mixes each such mode with its partner,
           so both differ.
 
-test_velocity_modes compares all other modes; test_cpp_nyquist_and_odd_axes
-checks that the C++ values on these sets are the ones explained above.
+test_velocity_modes compares all modes but the odd-axis ones;
+test_cpp_nyquist_and_odd_axes checks that the C++ values on both sets are the
+ones explained above.
 """
 import functools
 import os
@@ -121,11 +123,15 @@ def cpp_factor(grid):
 def test_velocity_modes(grid):
     """v~ = i aH f(k) k/k^2 delta~_m mode by mode: lf.velocity_modes of the C++
     delta_m against the C++ v~, relative to the largest |v~|, on every mode
-    but the Nyquist components and the odd-axis modes (module docstring)."""
+    but the odd-axis ones (module docstring). The Nyquist components are 0
+    exactly, and the JAX v~ is Hermitian on the planes, so jnp.fft.irfftn
+    does not depend on how it treats non-Hermitian input."""
     shape, box, delta_m, _, factor, _ = setup(grid)
     v_jax, v_cpp = np.asarray(lf.velocity_modes(delta_m, factor, box)), cpp_modes(grid)
-    compared = ~nyquist(shape) & ~cpp_k_wrong(shape)
-    assert np.max(np.abs(v_jax - v_cpp)[compared]) <= TOL * np.max(np.abs(v_cpp))
+    scale = np.max(np.abs(v_cpp))
+    assert np.max(np.abs(v_jax - v_cpp)[:, ~cpp_k_wrong(shape)]) <= TOL * scale
+    assert np.all(v_jax[nyquist(shape)] == 0)
+    assert np.max(np.abs(v_jax - hermitian_part(v_jax, shape))) <= TOL * scale
 
 
 @pytest.mark.parametrize("grid", ["cubic", "odd"])
@@ -145,8 +151,7 @@ def test_cpp_nyquist_and_odd_axes(grid):
 @pytest.mark.parametrize("grid", ["cubic", "odd"])
 def test_velocity_field(grid):
     """v(x) = (1/V) sum_k v~ e^{ik.x}: on the cubic grid the whole JAX chain
-    from the C++ delta_m equals the C++ v(x), to 1e-12 of its rms, so
-    jnp.fft.irfftn drops the Nyquist components as FFTW does. The odd grid
+    from the C++ delta_m equals the C++ v(x), to 1e-12 of its rms. The odd grid
     differs through the C++ odd-axis frequencies, so there lf.velocity_field
     is checked on the C++ v~ (the transform and the n_x x n_y x n_z x 3 order)."""
     shape, box, delta_m, v_cpp, factor, _ = setup(grid)
