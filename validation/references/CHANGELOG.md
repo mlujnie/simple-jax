@@ -90,6 +90,11 @@ with, and why.
   validation/generator/dump_intermediates.patch, built with g++ 13.3.0, GSL
   2.7.1, FFTW 3.3.10; made by validation/generator/make_catalog_reference.py
   at simple-jax 47f8a71.
+- 2026-10-30 realspace_limit_ngal: first reference, SIMPLE 19f81ce,
+  lognormal_galaxies bb7334c, simple-jax fcb5f5f, seeds 101-150.
+  realspace_paper_small_detected with limit_ngal = 4e-3 Mpc^-3 instead of
+  the flux-limit table, for tests/test_realspace.py. Python 3.8.20, numpy
+  1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
 - 2026-10-30 generator_velocities: first reference, the velocity grids v(x)
   (km/s, n0 x n1 x n2 x 3) of gen_Poisson_mock_LogNormal with
   output_velocity = 1 on the two grids of generator_fields.h5 (same P_G
