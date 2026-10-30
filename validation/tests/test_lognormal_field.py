@@ -19,10 +19,14 @@ and statistics, on the C++ modes and on the JAX ones.
 Finding: for an odd number of cells n along x or y, the C++ code gives the
 modes with index (n - 1)/2 the frequency -(n + 1)/2 instead of (n - 1)/2
 (`(i < n/2) ? i : i - n` with the integer n/2), so they get P_G at a wrong
-|k|. On the k_z = 0 plane this also reaches their Hermitian partners, index
-(n + 1)/2. The JAX code uses the right frequencies, so these tests leave out
-those C++ modes, and test_cpp_k_on_odd_axes checks the C++ behaviour. Grids
-with even n, such as all the validation configs, are not affected.
+|k|. On the k_z = 0 plane the C++ draws one member of each pair k, -k and
+copies its conjugate to the other, so a pair is wrong there if the drawn
+member has index (n - 1)/2: 18 of the 32 plane modes with i_y = 4 or 5 on
+the 16 x 9 x 11 grid, besides the 80 with i_y = 4 and k_z > 0. The JAX code
+uses the right frequencies, so these tests leave out exactly those 98 C++
+modes (cpp_k_correct), and test_cpp_k_on_odd_axes checks the C++ behaviour.
+Grids with even n, such as all the validation configs, are not affected; an
+odd n comes from an odd nmax or from a non-cubic box.
 """
 import functools
 import os
@@ -70,17 +74,21 @@ def modes(code, grid, seed=0):
 
 
 def cpp_k_correct(shape):
-    """False on the half-grid modes that may have a wrong |k| in the C++ code
-    (see the module docstring): x or y index (n - 1)/2 of an odd n, and on the
-    planes of planes() also index (n + 1)/2, which gets the conjugate of a
-    wrong-k mode when its partner has the smaller flat index."""
-    ok = np.ones((shape[0], shape[1], shape[2] // 2 + 1), bool)
-    for axis in (0, 1):
-        if shape[axis] % 2:
-            i = (slice(None),) * axis
-            ok[i + (shape[axis] // 2,)] = False
-            ok[i + (shape[axis] // 2 + 1,) + (slice(None),) * (1 - axis) + (planes(shape),)] = False
-    return ok
+    """False on the half-grid modes where the C++ code uses a wrong |k| (see
+    the module docstring): x or y index (n - 1)/2 of an odd n. On the planes
+    of planes() the C++ draws the member of each pair k, -k with the smaller
+    flat index i0 n1 + i1 and copies its conjugate to the other, so there a
+    pair is wrong if its drawn member has index (n - 1)/2."""
+    i0, i1, _ = np.indices((shape[0], shape[1], shape[2] // 2 + 1))
+    wrong = np.zeros(i0.shape, bool)
+    for i, n in [(i0, shape[0]), (i1, shape[1])]:
+        if n % 2:
+            wrong |= i == n // 2
+    flat = i0[:, :, 0] * shape[1] + i1[:, :, 0]
+    for p in planes(shape):
+        drawn_wrong = wrong[:, :, p] & (flat < partner(flat))
+        wrong[:, :, p] = drawn_wrong | partner(drawn_wrong)
+    return ~wrong
 
 
 def planes(shape):
@@ -256,7 +264,10 @@ def test_lognormal_power(tracer):
     (validation/expectation.py) of the same P_G table, which has no shot
     noise; Hotelling T^2, per-bin and amplitude tests over 50 seeds. The
     expectation uses the true sigma^2 where the generator uses each
-    realization's; the existing config-1 tests show this is negligible."""
+    realization's. For these 50 seeds, delta made with the true sigma^2
+    (full_grid_sum(P_G) / V) changes the binned mean by at most 5.1e-4,
+    against a statistical error of the mean of up to 1.4e-2 (measured at
+    simple-jax 02abc66)."""
     k_G, P_G, k_mG, P_mG = tables()
     k, P = (k_G, P_G) if tracer == "g" else (k_mG, P_mG)
     shape, box = setup("cubic")[:2]

@@ -29,8 +29,11 @@ independent w(x) ~ N(0, 1),
     Var(Im w~) = N/2, Cov(Re, Im) = -sum_x cos sin = 0,
 
 for every mode that is not self-conjugate (the sums of cos(2k.x) and
-sin(2k.x) over the grid vanish unless 2k = 0 on the grid), different modes
-are independent (unless k' = -k), w~(-k) = w~(k)* holds automatically, and a
+sin(2k.x) over the grid vanish unless 2k = 0 on the grid). Different modes
+are independent (unless k' = -k): E[w~(k) w~(k')*] = sum_x e^{-i(k-k').x}
+= N delta_{k,k'} and E[w~(k) w~(k')] = N delta_{k,-k'}, and the w~ are linear
+in the Gaussian w, so jointly Gaussian, and uncorrelated jointly Gaussian
+variables are independent. w~(-k) = w~(k)* holds automatically, and a
 self-conjugate mode is real with variance N. So G~ = w~ sqrt(V P_G / N) has
 exactly the distribution of the C++ modes. The random numbers differ from the
 C++ mt19937 stream; one key, fold_in(key(seed), GAUSSIAN_MODES_STAGE), gives
