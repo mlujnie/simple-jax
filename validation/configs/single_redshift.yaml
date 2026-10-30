@@ -2,7 +2,7 @@
 # single_redshift = True. Every galaxy gets the redshift z of the box centre,
 # so the mean intensity, n_bar and the Poisson noise are the same in every
 # slice along the line of sight: the expectation has no line weights that
-# change with x (validation/intensity.py, slice_redshifts).
+# change with x (validation/intensity.py, line_weights).
 #
 # Otherwise the same as config 1: 64^3 mesh in a 512 Mpc/h box (8 Mpc/h cells,
 # Nyquist k_N = 0.393 h/Mpc), z = 2.22, b = 1.5, and 37 bins from 0.01 to
