@@ -71,7 +71,7 @@ def efunc(z, cosmo):
         return 0.22710731766 * cosmo["Neff"] / len(y) * mass_factor.sum(-1)
 
     Or = Ogamma0 * (1 + f_nu(zp1))
-    Ode0 = 1 - cosmo["Om0"] - Ogamma0 * (1 + f_nu(jnp.ones(1))[0])
+    Ode0 = 1 - cosmo["Om0"] - Ogamma0 * (1 + f_nu(jnp.asarray(1.0)))
     return jnp.sqrt(zp1**3 * (Or * zp1 + cosmo["Om0"]) + Ode0 * zp1 ** (3 * (1 + cosmo["w0"])))
 
 

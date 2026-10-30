@@ -21,6 +21,9 @@ COSMOLOGIES = {
                                       format="ascii.ecsv"),
     "three massive neutrinos": lambda: FlatLambdaCDM(H0=68, Om0=0.3, Tcmb0=2.7255, Neff=3.046,
                                                      m_nu=[0.02, 0.03, 0.05] * u.eV),
+    # floor(Neff) = 4 species, so that Neff is shared over len(m_nu), not over 3
+    "four neutrino species": lambda: FlatLambdaCDM(H0=68, Om0=0.3, Tcmb0=2.7255, Neff=4.2,
+                                                   m_nu=[0, 0.01, 0.02, 0.05] * u.eV),
     "massless neutrinos": lambda: FlatLambdaCDM(H0=68, Om0=0.3, Tcmb0=2.7255, Neff=3.046),
     # as SIMPLE makes it from a dict, with astropy's default Tcmb0 = 0 (no radiation)
     "wCDM without radiation": lambda: FlatwCDM(H0=70, Om0=0.3, w0=-0.9),
@@ -52,14 +55,15 @@ def test_gradient(parameter):
     z = 2.224537598696936
     base = dict(H0=67.66, Om0=0.30966, Tcmb0=2.7255, Neff=3.046, m_nu=[0.0, 0.0, 0.06], w0=-1.0)
 
-    def astropy_distance(**change):
+    def astropy_cosmo(**change):
         p = dict(base, **change)
-        astropy_cosmo = FlatwCDM(H0=p["H0"], Om0=p["Om0"], Tcmb0=p["Tcmb0"], Neff=p["Neff"],
-                                 m_nu=p["m_nu"] * u.eV, w0=p["w0"])
-        return astropy_cosmo.comoving_distance(z).to_value(u.Mpc)
+        return FlatwCDM(H0=p["H0"], Om0=p["Om0"], Tcmb0=p["Tcmb0"], Neff=p["Neff"],
+                        m_nu=p["m_nu"] * u.eV, w0=p["w0"])
 
-    params = cosmology.from_astropy(FlatwCDM(H0=67.66, Om0=0.30966, Tcmb0=2.7255, Neff=3.046,
-                                             m_nu=[0.0, 0.0, 0.06] * u.eV, w0=-1.0))
+    def astropy_distance(**change):
+        return astropy_cosmo(**change).comoving_distance(z).to_value(u.Mpc)
+
+    params = cosmology.from_astropy(astropy_cosmo())
     gradient = jax.grad(cosmology.comoving_distance, argnums=1)(z, params)[parameter]
     if parameter == "m_nu":
         gradient, h = gradient[2], 0.06e-5
