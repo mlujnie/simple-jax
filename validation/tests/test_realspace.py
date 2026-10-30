@@ -182,6 +182,15 @@ def test_mean_intensity(check, expected):
     check(expected["config"], test)
 
 
+@pytest.mark.fast
+def test_stored_mean_intensity(expected):
+    # SIMPLE divides the intensity map by mean_intensity, the mean over the
+    # slices of K(z) rho_L, so the stored value must be the expected one (in
+    # single-redshift mode it was 25% low before SIMPLE #17)
+    stored = load_reference(expected["config"])["mean_intensity"]
+    assert np.max(np.abs(stored / expected["I_mean"] - 1)) < 1e-4
+
+
 def per_slice_p_values(X, mu):
     """Per-bin and amplitude p-values for one value per slice. With 64 slices
     and 50 realizations there are too few realizations for Hotelling's test."""
