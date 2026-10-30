@@ -28,11 +28,13 @@ Each test sets the mock's catalog by hand, so the generator never runs, and
 computes the expected values with numpy and astropy, not with SIMPLE's code.
 
 The min_flux tests also run on the JAX port, simple_jax.selection, with the
-same inputs and the same expected values (SIMPLE and JAX never run in the
-same environment, see test_estimator.py). The JAX port takes each galaxy's
-cell indices as input, so it has a single cell lookup. Its probabilistic
-selection draws from jax.random, so it agrees with SIMPLE in distribution,
-not galaxy by galaxy. limit_ngal is not ported yet.
+same expected values (SIMPLE and JAX never run in the same environment, see
+test_estimator.py): the same inputs for S_lim as a number and as a table in
+z; for the 3D mesh, inputs drawn in the same way, but in another order.
+The JAX port takes each galaxy's cell indices as input, so it has a single
+cell lookup. Its probabilistic selection draws from jax.random, so it agrees
+with SIMPLE in distribution, not galaxy by galaxy. limit_ngal is not ported
+yet.
 """
 import astropy.units as u
 import numpy as np
