@@ -30,7 +30,9 @@ Multivariate Statistical Analysis, 3rd ed., ch. 5). P(k) is not Gaussian:
 on 399 SIMPLE runs (n_gal monopole in 18 bins, and with the quadrupole in 36
 bins), the three tests failed a correct code 0.2-0.5% of the time with 50
 realizations, against the nominal 0.27%. With 25 realizations Hotelling's
-test failed 1.0% of the time.
+test failed 1.0% of the time. validation/calibrate.py repeats this for every
+test of configs 1-3 and rsd_full with 500 realizations: with 50
+realizations, each kind of test fails a correct code 0.19-0.31% of the time.
 """
 import numpy as np
 from scipy import stats

@@ -67,6 +67,10 @@ def pixel_noise_variance(config):
 
 @pytest.fixture(scope="module", params=CONFIGS)
 def expected(request):
+    return compute_expected(request.param)
+
+
+def compute_expected(config_name):
     """For one config: the expected multipoles without noise of n_gal
     (n_gal_P0, n_gal_P2), intensity (intensity_P0, _P2, in I_UNIT^2 (Mpc/h)^3)
     and cross (cross_P0, _P2, in I_UNIT (Mpc/h)^3); the multipoles of their
@@ -77,8 +81,8 @@ def expected(request):
     (I_per_slice); the mean density of the galaxy map in each slice (n_bar);
     the grid-lognormal P_LN on the rfft half grid; and which bins are below
     half the Nyquist frequency (low_k)."""
-    config = load_config(request.param)
-    reference = load_reference(request.param)
+    config = load_config(config_name)
+    reference = load_reference(config_name)
     L = reference["box_size"][0][0]
     n = config["N_mesh"][0]
     bins = (config["kmin"], config["kmax"], config["nkbin"])
@@ -114,7 +118,7 @@ def expected(request):
     # the mean of each slice after the smoothing along the line of sight
     k_par = 2 * np.pi * np.fft.rfftfreq(n, d=L / n)
     I_per_slice = np.fft.irfft(np.fft.rfft(line["I"]) * np.exp(-(k_par * s_par) ** 2 / 2), n=n)
-    result = {"config": request.param, "I_mean": np.mean(I), "I_per_slice": I_per_slice,
+    result = {"config": config_name, "I_mean": np.mean(I), "I_per_slice": I_per_slice,
               "n_bar": line["n_bar"], "P_LN": P_LN, "low_k": k < np.pi * n / L / 2,
               "noise_n_gal_weights": np.mean(np.broadcast_to(W, (n, n, n)) ** 2, axis=(1, 2)) / L**3}
     # the multipoles of a white noise of power 1 (on the grid its quadrupole is
