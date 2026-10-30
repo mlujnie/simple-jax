@@ -57,7 +57,7 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 
 | Test | What it checks | Tier | Status |
 | --- | --- | --- | --- |
-| ξ and P_G tables | JAX vs C++ on the same input P(k), to ~10⁻⁴; the same rows dropped where P_G ≤ 0 | fast | planned |
+| ξ and P_G tables | JAX vs C++ on the same input P(k); the same rows dropped where P_G ≤ 0 | fast | done: `test_gaussian_power.py` checks `simple_jax.gaussian_power` (FFTLog) on analytic pairs (a Gaussian, and the sharp cut at k = 100 h/Mpc) and against QUADPACK to 10⁻⁶; against the stored C++ tables for config 1 (`generator_tables_realspace_unsmoothed.h5`) to 2×10⁻³ in P_G on the k range of the grid, galaxies and matter, from the C++ ξ and from the JAX ξ, with the same rows kept up to k = 100 h/Mpc. The tolerance is the C++ code's own integration error (up to 1.3×10⁻³), not the 10⁻⁴ first planned |
 | Gaussian field | shell-averaged \|G(k)\|² / (V P_G) = 1; Hermitian symmetry; DC = 0; grid variance = (1/V) Σ P_G | fast + stat | planned |
 | Lognormal transform | one-point PDF of 1 + δ is lognormal with the measured σ²; mean δ ≈ 0; P(k) matches the grid-lognormal expectation | stat | planned |
 | Matter–galaxy link | with `use_cpkG = 0`, G_g(k) / G_m(k) = √(P_G,g / P_G,m) for every mode | fast | planned |
