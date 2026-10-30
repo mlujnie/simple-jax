@@ -31,8 +31,10 @@ on 399 SIMPLE runs (n_gal monopole in 18 bins, and with the quadrupole in 36
 bins), the three tests failed a correct code 0.2-0.5% of the time with 50
 realizations, against the nominal 0.27%. With 25 realizations Hotelling's
 test failed 1.0% of the time. validation/calibrate.py repeats this for every
-test of configs 1-3 and rsd_full with 500 realizations: with 50
-realizations, each kind of test fails a correct code 0.19-0.31% of the time.
+test of configs 1-3, single_redshift and rsd_full (SIMPLE 19f81ce, and
+5b792a5 for single_redshift, with lognormal_galaxies bb7334c; 500
+realizations; the tests' bins): in 2000 random 50-seed subsets of the 500,
+each kind of test failed 0.25-0.33% of the time.
 """
 import numpy as np
 from scipy import stats

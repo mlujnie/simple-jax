@@ -1,11 +1,11 @@
 """The fixed seed lists of the statistical tier.
 
 The lists are disjoint, so that the tested ensemble, its rerun, the stored
-reference ensemble and the calibration ensembles are independent. SIMPLE derives the mode seed of
-lognormal_galaxies from seed_lognormal with Python's random module, and a few
-seeds share a mode seed (for example 42 and 501, 252 and 264), which gives
-them the same density field. test_seeds.py checks that no two seeds used here
-do.
+reference ensemble and the calibration ensembles are independent. SIMPLE
+derives the mode seed of lognormal_galaxies from seed_lognormal with Python's
+random module, and a few seeds share a mode seed (for example 42 and 501, 252
+and 264), which gives them the same density field. tests/test_seed_lists.py
+checks that no two seeds used here do.
 """
 import random
 

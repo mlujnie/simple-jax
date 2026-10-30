@@ -2,12 +2,14 @@
 
 A correct code fails each p-value of the statistical tests with probability
 stats.ALPHA (0.27%) if the tests are calibrated. This script checks that for
-the statistical tests of configs 1-3 (tests/test_realspace.py) and rsd_full
-(tests/test_rsd.py). It runs the current code (SIMPLE with lognormal_galaxies)
+the statistical tests of the configs of tests/test_realspace.py (configs 1-3
+and single_redshift) and of rsd_full (tests/test_rsd.py). It runs the current code (SIMPLE with lognormal_galaxies)
 on each of the ten disjoint seed lists in seeds.CALIBRATION, computes every
 p-value of those tests for each list, exactly as the tests do, and counts how
 often they fall below ALPHA (and below 1% and 5%) against how often they
 should.
+Ten lists give few p-values below ALPHA, so it also computes the rates from
+random 50-seed subsets of all 500 realizations.
 
 In the tests, a check (one call of `check` in tests/conftest.py, with one to
 three p-values) fails if its smallest p-value is below ALPHA with seeds.TEST
@@ -18,10 +20,13 @@ so their differences from it are correlated between lists, with rho = 0.5
 for 50 + 50 realizations; the script measures that correlation.
 
 It also tests all 500 realizations together, which is about 3 times more
-sensitive to a bias of the expectation or the reference than one list.
+sensitive to a bias of the expectation (configs 1-3) than one list; for
+rsd_full, whose reference keeps 50 realizations, only about 1.35 times.
 
-Full tier, not run in CI: 10 lists x 50 seeds x 6 configs = 3000 runs of
-about 4 s each. Run from the simple-jax folder:
+Full tier, not run in CI: 10 lists x 50 seeds x 7 configs = 3500 runs of
+about 4 s each; the report takes a few minutes. A config added to
+test_realspace.CONFIGS needs `run` before `report` works again (`run` skips
+the ensembles already stored). Run from the simple-jax folder:
 
     python -m validation.calibrate run OUT_DIR [LIST ...]   # run and store the ensembles
     python -m validation.calibrate report OUT_DIR           # p-values and failure rates
@@ -42,6 +47,7 @@ from validation.tests import test_realspace, test_rsd
 
 CONFIGS = test_realspace.CONFIGS + [test_rsd.CONFIG]
 TRACERS = ["n_gal", "intensity", "cross"]
+N_SUBSETS = 2000
 
 
 def ensemble_file(out_dir, config_name, i):
@@ -122,7 +128,8 @@ def report(out_dir):
         print(f"{kind:12s} {len(values):7d} " + " ".join(f"{r:>14s}" for r in row))
 
     # 2. checks that fail one list: min p < ALPHA. For independent p-values
-    # the rate is 1 - (1 - ALPHA)^k for k p-values (less if they are correlated)
+    # the rate is 1 - (1 - ALPHA)^k for k p-values; it is less if they are
+    # correlated, for nearly Gaussian two-sided statistics (Sidak 1967, JASA 62, 626)
     failed = np.array([[min(p_i[c].values()) < stats.ALPHA for c in checks] for p_i in p])
     implied = np.array([1 - (1 - stats.ALPHA) ** len(p[0][c]) for c in checks])
     print(f"\nchecks that fail one list: {failed.sum()} of {failed.size}, "
@@ -130,7 +137,7 @@ def report(out_dir):
     print(f"lists in which a check fails (a rerun is needed): {failed.any(axis=1).sum()} of {n_lists}, "
           f"expected at most {n_lists * (1 - np.prod(1 - implied)):.2f}")
     for i, j in zip(*np.nonzero(failed)):
-        print(f"  list {i}: {checks[j]} {p[i][checks[j]]}")
+        print(f"  list {i}: {checks[j]}", {t: float(value) for t, value in p[i][checks[j]].items()})
 
     # 3. checks that fail both the first list and the rerun, over all ordered pairs of lists
     both = sum(np.sum(failed[i] & failed[j]) for i, j in itertools.permutations(range(n_lists), 2))
@@ -147,9 +154,30 @@ def report(out_dir):
     for value, name in smallest:
         print(f"  {name}: {value:.4f}")
 
+    # 5. sharper rates than ten lists give: random 50-seed subsets of the 500
+    # realizations (the same seeds for every config). Each subset is 50
+    # independent realizations, so the mean rate over subsets is an unbiased
+    # estimate of the rate for one list. The subsets overlap, so this is not
+    # as precise as as many disjoint lists would be.
+    rng = np.random.default_rng(1)
+    subsets = []
+    for _ in range(N_SUBSETS):
+        i = rng.choice(len(together[CONFIGS[0]]["N_gal"]), 50, replace=False)
+        subsets.append(p_values({name: {key: v[i] for key, v in e.items()} for name, e in together.items()},
+                                expected))
+    print(f"\n{N_SUBSETS} random 50-seed subsets, fraction of p-values below a threshold:")
+    print(f"{'test':12s} {'< ALPHA':>8s} {'< 1%':>8s} {'< 5%':>8s}")
+    for kind in kinds:
+        values = np.array([s[c][kind] for s in subsets for c in checks if kind in s[c]])
+        print(f"{kind:12s} " + " ".join(f"{np.mean(values < a):8.4f}" for a in (stats.ALPHA, 0.01, 0.05)))
+    rerun = np.mean([any(min(s[c].values()) < stats.ALPHA for c in checks) for s in subsets])
+    print(f"subsets in which a check fails (a rerun is needed): {rerun:.3f}")
+
 
 if __name__ == "__main__":
     if sys.argv[1] == "run":
         run(sys.argv[2], [int(i) for i in sys.argv[3:]] or range(len(seeds.CALIBRATION)))
-    else:
+    elif sys.argv[1] == "report":
         report(sys.argv[2])
+    else:
+        raise SystemExit(__doc__)
