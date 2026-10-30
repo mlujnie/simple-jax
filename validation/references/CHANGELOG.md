@@ -55,12 +55,11 @@ with, and why.
   validation/generator/dump_intermediates.patch, built with g++ 13.3.0, GSL
   2.7.1, FFTW 3.3.10; made by validation/generator/make_field_reference.py
   at simple-jax dc9bb02.
-- 2026-10-30 single_redshift: first reference, SIMPLE fb42ed3,
-  lognormal_galaxies bb7334c, simple-jax ba35fe9; seeds 101-150, the same
+- 2026-10-30 single_redshift: first reference, SIMPLE 2d13927 (SIMPLE #17,
+  which gives every slice the box's redshift in single-redshift mode),
+  lognormal_galaxies bb7334c, simple-jax 39da6ed; seeds 101-150, the same
   as realspace_unsmoothed, so N_gal, N_exp, k_G and P_G are bit-identical
   and n_gal P(k) agrees to 1e-7. Python 3.8.20, numpy 1.24.4, scipy 1.10.1,
-  astropy 5.2.2, pmesh 0.1.59 (pip). Its mean_intensity (the unit of the
-  intensity map, 5.81e-23 erg/s/cm^2/arcsec^2/A) is not the map's mean
-  (7.79e-23): SIMPLE's assign_single_redshift sets delta_redshift = 0, which
-  moves redshift_mesh_axis to z = 2.23-2.87. The tests use physical units,
-  so this does not enter them.
+  astropy 5.2.2, pmesh 0.1.59 (pip). Needs SIMPLE #17 or later: before it,
+  mean_intensity (the unit of the intensity map) was 5.81e-23 instead of
+  K(z) rho_L = 7.79e-23 erg/s/cm^2/arcsec^2/A.
