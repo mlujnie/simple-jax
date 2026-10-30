@@ -12,7 +12,7 @@ luminosity L at redshift z, in a cell of comoving volume V_cell, has the weight
     T_b       c^2 (1 + z)^2 I_nu / (2 k_B nu_rest^2)           in uK
 
 per unit solid angle, where T_b is the Rayleigh-Jeans brightness temperature
-of I_nu at the observed frequency nu_rest / (1 + z). For T_b with a line given
+of I_nu at the observed frequency nu_rest / (1 + z), with I_nu per sr. For T_b with a line given
 by its wavelength, SIMPLE uses nu_rest = c / lambda_rest. The galaxy selection
 (all, detected or undetected) is a weight of 1 or 0 per galaxy, so the
 intensity mesh is paint(indices, selected * I, N_mesh) and the galaxy mesh is
