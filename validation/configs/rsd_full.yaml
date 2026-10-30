@@ -9,8 +9,11 @@
 # sight velocity times (1 + z) / H(z), in the cell whose index is wrapped into
 # the box (RSD_Position itself is not wrapped), and lognormal_galaxies makes
 # the velocities from the matter field (losx = 1).
-# The galaxies' redshift, flux, detection and intensity weight stay those of
-# the real-space position. There is no expectation for P(k) in redshift space
+# The galaxies' redshift, flux and intensity weight stay those of the
+# real-space position, and so does the detection, because min_flux here is a
+# table in z, evaluated at the real-space redshift. (With min_flux as a 3D
+# mesh, SIMPLE looks the limit up in the galaxy's RSD cell instead; no config
+# tests that with RSD.) There is no expectation for P(k) in redshift space
 # here; tests/test_rsd.py compares the code with its stored reference
 # ensemble (references/rsd_full.h5) instead.
 #
