@@ -233,6 +233,10 @@ def test_jax_convolve_window():
         expected += P[q] * np.real(np.roll(W1_tilde * np.conj(W2_tilde), q, axis=(0, 1, 2)))
     np.testing.assert_allclose(pk_model.convolve_window(P[:, :, :3], W1, W2), expected[:, :, :3],
                                rtol=0, atol=1e-13 * np.max(np.abs(expected)))
+    # a P that depends only on k_perp may be passed without the k_par axis
+    P_perp = np.broadcast_to(P[:1], shape)
+    np.testing.assert_allclose(pk_model.convolve_window(P_perp[:1, :, :3], W1, W2),
+                               pk_model.convolve_window(P_perp[:, :, :3], W1, W2), rtol=1e-14)
 
 
 @pytest.mark.parametrize("setup", SETUPS)

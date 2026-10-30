@@ -75,9 +75,10 @@ def removed_modes(tracer, k, k_perp, min_flux_is_mesh=False):
 
 
 def convolve_window(P, W1, W2=None):
-    """P on the rfft half grid convolved with the windows W1 and W2 (meshes;
-    W2 = W1 if None): the correlation function xi(r) is multiplied by the
-    mean over x of W1(x + r) W2(x) and transformed back (SIMPLE paper,
+    """P on the rfft half grid (or broadcastable to it, e.g. without the k_par
+    axis) convolved with the windows W1 and W2 (meshes; W2 = W1 if None): the
+    correlation function xi(r) is multiplied by the mean over x of
+    W1(x + r) W2(x) and transformed back (SIMPLE paper,
     Eqs. 11 and 13). With W1 = W2 = 1 this returns P. SIMPLE does this with
     pmesh in float32; the result is the same up to that rounding."""
     shape = jnp.shape(W1)
@@ -85,6 +86,7 @@ def convolve_window(P, W1, W2=None):
     W2_tilde = W1_tilde if W2 is None else jnp.fft.rfftn(W2)
     # mean over x of W1(x + r) W2(x)
     window_correlation = jnp.fft.irfftn(W1_tilde * jnp.conj(W2_tilde), s=shape) / jnp.size(W1)
+    P = jnp.broadcast_to(P, W1_tilde.shape)
     xi = jnp.fft.irfftn(P, s=shape)  # xi(r) / N, numpy's convention
     return jnp.real(jnp.fft.rfftn(xi * window_correlation))
 
