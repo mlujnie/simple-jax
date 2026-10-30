@@ -15,7 +15,8 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 | `realspace_masked` | `realspace_unsmoothed` with the HETDEX-like mask (`get_hetdex_mask`, seed 0, averaged onto 64²) | done |
 | `realspace_paper_small_all`, `_detected`, `_undetected` | `realspace_masked` with the paper's ÷5 flux limits as a smooth cubic in z, detected galaxies for n_gal and all, detected or undetected ones for the intensity, Gaussian spectral and angular smoothing of 4 and 2 Mpc/h, and pixel noise σ(z)/√(IFUs in the cell) (the paper's ÷30 noise, scaled to the Poisson noise; 0 off the mask) | done |
 | `rsd_full` | `realspace_paper_small_all` with RSD (detected galaxies in the galaxy map, all in the intensity map; one selection is enough, since RSD acts on the catalog before the selection path, which config 3 tests for all three). Not tested with RSD: `min_flux` as a 3D mesh, which SIMPLE looks up in the RSD cell | done |
-| `single_redshift`, `limit_ngal`, `probabilistic_selection`, `brightness_temperature` / `nu_restframe` | one small config per code branch | planned |
+| `realspace_limit_ngal` | `realspace_paper_small_detected` with `limit_ngal` = 4×10⁻³ Mpc⁻³ (a number) instead of the flux-limit table: SIMPLE derives one flux limit for the box, so the detected density averages to the target over the box and falls along the line of sight | done: all of `test_realspace.py` except `test_galaxy_count`, with the flux limit derived without SIMPLE (`intensity.flux_limit`); SIMPLE's flux limit vs that one, and the expected mean density vs the target (`test_paper_small.py`). `limit_ngal` as a function of z is not in a config (its flux limit is tested in `test_selection.py`) |
+| `single_redshift`, `probabilistic_selection`, `brightness_temperature` / `nu_restframe` | one small config per code branch | planned |
 | `generator_only` | the lognormal_galaxies tests on a 64³ grid | planned |
 | `realspace_paper` | the unchanged paper config | planned (full tier) |
 

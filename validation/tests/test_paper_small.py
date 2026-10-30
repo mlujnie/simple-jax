@@ -85,7 +85,11 @@ def test_limit_ngal_expectation():
 
 def test_limit_ngal_matches_simple():
     # SIMPLE's flux limit for realspace_limit_ngal is the one derived in
-    # intensity.flux_limit, to TOLERANCE
+    # intensity.flux_limit, to 1e-3. It is 3.4e-4 higher (SIMPLE 19f81ce), so
+    # its detected density is 3.3e-4 below limit_ngal. Most of this (2.4e-4 in
+    # n) is SIMPLE's trapezoid integral of phi(L) on 1000 log-spaced L up to
+    # Lmax = 1e10 Lmin; its linear interpolation between 20 trial limits adds
+    # 9e-5 (both measured).
     simple = pytest.importorskip("simple.simple")
     config = load_config("realspace_limit_ngal")
     lim = simple.LognormalIntensityMock(dict(config, seed_lognormal=1))

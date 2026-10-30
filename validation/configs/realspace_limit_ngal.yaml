@@ -9,8 +9,8 @@
 # SIMPLE turns a number limit_ngal into a single flux limit S_lim, such that
 # the mean density of the galaxies brighter than 4 pi D_L(z)^2 S_lim, averaged
 # over the slice redshifts, is limit_ngal. The detected density then falls
-# along the line of sight, from 5.3e-3 to 2.9e-3 Mpc^-3 (validation/intensity.py computes S_lim the same
-# way, without SIMPLE's code). Detected galaxies are in both maps.
+# along the line of sight, from 5.3e-3 to 2.9e-3 Mpc^-3. validation/intensity.py
+# derives S_lim without SIMPLE's code. Detected galaxies are in both maps.
 #
 # File names starting with "inputs/" are relative to the validation folder.
 # seed_lognormal, out_dir and outfile_prefix are set by validation/backends.py.

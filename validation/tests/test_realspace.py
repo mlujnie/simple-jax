@@ -248,14 +248,25 @@ def pk_3d_model_multipoles(expected, tracer, tmp_path, noise):
     return unit * P0, unit * P2
 
 
+# SIMPLE's model (19f81ce) ignores limit_ngal: it turns limit_ngal into a flux
+# limit only in apply_selection_function, which the model does not call, so it
+# models all galaxies instead of the detected ones. For realspace_limit_ngal
+# the comparisons that depend on the selection are therefore expected to fail
+# (by 19 to 53 %); strict, so that they fail once SIMPLE is fixed.
+LIMIT_NGAL_MODEL = pytest.mark.xfail(strict=True, reason="pk_3d_model ignores limit_ngal")
+
+
 @pytest.mark.fast
 @pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
-def test_signal_matches_pk_3d_model(expected, tracer, tmp_path):
+def test_signal_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # SIMPLE's own model, without noise, must give the expectation above.
     # The two differ only in the mean intensity and density of a slice:
     # SIMPLE takes them at the slice centre, intensity.py averages them over
     # the slice. For the undetected intensity, which falls by a factor 3.3
     # across the box, this changes P by 6e-5; elsewhere by less than 3e-5.
+    # The n_gal signal does not depend on the selection.
+    if expected["config"] == "realspace_limit_ngal" and tracer != "n_gal":
+        request.applymarker(LIMIT_NGAL_MODEL)
     P0, P2 = pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False)
     E0, E2 = expected[f"{tracer}_P0"], expected[f"{tracer}_P2"]
     tolerance = 1e-4 if expected["config"] == "realspace_paper_small_undetected" else 3e-5
@@ -265,11 +276,13 @@ def test_signal_matches_pk_3d_model(expected, tracer, tmp_path):
 
 @pytest.mark.fast
 @pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
-def test_noise_matches_pk_3d_model(expected, tracer, tmp_path):
+def test_noise_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # The same for SIMPLE's noise (Poisson, and pixel noise for the
     # intensity). With a mask, the intensity and cross noise go through the
     # window after the k_perp = 0 modes are removed, as in the estimator
     # (SIMPLE b059471, PR #11, or later).
+    if expected["config"] == "realspace_limit_ngal":
+        request.applymarker(LIMIT_NGAL_MODEL)
     P0, P2 = np.subtract(pk_3d_model_multipoles(expected, tracer, tmp_path, noise=True),
                          pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False))
     E0, E2 = expected[f"noise_{tracer}_P0"], expected[f"noise_{tracer}_P2"]
