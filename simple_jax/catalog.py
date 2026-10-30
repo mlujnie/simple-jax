@@ -31,9 +31,12 @@ without an error. Likewise, SIMPLE refuses NaN or infinite positions, while
 cell_indices puts them in an arbitrary cell, so positions must be finite.
 
 D and D_L come from simple_jax.cosmology. The random numbers come from
-jax.random, so a seed gives the same luminosities on every run, but not
-SIMPLE's (which uses numpy's generator). Positions are in Mpc/h, velocities
-in km/s, luminosities in erg/s and fluxes in erg/s/cm^2.
+jax.random, so a seed gives the same luminosities on every run with the same
+JAX version and platform, but not SIMPLE's (which uses numpy's generator).
+Across JAX versions only the distribution is kept (JAX's "API compatibility"
+page, section "Numerics and randomness"; jax 0.5.0 changed the values).
+Positions are in Mpc/h, velocities in km/s, luminosities in erg/s and fluxes
+in erg/s/cm^2.
 """
 import astropy.units as u
 import jax
@@ -90,20 +93,21 @@ def luminosity_cells(L_table, phi_table, Lmin, Lmax, n_cells=10000):
     """SIMPLE's cells for the luminosity draw, in numpy: their centres in
     log10 L, their probabilities and their width in log10 L. phi = dn/dL is
     interpolated linearly in log L and log phi and extrapolated, as SIMPLE
-    does, and dn/dlog10 L = ln(10) L phi. Any luminosity unit."""
+    does, and dn/dlog10 L = ln(10) L phi. L_table, Lmin and Lmax are in the
+    same unit, and draw_luminosity returns L in that unit (phi in any unit)."""
     log_Lmax = np.log10(Lmax if np.isfinite(Lmax) else 1e10 * Lmin)
     width = (log_Lmax - np.log10(Lmin)) / n_cells
     centres = np.log10(Lmin) + (np.arange(n_cells) + 0.5) * width
     keep = phi_table > 0
     log_phi = interp1d(np.log10(L_table[keep]), np.log10(phi_table[keep]), fill_value="extrapolate")
-    probability = np.maximum(np.log(10) * 10 ** (centres + log_phi(centres)), 0)
+    probability = np.log(10) * 10 ** (centres + log_phi(centres))  # > 0, so no clip
     return centres, probability / probability.sum(), width
 
 
-def draw_luminosity(seed, n_gal, centres, probability, width):
+def draw_luminosity(key, n_gal, centres, probability, width):
     """n_gal luminosities: a cell drawn with its probability, plus a uniform
-    offset within the cell, in log10 L (cells from luminosity_cells)."""
-    key = jax.random.fold_in(jax.random.key(seed), LUMINOSITY_STAGE)
+    offset within the cell, in log10 L (cells from luminosity_cells). key is
+    a jax.random key; a mock passes fold_in(key(seed), LUMINOSITY_STAGE)."""
     key_cell, key_offset = jax.random.split(key)
     log_L = jax.random.choice(key_cell, jnp.asarray(centres), (n_gal,), p=jnp.asarray(probability))
     log_L = log_L + jax.random.uniform(key_offset, (n_gal,), minval=-width / 2, maxval=width / 2)
