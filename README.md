@@ -101,6 +101,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
       mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
       lognormal_field.py  the Gaussian modes and the lognormal density field, as lognormal_galaxies
+      lognormal_catalog.py  the galaxy catalog (Poisson counts per cell, positions within the cells), as lognormal_galaxies
       painting.py        the intensity and galaxy meshes painted from the catalog, as SIMPLE's paint_intensity_mesh and paint_galaxy_mesh
       noise.py           the pixel noise cube, as SIMPLE's get_intensity_noise_cube
       prepare.py         sky subtraction, noise, slice means and mask applied to the meshes, as SIMPLE's _get_prepared_intensity_mesh and _get_prepared_n_gal_mesh
@@ -131,8 +132,9 @@ They are only remade on purpose (`--overwrite`), with a line in
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
                     (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
                     fixed injected catalog) and
-                    the generator's fields and tables
-      generator/    makes references/generator_fields.h5 from lognormal_galaxies
-                    (make_field_reference.py, with dump_intermediates.patch applied,
+                    the generator's fields, catalogs and tables
+      generator/    makes references/generator_fields.h5 and generator_catalog.h5
+                    from lognormal_galaxies (make_field_reference.py and
+                    make_catalog_reference.py, with dump_intermediates.patch applied,
                     from the P_G tables in generator_tables_realspace_unsmoothed.h5)
       tests/        the tests; conftest.py adds --pipeline and --generator
