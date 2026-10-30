@@ -234,3 +234,20 @@ def test_luminosity_draw(code):
     # the same seed gives the same luminosities, another seed others
     np.testing.assert_array_equal(draw(), L)
     assert not np.any(draw(seed=2) == L)
+
+
+def test_luminosity_cells_zeros_and_finite_lmax():
+    # A table dn/dL = L^-2 with zero rows, as log_interp1d sees them in SIMPLE:
+    # the zeros are dropped and the power law is extrapolated, so the cell
+    # probabilities are proportional to dn/dlog10 L = ln(10) L^-1. Lmax is finite.
+    catalog = pytest.importorskip("simple_jax.catalog")
+    L_table = np.logspace(40, 44, 41)
+    phi_table = np.where(L_table < 1e43, L_table**-2.0, 0.0)
+    Lmin, Lmax = 1e41, 1e43
+    centres, probability, width = catalog.luminosity_cells(L_table, phi_table, Lmin, Lmax)
+    edges = np.log10(Lmin) + width * np.arange(len(centres) + 1)
+    np.testing.assert_allclose(edges[[0, -1]], np.log10([Lmin, Lmax]), rtol=1e-14)
+    expected = 10.0**-centres
+    np.testing.assert_allclose(probability, expected / expected.sum(), rtol=1e-10)
+    L = np.asarray(catalog.draw_luminosity(1, 10**5, centres, probability, width))
+    assert L.min() >= Lmin and L.max() <= Lmax
