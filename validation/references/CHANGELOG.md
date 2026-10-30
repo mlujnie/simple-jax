@@ -33,3 +33,9 @@ with, and why.
   after #12, full-grid binning), lognormal_galaxies bb7334c, simple-jax
   6303bbc, seeds 101-150. The three share the catalogs and the n_gal map
   (detected galaxies); they differ in the galaxies in the intensity map.
+- 2026-10-30 generator_tables_realspace_unsmoothed: first reference, the
+  xi(r) table of compute_xi and the P_G(k) tables of calc_pkG (galaxies,
+  b = 1.5, and matter, b = 1) for validation/inputs/example_pk.dat, with the
+  arguments SIMPLE fb42ed3 passes. lognormal_galaxies bb7334c, built with
+  gfortran and g++ 13.3.0, GSL 2.7.1, FFTW 3.3.10. The galaxy table is
+  bit-identical to k_G, P_G in realspace_unsmoothed.h5.
