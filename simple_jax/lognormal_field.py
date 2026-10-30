@@ -36,8 +36,9 @@ in the Gaussian w, so jointly Gaussian, and uncorrelated jointly Gaussian
 variables are independent. w~(-k) = w~(k)* holds automatically, and a
 self-conjugate mode is real with variance N. So G~ = w~ sqrt(V P_G / N) has
 exactly the distribution of the C++ modes. The random numbers differ from the
-C++ mt19937 stream; one key, fold_in(key(seed), GAUSSIAN_MODES_STAGE), gives
-the same field for the same seed on every run.
+C++ mt19937 stream; one key, fold_in(key(seed), GAUSSIAN_MODES_STAGE), with
+the stage number kept in simple_jax.catalog, gives the same field for the same
+seed on every run.
 
 Lengths are in Mpc/h, k in h/Mpc, P_G in (Mpc/h)^3; G and delta are
 dimensionless. The C++ code uses pi = 3.14159265358979 for k; this module
@@ -47,13 +48,10 @@ import jax
 import numpy as np
 from scipy.interpolate import CubicSpline
 
+from simple_jax.catalog import GAUSSIAN_MODES_STAGE  # one key per random step
+
 jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
-
-# Each random step of a mock takes its own key, fold_in(key(seed), stage), so
-# that adding a step never changes the numbers of another. Never renumber
-# (1 is reserved for the luminosity draw of simple_jax.catalog, PR #25).
-GAUSSIAN_MODES_STAGE = 2
 
 
 def grid(lengths, nmax):

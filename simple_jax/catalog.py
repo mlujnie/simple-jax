@@ -51,7 +51,9 @@ import jax.numpy as jnp  # noqa: E402
 MPC_CM = u.Mpc.to(u.cm)  # one Mpc in cm
 # Each random step of a mock takes its own key, fold_in(key(seed), stage), so
 # that adding a step never changes the numbers of another. Never renumber.
+# All stage numbers are kept here, so that they stay distinct.
 LUMINOSITY_STAGE = 1
+GAUSSIAN_MODES_STAGE = 2  # simple_jax.lognormal_field
 
 
 def redshift_along_los(x, z_mid, L_x, n_x, cosmo):
