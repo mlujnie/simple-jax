@@ -35,12 +35,13 @@ from astropy.table import Table
 from scipy.stats import chi2, norm
 
 from validation.configs import load_config
-from validation.intensity import luminosity_moments
+from validation.intensity import evaluate, luminosity_moments
 
 pytestmark = pytest.mark.fast
 
 CONFIG = load_config("realspace_unsmoothed")  # 64^3 cells, 512 Mpc/h, z = 2.22
 FLUX = u.erg / u.s / u.cm**2
+LMIN = evaluate(CONFIG["Lmin"]).to_value(u.erg / u.s)
 
 
 def make_mock(n_gal, seed=1, **config):
@@ -94,14 +95,16 @@ def test_flux_limit_number():
 
 def test_flux_limit_of_redshift():
     # the table of config 3, at redshifts spread beyond both of its ends. The
-    # last galaxies sit exactly at the limit: at the table's redshifts, and
-    # beyond its ends, where the limit is the end value. None is detected.
+    # last two galaxies sit exactly at the limit beyond the table's ends,
+    # where the limit is the stored end value. Neither is detected. (At the
+    # table's own redshifts, scipy's interp1d need not return the stored
+    # value to the last bit, so no galaxy is placed there.)
     table = Table.read(load_config("realspace_paper_small_detected")["min_flux"], format="ascii.ecsv")
     z_table, S_table = np.asarray(table["redshift"]), table["min_flux"].quantity.to_value(FLUX)
-    lim = make_mock(1004, min_flux=load_config("realspace_paper_small_detected")["min_flux"])
+    lim = make_mock(1002, min_flux=load_config("realspace_paper_small_detected")["min_flux"])
     rng = np.random.default_rng(3)
     z = np.concatenate([rng.uniform(z_table[0] - 0.1, z_table[-1] + 0.1, 1000),
-                        z_table[[10, 500]], [z_table[0] - 0.05, z_table[-1] + 0.05]])
+                        [z_table[0] - 0.05, z_table[-1] + 0.05]])
     S_lim = np.interp(z, z_table, S_table)  # constant beyond the ends
     S = np.append(rng.uniform(0.5, 1.5, 1000) * S_lim[:1000], S_lim[1000:])
     lim.cat["cosmo_redshift"] = z
@@ -122,7 +125,7 @@ def test_flux_limit_mesh(RSD, use_indices):
     rng = np.random.default_rng(4)
     mesh = rng.uniform(0.5, 1.5, size=(64, 64, 64)) * 1e-17
     lim = make_mock(1000, min_flux=mesh * FLUX, RSD=RSD)
-    lim.cat["RSD_Position"] = rng.uniform(0, 512, size=(1000, 3)) * lim.Mpch
+    lim.cat["RSD_Position"] = rng.uniform(0, 1, size=(1000, 3)) * lim.box_size
     position = "RSD_Position" if RSD else "Position"
     ix, iy, iz = cells(lim, position).T
     if use_indices:
@@ -151,7 +154,7 @@ def test_probabilistic_selection(tmp_path, RSD, use_indices):
     rng = np.random.default_rng(5)
     mesh = rng.uniform(0.5, 1.5, size=(64, 64, 64)) * 1e-17
     lim = make_mock(n_gal, min_flux=mesh * FLUX, selection_function=str(table), RSD=RSD)
-    lim.cat["RSD_Position"] = rng.uniform(0, 512, size=(n_gal, 3)) * lim.Mpch
+    lim.cat["RSD_Position"] = rng.uniform(0, 1, size=(n_gal, 3)) * lim.box_size
     position = "RSD_Position" if RSD else "Position"
     ix, iy, iz = cells(lim, position).T
     if use_indices:
@@ -179,7 +182,7 @@ def test_limit_ngal_number():
     # (measured). This is probably SIMPLE's linear interpolation of n between
     # 20 trial limits, since its integral of phi(L) agrees with
     # luminosity_moments to 1.3e-5. A target of 0.1 n(>Lmin) is tested to 2e-3.
-    n_lim = 0.1 * n_above(1e41)
+    n_lim = 0.1 * n_above(LMIN)
     n_gal = 10**6
     lim = make_mock(n_gal, limit_ngal=n_lim / u.Mpc**3)
     lim.assign_redshift_along_axis()
@@ -205,7 +208,7 @@ def test_limit_ngal_of_redshift(tmp_path):
     # 8.5e-4 for targets of 0.01 to 0.5 n(>Lmin) (measured; probably from
     # SIMPLE's linear interpolation of L between 1000 values of n(>L), not
     # checked). It is tested to 2e-3.
-    n_all = n_above(1e41)
+    n_all = n_above(LMIN)
     z_table = np.linspace(1.8, 2.7, 10)
     n_table = np.linspace(0.15, 0.05, 10) * n_all
     filename = str(tmp_path / "limit_ngal.ecsv")
