@@ -164,6 +164,8 @@ def detection_thresholds(config):
     if not min_flux_is_mesh(config):  # SIMPLE ignores the table then
         raise NotImplementedError("SIMPLE uses selection_function only with a min_flux mesh")
     table = Table.read(config["selection_function"], format="csv")
+    if np.any(np.diff(table["flux_ratio"]) <= 0):  # np.interp needs it sorted
+        raise ValueError("selection_function: flux_ratio must increase")
     r = np.linspace(table["flux_ratio"][0], table["flux_ratio"][-1], 3001)
     p = np.interp(r, table["flux_ratio"], table["p"])
     return np.r_[r[0], (r[1:] + r[:-1]) / 2, r[-1]], np.r_[p[0], np.diff(p), 1 - p[-1]]
