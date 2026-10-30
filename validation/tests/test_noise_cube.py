@@ -16,9 +16,9 @@ z = 2.22, no mask) with an empty intensity map, so the generator never runs.
 The expected sigma of each cell is computed here without SIMPLE's code.
 
 Because the cells are independent, the expected power spectrum of n / I_mean
-is white, P = mean(sigma^2) V_cell / I_mean^2 (S-bar V in the SIMPLE paper,
-Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4), except that SIMPLE's
-estimator subtracts the mean of each slice, which sets every k_perp = 0 mode
+is white, P = mean(sigma^2) V_cell / I_mean^2 (Eq. 21 of the SIMPLE paper,
+Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4, with w = 1; S_bar V in
+SIMPLE's pk_3d_model), except that SIMPLE's estimator subtracts the mean of each slice, which sets every k_perp = 0 mode
 to 0 (expectation.slice_mean_white_noise).
 """
 import astropy.units as u
@@ -112,8 +112,10 @@ def test_noise_power(kind, tmp_path):
     # the amplitude test of the monopole (validation/stats.py)
     lim, sigma = noise_mock(kind, tmp_path)
     P0, P2 = [], []
+    # seeds of the noise only (da.random), not of the generator, so they are
+    # not among the tracked lists of validation/seeds.py
     for seed in range(1, 51):
-        lim.seed_lognormal = seed  # the noise's seed
+        lim.seed_lognormal = seed
         lim.get_intensity_noise_cube()
         lim.prepared_intensity_mesh_ft = None  # so that Pk_multipoles prepares the new map
         _, P0_r, P2_r = lim.Pk_multipoles(tracer="intensity")
