@@ -16,10 +16,15 @@ z = 2.22, no mask) with an empty intensity map, so the generator never runs.
 The expected sigma of each cell is computed here without SIMPLE's code.
 
 Because the cells are independent, the expected power spectrum of n / I_mean
-is white, P = mean(sigma^2) V_cell / I_mean^2 (Eq. 21 of the SIMPLE paper,
-Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4, with w = 1; S_bar V in
-SIMPLE's pk_3d_model), except that SIMPLE's estimator subtracts the mean of each slice, which sets every k_perp = 0 mode
+is white, P = mean(sigma^2) V_cell / I_mean^2: the noise term of Eq. 21 of
+the SIMPLE paper (Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4) with
+w = 1, divided by the box volume (the estimator's normalization) and by
+I_mean^2 (S_bar V in SIMPLE's pk_3d_model). The exception is that SIMPLE's
+estimator subtracts the mean of each slice, which sets every k_perp = 0 mode
 to 0 (expectation.slice_mean_white_noise).
+
+The scalar and the table give sigma in other units than I_UNIT, so that the
+unit conversion is tested too.
 """
 import astropy.units as u
 import h5py
@@ -52,11 +57,12 @@ def noise_mock(kind, tmp_path, seed=1):
     and the sigma it should give each cell, an (N, N, N) array in I_UNIT."""
     simple = pytest.importorskip("simple.simple")  # skips the test if SIMPLE is not installed
     if kind == "scalar":
-        sigma_noise = 2e-21 * I_UNIT
+        sigma_noise = (2e-21 * I_UNIT).to(u.erg / (u.s * u.cm**2 * u.sr * u.AA))
         sigma = np.full((N, N, N), 2e-21)
     elif kind == "table":
         sigma_noise = str(tmp_path / "sigma_noise.ecsv")
-        Table({"redshift": Z_TABLE, "sigma_noise": SIGMA_TABLE * I_UNIT}).write(sigma_noise, format="ascii.ecsv")
+        table_sigma = (SIGMA_TABLE * I_UNIT).to(u.W / (u.m**2 * u.sr * u.nm))
+        Table({"redshift": Z_TABLE, "sigma_noise": table_sigma}).write(sigma_noise, format="ascii.ecsv")
         cosmo = Cosmology.read(CONFIG["cosmology"], format="ascii.ecsv")
         z = intensity.slice_redshifts(CONFIG, cosmo, n_sub=1)[:, 0]  # slice centres
         # np.interp is linear and constant beyond the ends, as SIMPLE's interp1d
