@@ -105,3 +105,10 @@ with, and why.
   dump_intermediates.patch applied, which does not change v), built with
   g++ 13.3.0, gfortran 13.3.0, GSL 2.7.1, FFTW 3.3.10; made by
   validation/generator/make_velocity_reference.py at simple-jax 3344946.
+- 2026-10-30 realspace_probabilistic: first reference, SIMPLE 5b792a5,
+  lognormal_galaxies bb7334c, simple-jax 12fe08f, seeds 101-150.
+  realspace_paper_small_detected with min_flux as a 3D mesh and a
+  selection_function table (SIMPLE's probabilistic selection), for
+  tests/test_realspace.py. Made twice (the first time from 18c2c3b with
+  tests and docs being edited); the two files are bit-identical. Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
