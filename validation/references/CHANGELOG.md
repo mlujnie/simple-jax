@@ -55,6 +55,12 @@ with, and why.
   validation/generator/dump_intermediates.patch, built with g++ 13.3.0, GSL
   2.7.1, FFTW 3.3.10; made by validation/generator/make_field_reference.py
   at simple-jax dc9bb02.
+- 2026-10-30 rsd_full: first reference, SIMPLE fb42ed3, lognormal_galaxies
+  bb7334c, simple-jax 994892e, seeds 101-150. realspace_paper_small_all with
+  RSD, for tests/test_rsd.py. Same seeds as the config 3 references, and
+  N_gal, P_G and mean_intensity are identical to theirs; the maps are
+  painted at the RSD positions. Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
 - 2026-10-30 pk_model_realspace_unsmoothed, _realspace_masked,
   _realspace_paper_small_all, _detected, _undetected and
   _sky_subtracted_tophat: first references of SIMPLE's `pk_3d_model`
