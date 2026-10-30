@@ -111,8 +111,8 @@ def noise_mock(backend, kind, tmp_path):
 
 def jax_noise_mock(kind):
     """noise_mock for simple_jax.noise, with sigma in units of I_MEAN_JAX."""
-    noise = pytest.importorskip("simple_jax.noise")  # skips the test without JAX
-    from simple_jax import cosmology, power_spectrum
+    pytest.importorskip("jax")  # skips the test without JAX, but fails if simple_jax.noise is broken
+    from simple_jax import cosmology, noise, power_spectrum
 
     cosmo = cosmology.from_astropy(Cosmology.read(CONFIG["cosmology"], format="ascii.ecsv"))
     z = noise.slice_redshifts(CONFIG["redshift"], 512.0, N, cosmo)
@@ -173,8 +173,8 @@ def test_slice_redshifts(backend):
         simple = pytest.importorskip("simple.simple")
         z = simple.LognormalIntensityMock(dict(CONFIG, seed_lognormal=1)).redshift_mesh_axis
     else:
-        noise = pytest.importorskip("simple_jax.noise")
-        from simple_jax import cosmology
+        pytest.importorskip("jax")
+        from simple_jax import cosmology, noise
         z = noise.slice_redshifts(CONFIG["redshift"], 512.0, N, cosmology.from_astropy(cosmo))
     expected = intensity.slice_redshifts(CONFIG, cosmo, n_sub=1)[:, 0]
     np.testing.assert_allclose(np.asarray(z), expected, rtol=0, atol=2e-7)
