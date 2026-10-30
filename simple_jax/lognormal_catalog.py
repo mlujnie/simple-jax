@@ -1,0 +1,79 @@
+"""The galaxy catalog of lognormal_galaxies, in JAX: Poisson counts per cell,
+positions within the cells, and the output arrays.
+
+A copy of stages 6 and 7 of gen_Poisson_mock_LogNormal.cpp (branch
+intensity-mapping, bb7334c; Agrawal et al. 2017, JCAP 10, 003), L620-802, with
+output_gal = 1 as SIMPLE runs it. On the grid of simple_jax.lognormal_field,
+with cubic cells of side D and N_cells cells:
+
+counts      N(x) ~ Poisson(nbar (1 + delta_g(x))) in each cell, independently,
+            with nbar = N_gal / N_cells, so the total is close to, not
+            exactly, N_gal
+positions   each galaxy at (i + u) D, with i the cell's index along each axis
+            and u uniform in [0, 1), independently for the three axes
+order       galaxies cell by cell, the cells in C order (the last axis
+            fastest), as the C++ loop
+velocity    each galaxy gets the velocity of its cell (no interpolation)
+output      positions and velocities rounded to float32, as the C++ stores
+            them; write() gives the C++ binary file
+
+The C++ code computes i D + u D in float64 and stores it as float32, which can
+round up to (i + 1) D, the lower edge of the next cell, or to the box length
+D n at the far edge. The same happens here, on purpose.
+
+Seeds. SIMPLE draws three seeds from seed_lognormal with Python's random
+module (random.seed(seed_lognormal), then random.randint(1, 100000) three
+times; simple/simple.py, run_lognormal_simulation_cpp): seed for the Gaussian
+modes, Pseed for the positions and useed for the counts, each starting an
+mt19937 stream. With only 10^5 values, two seed_lognormal values can share a
+mode seed and so the density field (validation/seeds.py). Here every random
+step takes the key fold_in(key(seed_lognormal), stage), with the stage numbers
+of simple_jax.catalog, so no seeds are drawn in between. The random numbers
+differ from the C++ streams; only their distribution is the same.
+
+Lengths are in Mpc/h and velocities in km/s.
+"""
+import jax
+import numpy as np
+
+from simple_jax.catalog import COUNTS_STAGE, POSITIONS_STAGE  # one key per random step
+
+jax.config.update("jax_enable_x64", True)  # float64 everywhere
+import jax.numpy as jnp  # noqa: E402
+
+
+def counts(key, delta_g, N_gal):
+    """Number of galaxies in each cell, Poisson with mean nbar (1 + delta_g),
+    nbar = N_gal / number of cells (C++ L684-719, gsl_ran_poisson)."""
+    return jax.random.poisson(key, N_gal / delta_g.size * (1 + delta_g))
+
+
+def positions(key, N_cell, cell):
+    """Positions (N, 3) in float32, uniform within each galaxy's cell of side
+    cell, cell by cell in C order (C++ L704-740), and the flat index of each
+    galaxy's cell. N_cell is the number of galaxies per cell (counts)."""
+    N = int(N_cell.sum())
+    flat = jnp.repeat(jnp.arange(N_cell.size), N_cell.ravel(), total_repeat_length=N)
+    i = jnp.stack(jnp.unravel_index(flat, N_cell.shape), axis=1)  # (N, 3) cell indices
+    u = jax.random.uniform(key, (N, 3))  # in [0, 1), as gsl_rng_uniform
+    return (i * cell + u * cell).astype(jnp.float32), flat  # float64 sum, then float32 as the C++
+
+
+def galaxies(seed, delta_g, velocity, N_gal, cell):
+    """The catalog for seed_lognormal = seed: positions (N, 3) and velocities
+    (N, 3), both float32, from the galaxy density delta_g and the velocity
+    grid of shape delta_g.shape + (3,) in km/s."""
+    key = jax.random.key(seed)
+    N_cell = counts(jax.random.fold_in(key, COUNTS_STAGE), delta_g, N_gal)
+    x, flat = positions(jax.random.fold_in(key, POSITIONS_STAGE), N_cell, cell)
+    return x, velocity.reshape(-1, 3)[flat].astype(jnp.float32)
+
+
+def write(filename, box, x, v):
+    """The C++ binary catalog (L787-802): the box lengths D n_i (3 float64),
+    the number of galaxies N (uint64), then N rows of x, y, z, v_x, v_y, v_z
+    (float32), native byte order. SIMPLE reads it with transform_bin_to_h5."""
+    with open(filename, "wb") as f:
+        f.write(np.asarray(box, np.float64).tobytes())
+        f.write(np.uint64(len(x)).tobytes())
+        f.write(np.hstack([x, v]).astype(np.float32).tobytes())
