@@ -153,6 +153,24 @@ def test_cells_hold_several_galaxies():
     assert (counts >= 2).sum() > 3000 and counts.max() >= 4
 
 
+@pytest.mark.parametrize("code", ["simple", "jax"])
+def test_cell_volume_non_cubic(code):
+    # one galaxy's n_gal in a non-cubic box on a non-cubic grid, which the
+    # cubic config 1 cannot tell apart from a wrong axis or a cubed length
+    box, N_mesh = np.array([512.0, 256.0, 384.0]), (64, 32, 16)
+    h = cosmology().h
+    expected = 1 / np.prod(box / h / np.array(N_mesh))  # 1/Mpc^3, l_x l_y l_z by hand
+    if code == "simple":
+        simple = pytest.importorskip("simple.simple")
+        lim = simple.LognormalIntensityMock(dict(CONFIG, box_size=box * u.Mpc / h, N_mesh=N_mesh))
+        lim.cat = {"Position": np.array([[1.0, 2.0, 3.0]]) * lim.Mpch}
+        n_gal = lim.paint_galaxy_mesh(position="Position").to_value(u.Mpc**-3).max()
+    else:
+        painting = pytest.importorskip("simple_jax.painting")
+        n_gal = 1 / painting.cell_volume(N_mesh, box, h)
+    np.testing.assert_allclose(n_gal, expected, rtol=RTOL["jax" if code == "jax" else "simple-indices"])
+
+
 @pytest.mark.parametrize("code", CODES)
 @pytest.mark.parametrize("name", LINES)
 def test_intensity_mesh(name, code):

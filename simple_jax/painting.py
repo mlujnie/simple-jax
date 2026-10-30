@@ -33,13 +33,13 @@ import jax
 import numpy as np
 
 from simple_jax import cosmology
+from simple_jax.catalog import MPC_CM  # one Mpc in cm
 
 jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
 
 C_CMS = const.c.cgs.value                 # speed of light in cm/s
 K_B = const.k_B.cgs.value                 # Boltzmann constant in erg/K
-MPC_CM = u.Mpc.to(u.cm)                   # one Mpc in cm
 SR_PER_ARCSEC2 = u.arcsec.to(u.rad) ** 2  # one arcsec^2 in sr
 
 
