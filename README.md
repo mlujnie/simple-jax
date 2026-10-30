@@ -90,7 +90,9 @@ They are only remade on purpose (`--overwrite`), with a line in
     simple_jax/       the JAX port, so far:
       power_spectrum.py  monopole and quadrupole of P(k), as SIMPLE's Pk_multipoles
       cosmology.py       E(z), H(z), D(z) and D_L(z), as astropy's FlatLambdaCDM and FlatwCDM
-      catalog.py         each galaxy's redshift, RSD position, flux and cell, as SIMPLE's catalog stage
+      catalog.py         each galaxy's redshift, RSD position, luminosity, flux and cell, as SIMPLE's catalog stage
+      selection.py       flux-limit selection, as SIMPLE's apply_selection_function
+      smoothing.py       Gaussian, top-hat and sky top-hat smoothing of a mesh, as SIMPLE's filters
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
