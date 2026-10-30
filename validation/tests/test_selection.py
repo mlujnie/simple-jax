@@ -119,17 +119,19 @@ def test_flux_limit_of_redshift():
 def test_flux_limit_mesh(RSD, use_indices):
     # A random limit in each cell. The galaxy's cell comes from its Position,
     # or from its RSD_Position with RSD; SIMPLE uses the stored cell indices
-    # if they are in the catalog, else the positions. The RSD positions are
-    # independent of the real ones, so a mix-up shows. The last galaxy sits
-    # exactly at its cell's limit, so it is not detected.
+    # if they are in the catalog, else the positions. The RSD positions, and
+    # the stored indices, are independent of the real positions, so a mix-up
+    # shows. The last galaxy sits exactly at its cell's limit, so it is not
+    # detected.
     rng = np.random.default_rng(4)
     mesh = rng.uniform(0.5, 1.5, size=(64, 64, 64)) * 1e-17
     lim = make_mock(1000, min_flux=mesh * FLUX, RSD=RSD)
     lim.cat["RSD_Position"] = rng.uniform(0, 1, size=(1000, 3)) * lim.box_size
     position = "RSD_Position" if RSD else "Position"
-    ix, iy, iz = cells(lim, position).T
-    if use_indices:
-        lim.cat["RSD_indices" if RSD else "realspace_indices"] = cells(lim, position)
+    if use_indices:  # random cells, independent of the positions
+        lim.cat["RSD_indices" if RSD else "realspace_indices"] = rng.integers(0, 64, size=(1000, 3))
+    ix, iy, iz = (lim.cat["RSD_indices" if RSD else "realspace_indices"] if use_indices
+                  else cells(lim, position)).T
     S = rng.uniform(0.5, 1.5, 1000) * 1e-17
     S[-1] = mesh[ix[-1], iy[-1], iz[-1]]
     lim.cat["flux"] = S * FLUX
@@ -156,9 +158,10 @@ def test_probabilistic_selection(tmp_path, RSD, use_indices):
     lim = make_mock(n_gal, min_flux=mesh * FLUX, selection_function=str(table), RSD=RSD)
     lim.cat["RSD_Position"] = rng.uniform(0, 1, size=(n_gal, 3)) * lim.box_size
     position = "RSD_Position" if RSD else "Position"
-    ix, iy, iz = cells(lim, position).T
-    if use_indices:
-        lim.cat["RSD_indices" if RSD else "realspace_indices"] = cells(lim, position)
+    if use_indices:  # random cells, independent of the positions
+        lim.cat["RSD_indices" if RSD else "realspace_indices"] = rng.integers(0, 64, size=(n_gal, 3))
+    ix, iy, iz = (lim.cat["RSD_indices" if RSD else "realspace_indices"] if use_indices
+                  else cells(lim, position)).T
     r = rng.uniform(0, 3, n_gal)
     lim.cat["flux"] = r * mesh[ix, iy, iz] * FLUX
     # SIMPLE draws the detections from numpy's global random state
