@@ -276,11 +276,17 @@ def test_signal_matches_pk_3d_model(expected, tracer, tmp_path):
 
 @pytest.mark.fast
 @pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
-def test_noise_matches_pk_3d_model(expected, tracer, tmp_path):
+def test_noise_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # The same for SIMPLE's noise (Poisson, and pixel noise for the
     # intensity). With a mask, the intensity and cross noise go through the
     # window after the k_perp = 0 modes are removed, as in the estimator
     # (SIMPLE b059471, PR #11, or later).
+    if tracer == "intensity" and expected["config"] == "realspace_brightness_temperature":
+        # SIMPLE's intensity_shot_noise_per_slice (pk_3d_model.py, SIMPLE
+        # 19f81ce) always uses the I_lambda factor c / (4 pi lambda_0 ...), so
+        # it stops with a TypeError when the line is given by nu_restframe
+        request.applymarker(pytest.mark.xfail(raises=TypeError, strict=True,
+                                              reason="SIMPLE's model has no T_b Poisson noise"))
     P0, P2 = np.subtract(pk_3d_model_multipoles(expected, tracer, tmp_path, noise=True),
                          pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False))
     E0, E2 = expected[f"noise_{tracer}_P0"], expected[f"noise_{tracer}_P2"]
