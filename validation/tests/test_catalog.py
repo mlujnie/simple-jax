@@ -30,15 +30,16 @@ import numpy as np
 import pytest
 from astropy.cosmology import Cosmology, z_at_value
 from scipy.interpolate import interp1d
-from scipy.stats import chi2
+from scipy.stats import chi2, kstest
 
 from validation.configs import load_config
-from validation.intensity import luminosity_moments
+from validation.intensity import evaluate, luminosity_moments
 
 pytestmark = pytest.mark.fast
 
 CONFIG = load_config("realspace_unsmoothed")  # 64^3 cells, 512 Mpc/h, z = 2.22
 Z_MID = CONFIG["redshift"]
+LMIN = evaluate(CONFIG["Lmin"]).to_value(u.erg / u.s)
 CODES = ["simple", "jax"]
 
 
@@ -197,17 +198,31 @@ def test_cell_indices(dtype, code):
     np.testing.assert_array_equal(indices, expected)
 
 
-def test_luminosity_draw():
+@pytest.mark.parametrize("code", CODES)
+def test_luminosity_draw(code):
     # 10^6 luminosities against N dn/dlog10L integrated over 0.1-dex bins
-    # (luminosity_moments, from the config's table, not SIMPLE's code).
+    # (luminosity_moments, from the config's table, not the code's).
     n_gal = 10**6
-    lim = make_mock(n_gal)
-    lim.assign_luminosity()
-    L = lim.cat["luminosity"].to_value(u.erg / u.s)
-    Lmin = lim.Lmin.to_value(u.erg / u.s)
-    assert L.min() >= Lmin and L.max() <= 1e10 * Lmin  # Lmax = inf means 1e10 Lmin
 
-    edges = Lmin * 10 ** np.arange(0, 10.01, 0.1)
+    def draw(seed=1):
+        if code == "simple":
+            lim = make_mock(n_gal, seed=seed)
+            lim.assign_luminosity()
+            return lim.cat["luminosity"].to_value(u.erg / u.s)
+        catalog = pytest.importorskip("simple_jax.catalog")
+        jax = pytest.importorskip("jax")
+        unit = evaluate(CONFIG["luminosity_unit"]).to_value(u.erg / u.s)
+        L_table, phi_table = np.loadtxt(CONFIG["luminosity_function"], delimiter=",",
+                                        skiprows=1, unpack=True)
+        cells = catalog.luminosity_cells(L_table * unit, phi_table, LMIN,
+                                         evaluate(CONFIG["Lmax"]).to_value(u.erg / u.s))
+        key = jax.random.fold_in(jax.random.key(seed), catalog.LUMINOSITY_STAGE)
+        return np.asarray(catalog.draw_luminosity(key, n_gal, *cells))
+
+    L = draw()
+    assert L.min() >= LMIN and L.max() <= 1e10 * LMIN  # Lmax = inf means 1e10 Lmin
+
+    edges = LMIN * 10 ** np.arange(0, 10.01, 0.1)
     counts = np.histogram(L, bins=edges)[0]
     n_bar = luminosity_moments(CONFIG)(edges[:-1], edges[1:])[0]
     expected = n_gal * n_bar / n_bar.sum()
@@ -218,7 +233,36 @@ def test_luminosity_draw():
     p = chi2.sf(np.sum((counts - expected) ** 2 / expected), len(counts) - 1)
     assert p > 1e-3, p
 
-    # the same seed gives the same luminosities
-    lim2 = make_mock(n_gal)
-    lim2.assign_luminosity()
-    np.testing.assert_array_equal(lim2.cat["luminosity"].to_value(u.erg / u.s), L)
+    # The place of each L within its 10^-3-dex cell is uniform, in the fainter
+    # and the brighter half alike (KS tests). The chi^2 above cannot see
+    # inside a cell; this catches e.g. the cell and offset drawn with one key.
+    frac = (np.log10(L / LMIN) / 1e-3) % 1
+    faint = L < np.median(L)
+    for half in (frac[faint], frac[~faint]):
+        assert kstest(half, "uniform").pvalue > 1e-3
+
+    # the same seed gives the same luminosities, another seed others
+    np.testing.assert_array_equal(draw(), L)
+    assert not np.any(draw(seed=2) == L)
+
+
+def test_luminosity_cells_zeros_and_finite_lmax():
+    # A table dn/dL = L^-2 with zero rows, as log_interp1d sees them in SIMPLE:
+    # the zeros are dropped and the power law is extrapolated, so the cell
+    # probabilities are proportional to dn/dlog10 L = ln(10) L^-1. Lmax is finite.
+    catalog = pytest.importorskip("simple_jax.catalog")
+    jax = pytest.importorskip("jax")
+    L_table = np.logspace(40, 44, 41)
+    phi_table = np.where(L_table < 1e43, L_table**-2.0, 0.0)
+    Lmin, Lmax = 1e41, 1e43
+    centres, probability, width = catalog.luminosity_cells(L_table, phi_table, Lmin, Lmax)
+    edges = np.log10(Lmin) + width * np.arange(len(centres) + 1)
+    np.testing.assert_allclose(edges[[0, -1]], np.log10([Lmin, Lmax]), rtol=1e-14)
+    expected = 10.0**-centres
+    np.testing.assert_allclose(probability, expected / expected.sum(), rtol=1e-10)
+    L = np.asarray(catalog.draw_luminosity(jax.random.key(1), 10**5, centres, probability, width))
+    assert L.min() >= Lmin and L.max() <= Lmax
+    # Lmax = inf: 10^4 cells of 10^-3 dex from Lmin to 10^10 Lmin, as SIMPLE's
+    centres = catalog.luminosity_cells(L_table, phi_table, Lmin, np.inf)[0]
+    np.testing.assert_allclose(centres, np.log10(Lmin) + (np.arange(10**4) + 0.5) * 1e-3,
+                               rtol=1e-14)
