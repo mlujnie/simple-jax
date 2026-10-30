@@ -101,11 +101,16 @@ They are only remade on purpose (`--overwrite`), with a line in
       gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
       mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
       lognormal_field.py  the Gaussian modes and the lognormal density field, as lognormal_galaxies
+      lognormal_catalog.py  the galaxy catalog (Poisson counts per cell, positions within the cells), as lognormal_galaxies
+      painting.py        the intensity and galaxy meshes painted from the catalog, as SIMPLE's paint_intensity_mesh and paint_galaxy_mesh
+      noise.py           the pixel noise cube, as SIMPLE's get_intensity_noise_cube
+      prepare.py         sky subtraction, noise, slice means and mask applied to the meshes, as SIMPLE's _get_prepared_intensity_mesh and _get_prepared_n_gal_mesh
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
       seeds.py      the fixed seed lists of the statistical tier
       make_reference.py  makes the stored references
+      make_model_reference.py  makes the stored references of SIMPLE's pk_3d_model
       configs.py    load_config(name): a config as a SIMPLE input dictionary
       stats.py      Hotelling, per-bin and amplitude tests, each giving a p-value
       expectation.py  expected P(k) of a lognormal_galaxies catalog on its grid,
@@ -117,12 +122,19 @@ They are only remade on purpose (`--overwrite`), with a line in
                     realspace_paper_small configs (python -m validation.paper_small
                     writes inputs/flux_limits_smooth.ecsv and inputs/sigma_noise_64.h5)
       configs/      the configs, as SIMPLE input files: realspace_unsmoothed (config 1),
-                    realspace_masked (config 1 with the mask) and
+                    realspace_masked (config 1 with the mask),
                     realspace_paper_small_all, _detected, _undetected (config 3: the
-                    masked config with a flux limit, smoothing and pixel noise)
+                    masked config with a flux limit, smoothing and pixel noise),
+                    rsd_full (realspace_paper_small_all with RSD) and
+                    single_redshift (config 1 with every galaxy at the box's redshift)
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
                     the mask, the smooth flux limit and the noise mesh
-      references/   the stored references, one HDF5 file per config
-      generator/    makes references/generator_fields.h5 from lognormal_galaxies
-                    (make_field_reference.py, with dump_intermediates.patch applied)
+      references/   the stored references: one HDF5 file per config, pk_model_*.h5
+                    (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
+                    fixed injected catalog) and
+                    the generator's fields, catalogs and tables
+      generator/    makes references/generator_fields.h5 and generator_catalog.h5
+                    from lognormal_galaxies (make_field_reference.py and
+                    make_catalog_reference.py, with dump_intermediates.patch applied,
+                    from the P_G tables in generator_tables_realspace_unsmoothed.h5)
       tests/        the tests; conftest.py adds --pipeline and --generator
