@@ -94,6 +94,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       selection.py       flux-limit selection, as SIMPLE's apply_selection_function
       smoothing.py       Gaussian, top-hat and sky top-hat smoothing of a mesh, as SIMPLE's filters
       gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
+      mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
