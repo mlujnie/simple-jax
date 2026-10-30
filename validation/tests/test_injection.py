@@ -19,6 +19,14 @@ relative to the largest |value|. The same SIMPLE code with float64 meshes
 differs from the stored values by at most 1.3e-6 (cross P(k) of _detected,
 SIMPLE fb42ed3), so a float64 port passes with a margin of 8. The per-galaxy
 values are float64 and compared to 1e-10; detection and cells exactly.
+
+At 1e-10, z and flux match only if a port copies SIMPLE's interpolations:
+z(D) linear between N_mesh[0] redshifts (assign_redshift_along_axis) and
+D_L(z) linear between 1000 redshifts spanning the catalog (assign_flux). Their
+errors against astropy are at most 8.7e-6 in z and 4.9e-9 in flux (measured
+for test_catalog.py on config 1's grid, which config 3 shares). This
+is intended: the JAX port copies them, so that the detected flags agree galaxy
+by galaxy (Maja's answer 2 in the catalog-stage plan, 2026-10-29).
 """
 import h5py
 import numpy as np

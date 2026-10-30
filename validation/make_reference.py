@@ -38,7 +38,7 @@ from validation.ensemble import REFERENCE_DIR, reference_file, run_ensemble
 INJECTION_CONFIGS = ["realspace_paper_small_all", "realspace_paper_small_detected",
                      "realspace_paper_small_undetected"]
 INJECTION_N_GAL = 20000
-INJECTION_SEED = 1
+INJECTION_SEED = 1000  # outside the seed lists of seeds.py (1-150)
 
 
 def git_commit(path):
