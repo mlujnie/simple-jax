@@ -2,9 +2,10 @@
 
 A correct code fails each p-value of the statistical tests with probability
 stats.ALPHA (0.27%) if the tests are calibrated. This script checks that for
-the statistical tests of the configs of tests/test_realspace.py (configs 1-3
-and single_redshift) and of rsd_full (tests/test_rsd.py). It runs the current code (SIMPLE with lognormal_galaxies)
-on each of the ten disjoint seed lists in seeds.CALIBRATION, computes every
+the statistical tests of the configs of tests/test_realspace.py and of
+rsd_full (tests/test_rsd.py). It runs the current code (SIMPLE with
+lognormal_galaxies) on each of the ten disjoint seed lists in
+seeds.CALIBRATION, computes every
 p-value of those tests for each list, exactly as the tests do, and counts how
 often they fall below ALPHA (and below 1% and 5%) against how often they
 should.
@@ -23,7 +24,7 @@ It also tests all 500 realizations together, which is about 3 times more
 sensitive to a bias of the expectation (configs 1-3) than one list; for
 rsd_full, whose reference keeps 50 realizations, only about 1.35 times.
 
-Full tier, not run in CI: 10 lists x 50 seeds x 7 configs = 3500 runs of
+Full tier, not run in CI: 10 lists x 50 seeds x 9 configs = 4500 runs of
 about 4 s each; the report takes a few minutes. A config added to
 test_realspace.CONFIGS needs `run` before `report` works again (`run` skips
 the ensembles already stored). Run from the simple-jax folder:
@@ -172,6 +173,14 @@ def report(out_dir):
         print(f"{kind:12s} " + " ".join(f"{np.mean(values < a):8.4f}" for a in (stats.ALPHA, 0.01, 0.05)))
     rerun = np.mean([any(min(s[c].values()) < stats.ALPHA for c in checks) for s in subsets])
     print(f"subsets in which a check fails (a rerun is needed): {rerun:.3f}")
+    # all subsets share the 500-realization mean, so a 2 sigma offset of that
+    # mean from the truth lifts one p-value's rate to about 3 ALPHA by chance
+    print("p-values below ALPHA in more than 5 ALPHA of the subsets:")
+    for c in checks:
+        for t in subsets[0][c]:
+            rate = np.mean([s[c][t] < stats.ALPHA for s in subsets])
+            if rate > 5 * stats.ALPHA:
+                print(f"  {c} {t}: {rate:.4f}")
 
 
 if __name__ == "__main__":
