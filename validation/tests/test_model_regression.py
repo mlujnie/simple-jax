@@ -14,7 +14,7 @@ The window convolution (convolve_window) runs in float32, since make_map
 makes float32 pmesh fields, so every multipole carries about 1e-7 of float32
 rounding. With a float64 convolution, SIMPLE's multipoles move by at most
 7.0e-7 of |signal P0| + |noise P0| in a bin (sky-subtracted intensity of
-sky_subtracted_tophat; SIMPLE 629ad19). So the multipoles are compared to
+sky_subtracted_tophat; SIMPLE 19f81ce). So the multipoles are compared to
 MULTIPOLE_RTOL = 1e-5 of that scale in each bin, a margin of about 14, and
 relative to it because the quadrupoles and the noise can be 0 or cross zero.
 k, P_shot and S_bar are float64 and compared to RTOL = 1e-10; the mode counts

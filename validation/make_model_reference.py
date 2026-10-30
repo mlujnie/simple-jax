@@ -17,7 +17,7 @@ in SIMPLE's units: (Mpc/h)^3, for fields divided by their mean. Nothing is
 drawn at random: do_model_shot_noise is False (the Poisson noise is computed
 from the luminosity function, not by shuffling the galaxies), and the pixel
 noise sigma is config 3's stored mesh (or 0), not a realization. So a port
-must reproduce these to rounding error, which is about 1e-6 for the
+must reproduce these to rounding error, which is below 1e-6 for the
 multipoles, since SIMPLE's window convolution is float32
 (tests/test_model_regression.py).
 
