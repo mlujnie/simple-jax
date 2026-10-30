@@ -105,6 +105,14 @@ with, and why.
   dump_intermediates.patch applied, which does not change v), built with
   g++ 13.3.0, gfortran 13.3.0, GSL 2.7.1, FFTW 3.3.10; made by
   validation/generator/make_velocity_reference.py at simple-jax 3344946.
+- 2026-10-30 realspace_brightness_temperature: first reference, SIMPLE 19f81ce
+  (SIMPLE #17 changes only the single-redshift mode, so it gives the same
+  file), lognormal_galaxies bb7334c, simple-jax 7584875 (the same code was
+  rebased as 65b97c5), seeds 101-150. Config 1 with
+  the map in brightness temperature (uK) and the line given by nu_restframe;
+  the intensity results are in uK. N_gal, n_gal_P0 and P_G are identical to
+  realspace_unsmoothed.h5 (same catalogs). Python 3.8.20, numpy 1.24.4, scipy
+  1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
 - 2026-10-30 realspace_probabilistic: first reference, SIMPLE 5b792a5,
   lognormal_galaxies bb7334c, simple-jax 12fe08f, seeds 101-150.
   realspace_paper_small_detected with min_flux as a 3D mesh and a
