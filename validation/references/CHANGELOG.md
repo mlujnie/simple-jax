@@ -33,6 +33,13 @@ with, and why.
   after #12, full-grid binning), lognormal_galaxies bb7334c, simple-jax
   6303bbc, seeds 101-150. The three share the catalogs and the n_gal map
   (detected galaxies); they differ in the galaxies in the intensity map.
+- 2026-10-30 injection: first reference, SIMPLE fb42ed3 (main after #13),
+  simple-jax ffec45c; lognormal_galaxies not used. One fixed catalog of
+  20,000 uniform galaxies and one noise mesh (seed 1000), and SIMPLE's results
+  on them for realspace_paper_small_all, _detected and _undetected: per-galaxy
+  z, flux, detection and cell, the intensity and n_gal meshes and P(k). For
+  float-precision comparisons of a pipeline (tests/test_injection.py). Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
 - 2026-10-30 generator_tables_realspace_unsmoothed: first reference, the
   xi(r) table of compute_xi and the P_G(k) tables of calc_pkG (galaxies,
   b = 1.5, and matter, b = 1) for validation/inputs/example_pk.dat, with the

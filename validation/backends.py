@@ -11,10 +11,14 @@ generator: the code that makes the lognormal galaxy catalog.
 
 The two switches are separate, so that each half of the port can be validated
 on its own and together.
+
+run_injected() runs only the pipeline, on a given catalog and noise mesh, so
+that two pipelines can be compared at float precision (tests/test_injection.py).
 """
 import os
 import tempfile
 
+import astropy.constants as const
 import astropy.units as u
 import numpy as np
 
@@ -87,4 +91,71 @@ def run_reference(config, seed):
                 results["k"] = np.asarray(k)
                 results[tracer + "_P0"] = np.asarray(P0)
                 results[tracer + "_P2"] = np.asarray(P2)
+    return results
+
+
+def run_injected(config, catalog, pipeline="reference"):
+    """Run the pipeline on a given catalog instead of a lognormal one, with
+    nothing drawn at random. `catalog` is a dictionary of numpy arrays:
+
+    Position      galaxy positions in Mpc/h, shape (N, 3); x is the line of sight
+    Velocity      galaxy velocities in km/s, shape (N, 3)
+    luminosity    line luminosities in erg/s, shape (N,)
+    noise_mesh    the noise added to the intensity map, in I_UNIT, shape N_mesh
+
+    Returns a dictionary of numpy arrays: the catalog stage per galaxy
+    (cosmo_redshift, flux in erg/s/cm^2, detected, realspace_indices), the
+    meshes (intensity_mesh in I_UNIT, after smoothing and without noise;
+    n_gal_mesh in 1/Mpc^3), mean_intensity in I_UNIT, and k, <tracer>_P0 and
+    <tracer>_P2 as in run(). Only real space (RSD: False) for now.
+    """
+    if pipeline == "reference":
+        return run_reference_injected(config, catalog)
+    raise ValueError(f"pipeline {pipeline!r} is not available yet")
+
+
+def run_reference_injected(config, catalog):
+    """The steps of SIMPLE's LognormalIntensityMock.run(), with the catalog,
+    the luminosities and the noise set by hand instead of drawn."""
+    from simple.simple import LognormalIntensityMock
+
+    assert not config["RSD"], "run_injected does real space only"
+    # seed_lognormal is not used: nothing is drawn
+    lim = LognormalIntensityMock(dict(config, seed_lognormal=0))
+    velocity = catalog["Velocity"] * u.km / u.s
+    lim.cat = {
+        "Position": catalog["Position"] * lim.Mpch,
+        "Velocity": velocity,
+        # 1 + v_x / c, as in SIMPLE's load_lognormal_catalog_cpp
+        "RSD_redshift_factor": (1 + velocity[:, 0] / const.c).to_value(1),
+    }
+    # the catalog stage, in the order of run()
+    if lim.single_redshift:
+        lim.assign_single_redshift()
+    else:
+        lim.assign_redshift_along_axis()
+    lim.cat["luminosity"] = (catalog["luminosity"] * u.erg / u.s).to(lim.luminosity_unit)
+    lim.assign_flux()
+    lim.get_galaxy_indices("Position", "realspace_indices")
+    lim.apply_selection_function()
+    # the meshes; the given noise replaces get_intensity_noise_cube()
+    lim.paint_intensity_mesh(position="Position")
+    lim.noise_mesh = (catalog["noise_mesh"] * I_UNIT).to(lim.mean_intensity)
+    lim.paint_galaxy_mesh(position="Position")
+
+    results = {
+        "cosmo_redshift": np.asarray(lim.cat["cosmo_redshift"]),
+        "flux": lim.cat["flux"].to_value(u.erg / u.s / u.cm**2),
+        "detected": np.asarray(lim.cat["detected"]),
+        "realspace_indices": np.asarray(lim.cat["realspace_indices"]),
+        "intensity_mesh": lim.intensity_mesh.to_value(I_UNIT),
+        "n_gal_mesh": lim.n_gal_mesh.to_value(u.Mpc**-3),
+        "mean_intensity": lim.mean_intensity.to_value(I_UNIT),
+    }
+    for tracer in TRACERS:
+        if lim.run_pk[tracer]:
+            k, P0, P2 = lim.Pk_multipoles(tracer=tracer)
+            results["k"] = np.asarray(k)
+            results[tracer + "_P0"] = np.asarray(P0)
+            results[tracer + "_P2"] = np.asarray(P2)
     return results
