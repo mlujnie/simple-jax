@@ -11,12 +11,12 @@ luminosity L at redshift z, in a cell of comoving volume V_cell, has the weight
     I_nu      c L / (4 pi nu_rest H(z) V_cell)                 in erg/s/cm^2/arcsec^2/Hz
     T_b       c^2 (1 + z)^2 I_nu / (2 k_B nu_rest^2)           in uK
 
-per unit solid angle, where T_b is the Rayleigh-Jeans brightness temperature
-of I_nu at the observed frequency nu_rest / (1 + z), with I_nu per sr. For T_b with a line given
-by its wavelength, SIMPLE uses nu_rest = c / lambda_rest. The galaxy selection
-(all, detected or undetected) is a weight of 1 or 0 per galaxy, so the
-intensity mesh is paint(indices, selected * I, N_mesh) and the galaxy mesh is
-paint(indices, selected / V_cell, N_mesh).
+I_lambda and I_nu are per arcsec^2; T_b is the Rayleigh-Jeans brightness
+temperature of I_nu (per sr) at the observed frequency nu_rest / (1 + z). For
+T_b with a line given by its wavelength, SIMPLE uses nu_rest = c / lambda_rest.
+The galaxy selection (all, detected or undetected) is a weight of 1 or 0 per
+galaxy, so the intensity mesh is paint(indices, selected * I, N_mesh) and the
+galaxy mesh is paint(indices, selected / V_cell, N_mesh).
 
 Not translated here: SIMPLE's float32 cast of the mesh (make_map), the
 smoothing (simple_jax.smoothing), the division by the mean intensity, and
