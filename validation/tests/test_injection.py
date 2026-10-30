@@ -13,13 +13,16 @@ expects (3.58 million), while SIMPLE divides the meshes by the expected mean.
 The P(k) are therefore not physical (the n_gal P(k) is mostly the mask's
 window at low k); they only test that two pipelines agree.
 
-SIMPLE paints and Fourier transforms its meshes in float32 (pmesh fields made
-by make_map), so the meshes and P(k) are compared to MESH_RTOL = 1e-5,
-relative to the largest |value|. The same SIMPLE code with float64 meshes
-differs from the stored values by at most 8.8e-7 (intensity P2 of
-_undetected; 1.3e-6 for a catalog drawn with seed 1; SIMPLE fb42ed3), so a
-float64 port passes with a margin of about 10. The per-galaxy
-values are float64 and compared to 1e-10; detection and cells exactly.
+SIMPLE paints its meshes in float64, but make_map then casts them to float32
+pmesh fields, so their arithmetic and FFTs are float32. The stored meshes and
+P(k) therefore carry about 1e-6 of float32 rounding, and no port, float32 or
+float64, can match them much better. The largest differences from the stored
+values, relative to the largest |value| (SIMPLE fb42ed3, intensity P2 of
+_undetected): 8.8e-7 for the same code with float64 meshes, and 9.3e-7 for
+the unchanged code with another pmesh build (0.1.56 from conda instead of
+0.1.59 from pip). The meshes and P(k) are compared to MESH_RTOL = 1e-5, a
+margin of about 10. The per-galaxy values are float64 and compared to 1e-10;
+detection and cells exactly.
 
 At 1e-10, z and flux match only if a port copies SIMPLE's interpolations:
 z(D) linear between N_mesh[0] redshifts (assign_redshift_along_axis) and
