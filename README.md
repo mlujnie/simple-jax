@@ -136,7 +136,8 @@ They are only remade on purpose (`--overwrite`), with a line in
                     and realspace_probabilistic (realspace_paper_small_detected with
                     a detection probability instead of a hard flux limit)
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
-                    the mask, the smooth flux limit and the noise mesh
+                    the mask, the smooth flux limit, the noise mesh, and the min_flux mesh and
+                    selection-function table of realspace_probabilistic
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
                     (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
                     fixed injected catalog) and

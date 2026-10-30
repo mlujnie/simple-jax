@@ -48,8 +48,10 @@ this subtracts the slice means, so the n_gal signal and noise lose the
 k_perp = 0 modes as well, and the noise of slice i has the power
 V_slice / N_i of its N_i galaxies. To second order, the random factor
 1 / (1 + slice mean of delta) lowers the n_gal and cross P0 by 2.5e-3 and
-1.9e-3 (measured on paired realizations, SIMPLE 5b792a5), which the
-expectation leaves out: 0.8 and 0.6 sigma of their amplitude tests.
+1.9e-3 (measured on paired realizations, SIMPLE 5b792a5, with
+probabilistic-config/ensemble.py and pvalues.py in the project files, not in
+this repository; empirical, not derived), which the expectation leaves out:
+0.8 and 0.6 sigma of their amplitude tests.
 """
 import astropy.units as u
 import h5py

@@ -114,7 +114,12 @@ def flux_limit(config, cosmo):
             S = (f["min_flux"][:] * u.Unit(f["min_flux"].attrs["unit"])).to_value(u.erg / u.s / u.cm**2)
         if np.any(S != S[:, :1, :1]):
             raise NotImplementedError("a min_flux mesh that changes across a slice")
-        return lambda z: S[:, 0, 0].reshape((-1,) + (1,) * (np.ndim(z) - 1)) + 0 * np.asarray(z)
+
+        def S_lim(z):
+            if np.shape(z)[:1] != S.shape[:1]:
+                raise ValueError("z must have the slices of the min_flux mesh along its first axis")
+            return S[:, 0, 0].reshape((-1,) + (1,) * (np.ndim(z) - 1)) + 0 * np.asarray(z)
+        return S_lim
     if "min_flux" in config:
         table = Table.read(config["min_flux"], format="ascii.ecsv")
         S = table["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2)
