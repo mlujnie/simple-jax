@@ -113,13 +113,14 @@ def run_model(config):
     return results
 
 
-def make_model_reference(setup, overwrite=False):
+def make_model_reference(setup, versions, overwrite=False):
+    """Write the reference of setup, with the code versions (from code_versions,
+    taken before any reference is written: rewriting a stored reference would
+    mark simple-jax dirty)."""
     filename = model_reference_file(setup)
     if os.path.exists(filename) and not overwrite:
         raise FileExistsError(f"{filename} exists; pass --overwrite to remake it")
     results = run_model(model_config(setup))
-    versions = code_versions()
-    versions.pop("lognormal_galaxies_commit")  # the model does not run the generator
 
     config_name, changes = SETUPS[setup]
     with h5py.File(filename, "w") as f:
@@ -139,5 +140,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--overwrite", action="store_true", help="replace existing references")
     args = parser.parse_args()
+    versions = code_versions()
+    versions.pop("lognormal_galaxies_commit")  # the model does not run the generator
     for setup in SETUPS:
-        make_model_reference(setup, args.overwrite)
+        make_model_reference(setup, versions, args.overwrite)

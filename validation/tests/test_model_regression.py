@@ -68,4 +68,5 @@ def test_reference_is_complete(setup):
     assert sorted(stored) == sorted(tracer for tracer, on in run_pk.items() if on)
     for values in stored.values():
         assert all(np.all(np.isfinite(values[key])) for key in MULTIPOLES)
-    assert attrs["simple_commit"] != "unknown" and not attrs["simple_commit"].endswith("dirty")
+    for key in ["simple_commit", "simple_jax_commit"]:
+        assert attrs[key] != "unknown" and not attrs[key].endswith("dirty"), key
