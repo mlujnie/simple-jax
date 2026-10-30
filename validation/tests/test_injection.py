@@ -16,8 +16,9 @@ window at low k); they only test that two pipelines agree.
 SIMPLE paints and Fourier transforms its meshes in float32 (pmesh fields made
 by make_map), so the meshes and P(k) are compared to MESH_RTOL = 1e-5,
 relative to the largest |value|. The same SIMPLE code with float64 meshes
-differs from the stored values by at most 1.3e-6 (cross P(k) of _detected,
-SIMPLE fb42ed3), so a float64 port passes with a margin of 8. The per-galaxy
+differs from the stored values by at most 8.8e-7 (intensity P2 of
+_undetected; 1.3e-6 for a catalog drawn with seed 1; SIMPLE fb42ed3), so a
+float64 port passes with a margin of about 10. The per-galaxy
 values are float64 and compared to 1e-10; detection and cells exactly.
 
 At 1e-10, z and flux match only if a port copies SIMPLE's interpolations:
