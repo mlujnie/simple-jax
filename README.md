@@ -38,8 +38,9 @@ The tests come in three tiers, chosen with pytest markers:
    all stored references use (see `validation/references/CHANGELOG.md`); #14
    fixed `pk_3d_model`'s sky-subtracted models, which `test_sky_subtraction.py`
    needs; #17 fixed single-redshift mode (the slices' redshift and
-   `pk_3d_model`), which the `single_redshift` tests, including its
-   `pk_3d_model` comparisons and `test_stored_mean_intensity`, need.
+   `pk_3d_model`), which the `single_redshift` tests that run SIMPLE (its
+   `pk_3d_model` comparisons and statistical tests) and remaking its stored
+   reference need.
 2. In the same environment, run `pip install -e .` in this folder.
 
 The JAX code in `simple_jax/` needs a recent Python, so it cannot share
