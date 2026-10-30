@@ -1,10 +1,12 @@
 """The catalog stage in JAX: each galaxy's redshift, RSD position, flux and cell.
 
-A copy of SIMPLE b7dbdf2's assign_redshift_along_axis, assign_single_redshift,
-assign_flux and get_galaxy_indices (simple/simple.py, simple/tools.pyx),
-including SIMPLE's interpolation tables, so that the results agree with
-SIMPLE's galaxy by galaxy. x is the line of sight (LOS), z_mid the box's
-middle redshift and L_x its length along x:
+A copy of SIMPLE b7dbdf2's assign_redshift_along_axis, the RSD lines of
+assign_redshift_along_axis and assign_single_redshift, assign_flux and
+get_galaxy_indices (simple/simple.py, simple/tools.pyx), including SIMPLE's
+interpolation tables, so that the results agree with SIMPLE's galaxy by
+galaxy. A single redshift means calling rsd and flux with z = z_mid. x is the
+line of sight (LOS), as SIMPLE's LOS = [1, 0, 0]; z_mid is the box's middle
+redshift and L_x its length along x:
 
     dz      the half width with D(z_mid + dz) - D(z_mid - dz) = L_x, interpolated
             linearly over 1000 values of dz from 0 to z_mid
@@ -19,7 +21,8 @@ middle redshift and L_x its length along x:
 Unlike SIMPLE's interp1d, which raises an error outside its tables,
 jnp.interp clamps to the end values: a box longer than D(2 z_mid), or
 positions beyond the 0.1 margin of the z(D) table, give wrong redshifts
-without an error.
+without an error. Likewise, SIMPLE refuses NaN or infinite positions, while
+cell_indices puts them in an arbitrary cell, so positions must be finite.
 
 D and D_L come from simple_jax.cosmology. Positions are in Mpc/h, velocities
 in km/s, luminosities in erg/s and fluxes in erg/s/cm^2.
