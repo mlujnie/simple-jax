@@ -113,3 +113,11 @@ with, and why.
   (identical to the one in generator_velocities.h5), so N_gal and P_G are
   those of the config 1 reference for the same seeds. Python 3.8.20, numpy
   1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-30 realspace_brightness_temperature: first reference, SIMPLE 19f81ce
+  (SIMPLE #17 changes only the single-redshift mode, so it gives the same
+  file), lognormal_galaxies bb7334c, simple-jax 7584875 (the same code was
+  rebased as 65b97c5), seeds 101-150. Config 1 with
+  the map in brightness temperature (uK) and the line given by nu_restframe;
+  the intensity results are in uK. N_gal, n_gal_P0 and P_G are identical to
+  realspace_unsmoothed.h5 (same catalogs). Python 3.8.20, numpy 1.24.4, scipy
+  1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).

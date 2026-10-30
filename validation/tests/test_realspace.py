@@ -9,6 +9,8 @@ realspace_paper_small_all, _detected, _undetected  (config 3) config 2 with
 single_redshift       config 1 with every galaxy at the box's redshift
 realspace_limit_ngal  realspace_paper_small_detected with a target density of
                       detected galaxies (limit_ngal) instead of the flux limit
+realspace_brightness_temperature  config 1 with the map in brightness
+                      temperature and the line given by its frequency
 
 The power spectra are tested against the grid-lognormal expectation
 (validation/expectation.py), computed from the P_G table in the stored
@@ -43,13 +45,13 @@ import numpy as np
 import pytest
 
 from validation import expectation, intensity, stats
-from validation.backends import I_UNIT
+from validation.backends import intensity_unit
 from validation.configs import load_config
 from validation.ensemble import load_reference
 
 CONFIGS = ["realspace_unsmoothed", "realspace_masked", "realspace_paper_small_all",
            "realspace_paper_small_detected", "realspace_paper_small_undetected",
-           "single_redshift", "realspace_limit_ngal"]
+           "single_redshift", "realspace_limit_ngal", "realspace_brightness_temperature"]
 
 
 def window(config):
@@ -61,19 +63,20 @@ def window(config):
 
 
 def pixel_noise_variance(config):
-    """sigma^2 of the config's pixel noise in each cell, in I_UNIT^2, or 0."""
+    """sigma^2 of the config's pixel noise in each cell, in intensity_unit^2, or 0."""
     if "sigma_noise" not in config:
         return 0.0
     with h5py.File(config["sigma_noise"], "r") as f:
         sigma = f["sigma_noise"][:] * u.Unit(f["sigma_noise"].attrs["unit"])
-    return sigma.to_value(I_UNIT) ** 2
+    return sigma.to_value(intensity_unit(config)) ** 2
 
 
 @pytest.fixture(scope="module", params=CONFIGS)
 def expected(request):
     """For one config: the expected multipoles without noise of n_gal
-    (n_gal_P0, n_gal_P2), intensity (intensity_P0, _P2, in I_UNIT^2 (Mpc/h)^3)
-    and cross (cross_P0, _P2, in I_UNIT (Mpc/h)^3); the multipoles of their
+    (n_gal_P0, n_gal_P2), intensity (intensity_P0, _P2, in intensity_unit^2
+    (Mpc/h)^3) and cross (cross_P0, _P2, in intensity_unit (Mpc/h)^3; I_UNIT,
+    or uK for a brightness temperature); the multipoles of their
     noise (noise_<tracer>_P0, _P2: Poisson noise, plus pixel noise for the
     intensity); the weights that give the n_gal noise of a realization from
     its galaxy counts per slice (noise_n_gal_weights, see n_gal_signal); the
@@ -252,7 +255,7 @@ def pk_3d_model_multipoles(expected, tracer, tmp_path, noise):
         model.do_model_shot_noise = True
         model.im_shot_noise_model = model.ngal_shot_noise_model = 0 * model.Mpch**3
         model.cross_shot_noise_model = 0 * model.Mpch**3
-    Ibar = model.mean_intensity.to_value(I_UNIT)
+    Ibar = model.mean_intensity.to_value(intensity_unit(config))
     unit = {"n_gal": 1, "intensity": Ibar**2, "cross": Ibar}[tracer]
     _, P0, P2 = getattr(model, f"get_{tracer}_model")()
     return unit * P0, unit * P2
@@ -294,7 +297,8 @@ def test_noise_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # The same for SIMPLE's noise (Poisson, and pixel noise for the
     # intensity). With a mask, the intensity and cross noise go through the
     # window after the k_perp = 0 modes are removed, as in the estimator
-    # (SIMPLE b059471, PR #11, or later).
+    # (SIMPLE b059471, PR #11, or later). For a T_b map this needs SIMPLE #18
+    # or later; before it, the intensity Poisson noise stopped with a TypeError.
     if expected["config"] == "realspace_limit_ngal":
         request.applymarker(LIMIT_NGAL_MODEL)
     P0, P2 = np.subtract(pk_3d_model_multipoles(expected, tracer, tmp_path, noise=True),

@@ -39,6 +39,12 @@ TRACERS = ["intensity", "n_gal", "cross"]
 I_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.AA)  # specific intensity I_lambda
 
 
+def intensity_unit(config):
+    """The unit of a config's intensity results: uK if the map is a brightness
+    temperature (brightness_temperature: True), otherwise I_UNIT."""
+    return u.uK if config.get("brightness_temperature") else I_UNIT
+
+
 def run(config, seed, pipeline="reference", generator="cpp"):
     """Run one realization of `config` (a dictionary from load_config) with
     lognormal seed `seed`, and return a dictionary of numpy arrays:
@@ -52,10 +58,12 @@ def run(config, seed, pipeline="reference", generator="cpp"):
     n_gal_per_slice   number of galaxies in the galaxy map (all or detected) in
                       each slice along the line of sight (the x axis), where
                       it is painted (at its RSD position if RSD is on)
-    mean_intensity    the intensity that the intensity map is divided by, in I_UNIT
-    intensity_mean    mean of the intensity map over the box, in I_UNIT
+    mean_intensity    the intensity that the intensity map is divided by, in
+                      intensity_unit(config) (I_UNIT, or uK for a brightness
+                      temperature)
+    intensity_mean    mean of the intensity map over the box, in intensity_unit(config)
     intensity_per_slice  mean of the intensity map (after smoothing, without
-                      noise) over each slice, in I_UNIT
+                      noise) over each slice, in intensity_unit(config)
     box_size          side lengths of the box in Mpc/h
     k_G, P_G          the generator's Gaussian power spectrum table, in h/Mpc
                       and (Mpc/h)^3 (the same for every seed)
@@ -98,9 +106,10 @@ def run_reference(config, seed):
             "P_G": P_G,
         }
         if lim.run_pk["intensity"] or lim.run_pk["cross"]:
-            results["mean_intensity"] = lim.mean_intensity.to_value(I_UNIT)
-            results["intensity_mean"] = np.mean(lim.intensity_mesh).to_value(I_UNIT)
-            results["intensity_per_slice"] = np.mean(lim.intensity_mesh, axis=(1, 2)).to_value(I_UNIT)
+            unit = intensity_unit(config)
+            results["mean_intensity"] = lim.mean_intensity.to_value(unit)
+            results["intensity_mean"] = np.mean(lim.intensity_mesh).to_value(unit)
+            results["intensity_per_slice"] = np.mean(lim.intensity_mesh, axis=(1, 2)).to_value(unit)
         for tracer in TRACERS:
             if lim.run_pk[tracer]:
                 k, P0, P2 = lim.Pk_multipoles(tracer=tracer)
