@@ -1,4 +1,4 @@
-"""Tests of SIMPLE's sky subtraction on a fixed mesh (SIMPLE #14 or later).
+"""Tests of SIMPLE's sky subtraction on a fixed mesh (SIMPLE 231f89c, PR #14, or later).
 
 The "sky_subtracted_intensity" and "sky_subtracted_cross" power spectra use
 the intensity map minus an estimate of the sky background that the map itself

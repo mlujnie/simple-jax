@@ -33,9 +33,11 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
-   SIMPLE at b7dbdf2 (main after PR #12) or later, which bins P(k) with
-   means over the full FFT grid; the expectation here and all stored
-   references use that binning (see `validation/references/CHANGELOG.md`).
+   SIMPLE at 231f89c (main after PR #14) or later. b7dbdf2 (PR #12) made it
+   bin P(k) with means over the full FFT grid, which the expectation here and
+   all stored references use (see `validation/references/CHANGELOG.md`); #14
+   fixed `pk_3d_model`'s sky-subtracted models, which `test_sky_subtraction.py`
+   needs.
 2. In the same environment, run `pip install -e .` in this folder.
 
 The JAX code in `simple_jax/` needs a recent Python, so it cannot share
