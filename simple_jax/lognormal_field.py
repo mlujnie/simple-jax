@@ -49,7 +49,7 @@ import jax.numpy as jnp  # noqa: E402
 
 # Each random step of a mock takes its own key, fold_in(key(seed), stage), so
 # that adding a step never changes the numbers of another. Never renumber
-# (1 is the luminosity draw in simple_jax.catalog).
+# (1 is reserved for the luminosity draw of simple_jax.catalog, PR #25).
 GAUSSIAN_MODES_STAGE = 2
 
 

@@ -70,12 +70,16 @@ def modes(code, grid, seed=0):
 
 
 def cpp_k_correct(shape):
-    """False on the half-grid modes where the C++ code uses a wrong |k| (see
-    the module docstring): x or y index (n -+ 1)/2 of an odd n."""
+    """False on the half-grid modes that may have a wrong |k| in the C++ code
+    (see the module docstring): x or y index (n - 1)/2 of an odd n, and on the
+    planes of planes() also index (n + 1)/2, which gets the conjugate of a
+    wrong-k mode when its partner has the smaller flat index."""
     ok = np.ones((shape[0], shape[1], shape[2] // 2 + 1), bool)
     for axis in (0, 1):
         if shape[axis] % 2:
-            ok[(slice(None),) * axis + (slice(shape[axis] // 2, shape[axis] // 2 + 2),)] = False
+            i = (slice(None),) * axis
+            ok[i + (shape[axis] // 2,)] = False
+            ok[i + (shape[axis] // 2 + 1,) + (slice(None),) * (1 - axis) + (planes(shape),)] = False
     return ok
 
 
@@ -111,13 +115,20 @@ def full_grid_sum(P, shape):
 def test_grid():
     """The grid and box from lf.grid are the C++ code's (n read from the
     header of its density file). The largest |k| of lf.wavenumbers is that of
-    the frequencies n_i // 2 along each axis: an odd axis has none above
+    the frequencies n_i // 2 along each axis, and along each axis of the odd
+    grid |k| / k_F is |frequency| index by index: an odd axis has none above
     (n - 1)/2, unlike in the C++ code."""
     for grid in ["cubic", "odd"]:
         shape, box, _, _, ref = setup(grid)
         assert shape == ref["delta_g"].shape
         k_max = np.sqrt(np.sum((2 * np.pi / box * (np.array(shape) // 2))**2))
         assert lf.wavenumbers(shape, box).max() == pytest.approx(k_max, rel=1e-14)
+    # |k| along each axis of the odd grid, index by index, in units of k_F
+    shape, box = setup("odd")[:2]
+    k = lf.wavenumbers(shape, box)
+    assert np.allclose(k[:, 0, 0] * box[0] / (2 * np.pi), [0, 1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1], rtol=1e-14)
+    assert np.allclose(k[0, :, 0] * box[1] / (2 * np.pi), [0, 1, 2, 3, 4, 4, 3, 2, 1], rtol=1e-14)
+    assert np.allclose(k[0, 0, :] * box[2] / (2 * np.pi), [0, 1, 2, 3, 4, 5], rtol=1e-14)
     assert np.array_equal(setup("odd")[1], [130, 73.125, 89.375])  # 8.125 Mpc/h cells
 
 
@@ -230,7 +241,8 @@ def test_grid_variance():
 
 def test_lognormal_transform():
     """ln(1 + delta) = G - sigma^2/2 cell by cell, with sigma^2 the variance of
-    this G; and the grid mean of delta is 0 within its scatter over 50 seeds
+    this G, so 1 + delta is lognormal since G is Gaussian (no separate PDF
+    test); and the grid mean of delta is 0 within its scatter over 50 seeds
     (t test)."""
     shape, box, P_g, P_m, _ = setup("cubic")
     G = lf.gaussian_field(lf.gaussian_modes(0, shape, box, P_g, P_m)[0], shape, box)

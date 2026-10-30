@@ -53,4 +53,5 @@ with, and why.
   Mpc/h, seed 12345) and on a 16 x 9 x 11 grid (box 130 x 70 x 85 Mpc/h,
   nmax 16, seed 678; G~_m stored too). lognormal_galaxies bb7334c with
   validation/generator/dump_intermediates.patch, built with g++ 13.3.0, GSL
-  2.7.1, FFTW 3.3.10; made by validation/generator/make_field_reference.py.
+  2.7.1, FFTW 3.3.10; made by validation/generator/make_field_reference.py
+  at simple-jax dc9bb02.
