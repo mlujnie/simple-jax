@@ -140,6 +140,7 @@ def test_correlation_function_matches_cpp():
     ref = cpp_tables()
     (r, xi), _, _ = gp.gaussian_power_tables(K_IN, P_IN, BIAS)
     assert np.array_equal(r, ref["r"])
+    assert np.array_equal(xi, gp.round_5_digits(xi))  # xi is written with 5 digits, as E16.5
     envelope = np.maximum.accumulate(np.abs(ref["xi"][::-1]))[::-1]  # max |xi(r' >= r)|
     on = r < 500
     assert np.all(np.abs(xi - ref["xi"])[on] <= 1e-2 * envelope[on])

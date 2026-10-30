@@ -23,8 +23,10 @@ programs, as Maja decided (2026-10-30):
   R_MAX = 10^4 Mpc/h (SIMPLE's rmax), and computes P_G at K_TABLE,
   k_i = 10^(-3.5 + 0.01 i) h/Mpc, i = 0..600. Rows with P_G <= 0 are dropped.
 
-Only the integration method differs. The C++ code uses Ooura's
-double-exponential rule for oscillatory integrals (intdeo, tolerance 1e-8).
+Only the integration method differs (and pi: compute_xi.f90 uses
+3.1415926535 in 2 pi^2, which moves xi by 6e-11; this module uses np.pi).
+The C++ code uses Ooura's double-exponential rule for oscillatory integrals
+(intdeo, tolerance 1e-8).
 With the sharp cuts at K_CUT and R_MAX it is off by up to ~1e-3 (checked
 against scipy's QUADPACK for config 1, see the tests). Here both integrals are
 done with FFTLog (Hamilton 2000, MNRAS 312, 257, arXiv:astro-ph/9905191,
