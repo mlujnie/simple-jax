@@ -1,0 +1,68 @@
+Dump the Gaussian modes and the galaxy density of lognormal_galaxies, for the
+simple-jax generator tests (validation/generator/make_field_reference.py).
+
+Applies to lognormal_galaxies, branch intensity-mapping, commit bb7334c
+(https://bitbucket.org/komatsu5147/lognormal_galaxies/), from its top folder:
+
+    git apply /path/to/simple-jax/validation/generator/dump_intermediates.patch
+
+If the environment variable LNG_DUMP_DIR is set, gen_Poisson_mock_LogNormal
+writes three files into that folder, as float64 in C order without a header:
+
+    modes_g.bin   the galaxy Gaussian modes G~_g(k) before the c2r FFT,
+                  n0 x n1 x (n2/2 + 1) complex numbers as (re, im) pairs
+    modes_m.bin   the matter Gaussian modes G~_m(k), the same way
+    delta_g.bin   the galaxy density delta_g(x) after the exp, n0 x n1 x n2
+
+Otherwise the program runs exactly as before. The matter density delta_m(x)
+needs no patch: the program writes it with output_matter = 1.
+
+diff --git a/generate_Poisson/gen_Poisson_mock_LogNormal.cpp b/generate_Poisson/gen_Poisson_mock_LogNormal.cpp
+index 69c76c6..4807338 100644
+--- a/generate_Poisson/gen_Poisson_mock_LogNormal.cpp
++++ b/generate_Poisson/gen_Poisson_mock_LogNormal.cpp
+@@ -81,6 +81,7 @@ void calc_pkvalues(double *pkvalue, double *mpkvalue, double *cpkvalue,
+ void calc_deltak(double pkG, double mpkG, double cpkG, double factor,
+ 				 double *deltak, double *deltamk, const gsl_rng *r);
+ void interpolation(string ifname, int ndata, gsl_spline *pk);
++void dump(const char *name, double *data, long long nrows, int nrow, int stride); // simple-jax
+ 
+ int main(int argc, char *argv[])
+ {
+@@ -442,6 +443,9 @@ int main(int argc, char *argv[])
+ 
+ 	// free random generator
+ 	gsl_rng_free(r);
++	// simple-jax: the Gaussian modes, n0 x n1 x cn2 complex (re, im)
++	dump("modes_g.bin", (double *)deltak, (long long)n0 * n1, 2 * cn2, 2 * cn2);
++	dump("modes_m.bin", (double *)deltamk, (long long)n0 * n1, 2 * cn2, 2 * cn2);
+ 	cout << "Finished generating mock density field." << endl;
+ 
+ 	/*-------------------------------------------------------------------------*/
+@@ -523,6 +527,9 @@ int main(int argc, char *argv[])
+ 		}
+ 	}
+ 
++	// simple-jax: the galaxy density delta_g, n0 x n1 x n2
++	dump("delta_g.bin", deltar, (long long)n0 * n1, n2, cn22);
++
+ 	cout << "density maximum = " << deltar_max << endl;
+ 	cout << "density minimum = " << deltar_min << endl;
+ 	avg_dr = avg_dr / (long double)(Ntotal);
+@@ -1031,3 +1038,16 @@ void calc_pkvalues(double *pkvalue, double *mpkvalue, double *cpkvalue,
+ 	}
+ }
+ 
++// simple-jax: if the environment variable LNG_DUMP_DIR is set, write nrows
++// rows of nrow doubles, the rows stride doubles apart in data, to the file
++// $LNG_DUMP_DIR/name, as float64 in C order without a header.
++void dump(const char *name, double *data, long long nrows, int nrow, int stride)
++{
++	const char *dir = getenv("LNG_DUMP_DIR");
++	if (dir == NULL)
++		return;
++	ofstream out((string(dir) + "/" + name).c_str(), ios::binary);
++	for (long long i = 0; i < nrows; i++)
++		out.write((char *)&data[i * stride], sizeof(double) * nrow);
++	out.close();
++}
