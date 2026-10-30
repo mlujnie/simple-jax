@@ -247,27 +247,14 @@ def pk_3d_model_multipoles(expected, tracer, tmp_path, noise):
     return unit * P0, unit * P2
 
 
-def mark_single_redshift_model(request, expected, tracer):
-    """SIMPLE's pk_3d_model (fb42ed3) ignores single_redshift: its intensity and
-    cross models weight each slice with the mean intensity at the slice's
-    redshift, while every galaxy is at the box's redshift. For the
-    single_redshift config this changes the intensity model by up to 10% and
-    the cross model by up to 3%, so these comparisons are expected to fail
-    until SIMPLE is fixed (strict, so that a fix shows up as a failure here)."""
-    if expected["config"] == "single_redshift" and tracer != "n_gal":
-        request.applymarker(pytest.mark.xfail(
-            strict=True, reason="pk_3d_model ignores single_redshift (SIMPLE fb42ed3)"))
-
-
 @pytest.mark.fast
 @pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
-def test_signal_matches_pk_3d_model(request, expected, tracer, tmp_path):
+def test_signal_matches_pk_3d_model(expected, tracer, tmp_path):
     # SIMPLE's own model, without noise, must give the expectation above.
     # The two differ only in the mean intensity and density of a slice:
     # SIMPLE takes them at the slice centre, intensity.py averages them over
     # the slice. For the undetected intensity, which falls by a factor 3.3
     # across the box, this changes P by 6e-5; elsewhere by less than 3e-5.
-    mark_single_redshift_model(request, expected, tracer)
     P0, P2 = pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False)
     E0, E2 = expected[f"{tracer}_P0"], expected[f"{tracer}_P2"]
     tolerance = 1e-4 if expected["config"] == "realspace_paper_small_undetected" else 3e-5
@@ -277,12 +264,11 @@ def test_signal_matches_pk_3d_model(request, expected, tracer, tmp_path):
 
 @pytest.mark.fast
 @pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
-def test_noise_matches_pk_3d_model(request, expected, tracer, tmp_path):
+def test_noise_matches_pk_3d_model(expected, tracer, tmp_path):
     # The same for SIMPLE's noise (Poisson, and pixel noise for the
     # intensity). With a mask, the intensity and cross noise go through the
     # window after the k_perp = 0 modes are removed, as in the estimator
     # (SIMPLE b059471, PR #11, or later).
-    mark_single_redshift_model(request, expected, tracer)
     P0, P2 = np.subtract(pk_3d_model_multipoles(expected, tracer, tmp_path, noise=True),
                          pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False))
     E0, E2 = expected[f"noise_{tracer}_P0"], expected[f"noise_{tracer}_P2"]
