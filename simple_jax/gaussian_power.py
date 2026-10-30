@@ -27,14 +27,15 @@ Only the integration method differs. The C++ code uses Ooura's
 double-exponential rule for oscillatory integrals (intdeo, tolerance 1e-8).
 With the sharp cuts at K_CUT and R_MAX it is off by up to ~1e-3 (checked
 against scipy's QUADPACK for config 1, see the tests). Here both integrals are
-done with FFTLog (Hamilton 2000, MNRAS 312, 257), which agrees with QUADPACK
-to ~1e-7 (relative, in xi below r = 100 Mpc/h and in P_G on the k range of
-config 1's grid). Above r ~ 100 Mpc/h the FFTLog grid does not resolve the
-oscillation cos(K_CUT r) that the cut adds to xi; for config 1 this leaves an
-absolute error below ~1e-8 in xi, at the level of the C++ code's own error.
-The tables are computed once per input P(k), outside the random
-loop, so this module uses numpy and scipy in float64: JAX has no complex
-log-gamma and no cubic spline, and speed does not matter here.
+done with FFTLog (Hamilton 2000, MNRAS 312, 257, arXiv:astro-ph/9905191,
+appendix). For config 1 it agrees with QUADPACK to 1e-7 in P_G on the k range
+of the grid, and in xi to 1e-8 relative below r = 10 Mpc/h and to 7e-10
+absolute up to r = 1000 Mpc/h. Above 1000 Mpc/h, where |xi| < 1e-8, the two
+differ by up to 5e-10 (which one is closer is not known); this moves P_G by
+2e-5 on the grid's k range. The tables are
+computed once per input P(k), outside the random loop, so this module uses
+numpy and scipy in float64: JAX has no complex log-gamma and no cubic spline,
+and speed does not matter here.
 
 FFTLog. Both integrals are G(y) = int_0^inf F(x) j0(xy) dx/x, with
 F(k) = k^3 P(k) / (2 pi^2) for xi(r), and F(r) = 4 pi r^3 ln(1 + b^2 xi(r))
@@ -72,7 +73,7 @@ K_CUT = 100.0  # h/Mpc; P(k) = 0 above (compute_xi.f90, kmax_ov_h)
 R_MAX = 1e4  # Mpc/h; xi(r) = 0 above (SIMPLE's rmax for calc_pkG)
 R_TABLE = 10.0**(-3.5 + 8 * np.arange(1, 1001) / 1000)  # r_j of compute_xi.f90
 K_TABLE = 10.0**(0.01 * np.arange(601) - 3.5)  # k_i of calc_pkG.cpp
-SUB = 128  # FFTLog points per step of the output table
+SUB = 512  # FFTLog points per step of the output table
 DECADES = 8  # the FFTLog grid spans this many decades on each side of the table's centre
 
 

@@ -63,11 +63,11 @@ def test_hankel_gaussian_pair():
 def test_correlation_function_sharp_cut():
     """For P = 1 up to K_CUT and 0 above, xi(r) = (sin Kr - Kr cos Kr) / (2 pi^2 r^3).
     This checks the half weight at the cut: a cut half a grid step off moves
-    xi(r -> 0) = K^3 / (6 pi^2) by 2e-4. The FFTLog error on the oscillation
-    cos(K_CUT r) that the cut adds grows as r^2 (1e-5 of its amplitude
-    K_CUT / (2 pi^2 r^2) at r = 1 Mpc/h, 1e-2 at 20 Mpc/h), so the test stops
-    at 1 Mpc/h. In config 1, P(K_CUT) = 1.2e-4 (Mpc/h)^3, so there the
-    oscillation is below 6e-4 / r^2 and the error below ~1e-8 at all r."""
+    xi(r -> 0) = K^3 / (6 pi^2) by 5e-5. The FFTLog error on the oscillation
+    cos(K_CUT r) that the cut adds grows as r^2 (5e-7 of its amplitude
+    K_CUT / (2 pi^2 r^2) below r = 1 Mpc/h, 5e-4 at 20 Mpc/h), so the test
+    stops at 1 Mpc/h. In config 1, P(K_CUT) = 1.2e-4 (Mpc/h)^3, so there the
+    oscillation is below 6e-4 / r^2 and the error below 1e-9 at all r."""
     k_in = np.geomspace(1e-6, 1e4, 1000)
     xi = gp.correlation_function(k_in, np.ones_like(k_in))
     Kr = gp.K_CUT * gp.R_TABLE
@@ -93,15 +93,15 @@ def test_gaussian_power_sharp_cut():
     """For ln(1 + b^2 xi) = A up to R_MAX and 0 above,
     P_G(k) = 4 pi A (sin kR - kR cos kR) / k^3 with R = 10^4 Mpc/h. This checks
     the cut at R_MAX, as the sharp-cut test of xi does for K_CUT. The test
-    stops at kR = 100 (k = 0.01 h/Mpc), as that one does. Its error is 2.4e-9
-    of the envelope; without the half weight at R_MAX it would be 6e-7 (the
+    stops at kR = 100 (k = 0.01 h/Mpc), as that one does. Its error is 1.6e-10
+    of the envelope; without the half weight at R_MAX it would be 1.6e-7 (the
     weight matters little here, since j0(kR) is small for kR > 3)."""
     A, b, R = 0.1, 1.5, 1e4
     k, P_G = gp.gaussian_power(gp.R_TABLE, np.full(1000, np.expm1(A) / b**2), b)
     exact = 4 * np.pi * A * (np.sin(k * R) - k * R * np.cos(k * R)) / k**3
     envelope = 4 * np.pi * A * R**2 / k**2  # amplitude of the oscillation
     on = k < 0.01
-    assert np.all(np.abs(P_G - exact)[on] <= 1e-7 * (np.abs(exact) + envelope)[on])
+    assert np.all(np.abs(P_G - exact)[on] <= 2e-8 * (np.abs(exact) + envelope)[on])
 
 
 def test_matches_quadpack():
