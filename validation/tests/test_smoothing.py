@@ -49,14 +49,17 @@ of SIMPLE's get_sky_background, D = 2 J_1(k_perp R) / (k_perp R) with R =
 (1 + z) D_A(z) theta for a footprint of angle theta, is checked like the
 smoothing above.
 
+A last, JAX-only test checks the wave vectors and apply_filter on a small
+mesh that is not cubic and has an odd last axis, as the paper grid has.
+
 SIMPLE makes its meshes in single precision (float32). On these meshes
 |I~_smoothed - D I~| is at most 1.5e-5 of the rms of |I~| (measured for each
-case below), and 4.8e-5 for the sky-background top-hat, so the test uses 2e-4. Wrong filters give 0.7 or more: a
-Gaussian D without the 1/2, the LOS on the wrong axis, the top-hat's |sinc|
-or a top-hat twice as wide. Smoothing lengths too large by 0.1% give 1.9e-3
-or more, and by 0.03% give 5.7e-4 or more; a top-hat radius R too large by
-0.1% gives 3.0e-3. The JAX code is in float64, deviates by at most 5.4e-14
-and is tested to 1e-10.
+case below), and 4.8e-5 for the sky-background top-hat, so the test uses
+2e-4. Wrong filters give 0.7 or more: a Gaussian D without the 1/2, the LOS
+on the wrong axis, the top-hat's |sinc| or a top-hat twice as wide.
+Smoothing lengths too large by 0.1% give 1.9e-3 or more, and by 0.03% give
+5.7e-4 or more; a top-hat radius R too large by 0.1% gives 3.0e-3. The JAX
+code is in float64, deviates by at most 5.4e-14 and is tested to 1e-10.
 """
 import astropy.constants as const
 import astropy.units as u
@@ -110,7 +113,8 @@ def smoothing_lengths(case):
     Mpch = u.Mpc / h
     s_par, s_perp = 0.0, 0.0
     if config["do_spectral_smooth"]:
-        s_par = (const.c * config["dlambda"] / (config["lambda_restframe"] * cosmo.H(z))).to_value(Mpch)
+        s_par = const.c * config["dlambda"] / (config["lambda_restframe"] * cosmo.H(z))
+        s_par = s_par.to_value(Mpch)
     if config["do_angular_smooth"]:
         sigma_beam = config["sigma_beam"].to_value(u.rad)
         s_perp = ((1 + z) * cosmo.angular_diameter_distance(z) * sigma_beam).to_value(Mpch)
@@ -270,9 +274,11 @@ def test_sky_background_tophat(code):
         smoothed = np.array(lim.get_sky_background(FOOTPRINT))
     else:
         smoothing = jax_smoothing()
+        import jax
         unsmoothed = counts_mesh()
         k_perp = smoothing.wavevectors(unsmoothed.shape, (BOX,) * 3)[1]
-        D = smoothing.angular_tophat_filter(k_perp, smoothing.sigma_perp(FOOTPRINT.to_value(u.rad), z, D_A))
+        R_jax = smoothing.sigma_perp(FOOTPRINT.to_value(u.rad), z, D_A)
+        D = jax.jit(smoothing.angular_tophat_filter)(k_perp, R_jax)  # works under jit
         smoothed = np.asarray(smoothing.apply_filter(unsmoothed, D))
     x = wavevectors()[1] * R
     D = 2 * j1(x) / np.where(x > 0, x, 1.0)
@@ -300,3 +306,21 @@ def test_pk_3d_model_damping(case, tmp_path):
     k_par, k_perp = wavevectors()
     D_sq = model.D_sq_par_of_k(k_par, model.s_par) * model.D_sq_perp_of_k(k_perp, model.s_perp)
     np.testing.assert_allclose(D_sq, expected_D(case, k_par, k_perp)**2, rtol=1e-10, atol=1e-12)
+
+
+def test_jax_non_cubic_odd_mesh():
+    """wavevectors and apply_filter on an 8 x 6 x 5 mesh in a 40 x 30 x 50
+    (Mpc/h)^3 box, against numpy's FFT frequencies, for a random field."""
+    smoothing = jax_smoothing()
+    N, box = (8, 6, 5), (40.0, 30.0, 50.0)
+    kx, ky = [2 * np.pi * np.fft.fftfreq(n, d=l / n) for n, l in zip(N[:2], box[:2])]
+    kz = 2 * np.pi * np.fft.rfftfreq(N[2], d=box[2] / N[2])
+    kx, ky, kz = np.meshgrid(kx, ky, kz, indexing="ij")
+    k_par, k_perp = [np.broadcast_to(k, kx.shape) for k in smoothing.wavevectors(N, box)]
+    np.testing.assert_allclose(k_par, np.abs(kx), rtol=1e-14)
+    np.testing.assert_allclose(k_perp, np.sqrt(ky**2 + kz**2), rtol=1e-14)
+    field = np.random.default_rng(2).normal(size=N)
+    D = np.exp(-(kx * 3.0)**2 / 2 - (ky**2 + kz**2) * 5.0**2 / 2)  # s_par = 3, s_perp = 5
+    smoothed = np.asarray(smoothing.apply_filter(field, smoothing.aniso_filter_gaussian(
+        *smoothing.wavevectors(N, box), 3.0, 5.0)))
+    check_filter(field, smoothed, D, TOL["jax"])
