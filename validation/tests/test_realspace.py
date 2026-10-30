@@ -266,7 +266,8 @@ def pk_3d_model_multipoles(expected, tracer, tmp_path, noise):
 # 53 and 42 %, and the intensity noise raises a TypeError (min_flux is None).
 # Not to be fixed in SIMPLE (decided 2026-10-30: limit_ngal is hardly used);
 # strict, so that they fail if SIMPLE changes this.
-LIMIT_NGAL_MODEL = pytest.mark.xfail(strict=True, reason="pk_3d_model ignores limit_ngal (won't fix)")
+LIMIT_NGAL_MODEL = pytest.mark.xfail(strict=True, raises=(AssertionError, TypeError),
+                                     reason="pk_3d_model ignores limit_ngal (won't fix)")
 
 
 @pytest.mark.fast
