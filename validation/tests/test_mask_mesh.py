@@ -209,6 +209,32 @@ def test_mask_mesh(kind, code):
             assert error < TOL[code], (tracer, l, error)
 
 
+@pytest.mark.parametrize("code", CODES)
+def test_empty_slice(code):
+    """A slice with n_mean = 0 gives 0 / 0 in its empty cells and x / 0 in the
+    others; all of them are set to 0. The other slices are W (n_gal / n_mean - 1)."""
+    n_mean = 0.02 * n_mean_factor()
+    n_mean[5] = 0.0
+    n_gal = n_mean[:, None, None] * fixed_field("white noise")
+    n_gal[5] = 0.01 * (np.arange(N * N).reshape(N, N) % 2)  # half the cells empty
+    W = mask()
+    with np.errstate(divide="ignore", invalid="ignore"):
+        expected = W * (n_gal / n_mean[:, None, None] - 1)
+    expected[5] = 0.0
+    if code == "jax":
+        prepare = pytest.importorskip("simple_jax.prepare")  # skips the test if JAX is not installed
+        delta = np.asarray(prepare.prepared_n_gal(n_gal, n_mean, W))
+    else:
+        simple = pytest.importorskip("simple.simple")  # skips the test if SIMPLE is not installed
+        lim = simple.LognormalIntensityMock(dict(CONFIG))
+        lim.mean_ngal_per_redshift_mesh = n_mean[:, None, None] * u.Mpc**-3
+        lim.n_gal_mesh = n_gal * u.Mpc**-3
+        with np.errstate(divide="ignore", invalid="ignore"):
+            lim._get_prepared_n_gal_mesh()
+        delta = np.array(lim.prepared_n_gal_mesh_ft.c2r())
+    assert np.max(np.abs(delta - expected)) < TOL[code] * np.sqrt(np.mean(expected**2))
+
+
 def jax_injected_fields(config_name):
     """simple_jax's prepared intensity and galaxy maps from the stored meshes
     and noise of the injected catalog, its mean intensity in I_UNIT and the
