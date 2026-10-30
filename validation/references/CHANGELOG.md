@@ -40,6 +40,21 @@ with, and why.
   z, flux, detection and cell, the intensity and n_gal meshes and P(k). For
   float-precision comparisons of a pipeline (tests/test_injection.py). Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-30 generator_tables_realspace_unsmoothed: first reference, the
+  xi(r) table of compute_xi and the P_G(k) tables of calc_pkG (galaxies,
+  b = 1.5, and matter, b = 1) for validation/inputs/example_pk.dat, with the
+  arguments SIMPLE fb42ed3 passes. lognormal_galaxies bb7334c, built with
+  gfortran and g++ 13.3.0, GSL 2.7.1, FFTW 3.3.10. The galaxy table is
+  bit-identical to k_G, P_G in realspace_unsmoothed.h5.
+- 2026-10-30 generator_fields: first reference, the Gaussian modes G~_g
+  (rfft half grid, before the c2r FFT) and the densities delta_g and delta_m
+  of gen_Poisson_mock_LogNormal, use_cpkG = 0, with the P_G tables of
+  generator_tables_realspace_unsmoothed.h5, on config 1's 64^3 grid (512
+  Mpc/h, seed 12345) and on a 16 x 9 x 11 grid (box 130 x 70 x 85 Mpc/h,
+  nmax 16, seed 678; G~_m stored too). lognormal_galaxies bb7334c with
+  validation/generator/dump_intermediates.patch, built with g++ 13.3.0, GSL
+  2.7.1, FFTW 3.3.10; made by validation/generator/make_field_reference.py
+  at simple-jax dc9bb02.
 - 2026-10-30 pk_model_realspace_unsmoothed, _realspace_masked,
   _realspace_paper_small_all, _detected, _undetected and
   _sky_subtracted_tophat: first references of SIMPLE's `pk_3d_model`

@@ -42,7 +42,7 @@ jobs:
         if: matrix.python == '3.12'
         run: |
           uv pip install -e ".[jax]"
-          .venv/bin/python -c "import jax, simple_jax.power_spectrum, simple_jax.cosmology; print('jax', jax.__version__)"
+          .venv/bin/python -c "import jax, simple_jax.power_spectrum, simple_jax.cosmology, simple_jax.catalog, simple_jax.mean_intensity; print('jax', jax.__version__)"
 
       # SIMPLE itself is not installed, so the tests that need it are skipped.
       - name: Run the fast tests
