@@ -20,6 +20,8 @@ grid-lognormal P_LN (see grid_lognormal_pk). The mean intensities are computed
 here without SIMPLE's code, so that the mean of SIMPLE's intensity map can be
 tested against them.
 """
+import os
+
 import astropy.constants as const
 import astropy.units as u
 import numpy as np
@@ -76,22 +78,48 @@ def luminosity_moments(config):
 def luminosity_limits(config, z, selection):
     """The range [L_low, L_high] in erg/s of the galaxies of a selection
     ('all', 'detected' or 'undetected') at redshifts z. SIMPLE detects a
-    galaxy if its flux L / (4 pi D_L^2) is above min_flux at its redshift, so
-    the limit is L_lim = 4 pi D_L(z)^2 min_flux(z). min_flux is a table of
-    redshift and min_flux, interpolated linearly and constant beyond its ends,
-    as in SIMPLE."""
+    galaxy if its flux L / (4 pi D_L^2) is above the flux limit S_lim at its
+    redshift, so the limit is L_lim = 4 pi D_L(z)^2 S_lim(z) (see flux_limit)."""
     if selection == "all":
         return 0 * z, np.inf + 0 * z
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
-    table = Table.read(config["min_flux"], format="ascii.ecsv")
-    S = table["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2)
-    min_flux = interp1d(table["redshift"], S, bounds_error=False, fill_value=(S[0], S[-1]))
-    L_lim = 4 * np.pi * cosmo.luminosity_distance(z).to_value(u.cm) ** 2 * min_flux(z)
+    L_lim = 4 * np.pi * cosmo.luminosity_distance(z).to_value(u.cm) ** 2 * flux_limit(config, cosmo)(z)
     if selection == "detected":
         return L_lim, np.inf + 0 * z
     if selection == "undetected":
         return 0 * z, L_lim
     raise ValueError(f"unknown galaxy selection {selection!r}")
+
+
+def flux_limit(config, cosmo):
+    """The flux limit S_lim(z) in erg/s/cm^2 of the config, as a function of z.
+
+    min_flux    a table of redshift and min_flux, interpolated linearly and
+                constant beyond its ends, as in SIMPLE
+    limit_ngal  a target density n_lim of detected galaxies (a number): one
+                S_lim for the whole box, such that the density of galaxies
+                with L > 4 pi D_L(z)^2 S_lim, averaged over the box, is n_lim.
+                SIMPLE averages over the slice centres instead, which
+                changes the mean by 3e-6 for realspace_limit_ngal
+    """
+    if "min_flux" in config:
+        table = Table.read(config["min_flux"], format="ascii.ecsv")
+        S = table["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2)
+        return interp1d(table["redshift"], S, bounds_error=False, fill_value=(S[0], S[-1]))
+    if os.path.isfile(str(config["limit_ngal"])):  # SIMPLE also takes a table of z
+        raise NotImplementedError("limit_ngal as a table of redshift")
+    n_lim = evaluate(config["limit_ngal"], cosmo).to_value(u.Mpc**-3)
+    moments = luminosity_moments(config)
+    # 4 pi D_L^2 at points spread evenly over the box, in cm^2
+    area = 4 * np.pi * cosmo.luminosity_distance(slice_redshifts(config, cosmo)).to_value(u.cm) ** 2
+
+    def excess(ln_S):  # box mean of n(>L_lim) minus n_lim, falls with S
+        return np.mean(moments(area * np.exp(ln_S), np.inf)[0]) - n_lim
+    # between a limit below Lmin everywhere (n = n(>Lmin)) and one above 1e10 Lmin (n = 0)
+    L_min = evaluate(config["Lmin"]).to_value(u.erg / u.s)
+    S_lim = np.exp(brentq(excess, np.log(L_min / area.max()), np.log(1e10 * L_min / area.min()),
+                          xtol=1e-12))
+    return lambda z: S_lim + 0 * np.asarray(z)
 
 
 def slice_redshifts(config, cosmo, n_sub=32):

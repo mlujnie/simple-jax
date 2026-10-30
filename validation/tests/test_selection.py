@@ -236,9 +236,11 @@ def test_probabilistic_selection(tmp_path, backend, RSD, use_indices):
 def test_limit_ngal_number():
     # The derived S_lim gives the target density on average over the 64 slice
     # redshifts, to 4.4e-4 for targets of 0.01 to 0.5 times n(>Lmin)
-    # (measured). This is probably SIMPLE's linear interpolation of n between
-    # 20 trial limits, since its integral of phi(L) agrees with
-    # luminosity_moments to 1.3e-5. A target of 0.1 n(>Lmin) is tested to 2e-3.
+    # (measured). For realspace_limit_ngal (target 0.48 n(>Lmin)) the offset
+    # is 3.3e-4: 2.4e-4 from SIMPLE's trapezoid integral of phi(L) on 1000
+    # log-spaced L from L_lim(z) to Lmax and 9e-5 from its linear
+    # interpolation of n between 20 trial limits (simple-jax #42).
+    # A target of 0.1 n(>Lmin) is tested to 2e-3.
     n_lim = 0.1 * n_above(LMIN)
     n_gal = 10**6
     lim = make_mock(n_gal, limit_ngal=n_lim / u.Mpc**3)
