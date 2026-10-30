@@ -95,3 +95,13 @@ with, and why.
   realspace_paper_small_detected with limit_ngal = 4e-3 Mpc^-3 instead of
   the flux-limit table, for tests/test_realspace.py. Python 3.8.20, numpy
   1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-30 generator_velocities: first reference, the velocity grids v(x)
+  (km/s, n0 x n1 x n2 x 3) of gen_Poisson_mock_LogNormal with
+  output_velocity = 1 on the two grids of generator_fields.h5 (same P_G
+  tables and seeds; its delta_m is checked to be bitwise the stored one),
+  with the f(k) table of eisensteinhubaonu/compute_pk for config 1
+  (Planck18, z = 2.2245) and SIMPLE's aH = 103.187 km/s/(Mpc/h), both
+  stored in the file. lognormal_galaxies bb7334c (with
+  dump_intermediates.patch applied, which does not change v), built with
+  g++ 13.3.0, gfortran 13.3.0, GSL 2.7.1, FFTW 3.3.10; made by
+  validation/generator/make_velocity_reference.py at simple-jax 3344946.
