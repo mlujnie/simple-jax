@@ -21,10 +21,11 @@ simple_jax.power_spectrum.bin_multipoles.
 
 One deviation from SIMPLE: for the cross power with top-hat smoothing along
 the line of sight, SIMPLE's get_cross_model and get_cross_noise use
-|D| = sqrt(D_sq_par D_sq_perp), although SIMPLE smooths the map with the
-signed sinc(k_par s_par / 2). Here D keeps its sign, as the smoothed map
-has it. The two differ only where k_par s_par > 2 pi, which is beyond the
-Nyquist frequency unless s_par is more than two cells.
+|D| = sqrt(D_sq_par D_sq_perp) up to SIMPLE 5b792a5 (being fixed in SIMPLE),
+although SIMPLE smooths the map with the signed sinc(k_par s_par / 2). Here
+D keeps its sign, as the smoothed map has it. The two differ only where
+k_par s_par > 2 pi, which is beyond the Nyquist frequency unless s_par is
+more than two cells.
 
 Not translated: the noise (the next step), model_shot_noise (random), D_cic
 (not used by any of SIMPLE's models), the output file and the units.
