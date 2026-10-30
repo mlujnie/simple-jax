@@ -135,19 +135,27 @@ def test_flux_limit_mesh(RSD, use_indices):
     assert not lim.cat["detected"][-1]
 
 
-def test_probabilistic_selection(tmp_path):
+@pytest.mark.parametrize("RSD", [False, True], ids=["real space", "RSD"])
+@pytest.mark.parametrize("use_indices", [False, True], ids=["positions", "indices"])
+def test_probabilistic_selection(tmp_path, RSD, use_indices):
     # 10^5 galaxies with flux ratios r = S / S_lim[cell] uniform in [0, 3],
     # binned in r. The table p(r) runs from p = 0.1 at r = 0.5 to 0.9 at
     # r = 2, so SIMPLE's p = 0 below and p = 1 above the table differ from
     # its end values. With p_i = p(r_i), the detected count in a bin has mean
-    # sum p_i and variance sum p_i (1 - p_i).
+    # sum p_i and variance sum p_i (1 - p_i). The cells come from positions
+    # or stored indices, real or RSD, as in test_flux_limit_mesh: this branch
+    # has its own lookups of the cell.
     table = tmp_path / "selection_function.csv"
     table.write_text("flux_ratio,p\n0.5,0.1\n1.0,0.3\n1.5,0.6\n2.0,0.9\n")
     n_gal = 10**5
     rng = np.random.default_rng(5)
     mesh = rng.uniform(0.5, 1.5, size=(64, 64, 64)) * 1e-17
-    lim = make_mock(n_gal, min_flux=mesh * FLUX, selection_function=str(table))
-    ix, iy, iz = cells(lim, "Position").T
+    lim = make_mock(n_gal, min_flux=mesh * FLUX, selection_function=str(table), RSD=RSD)
+    lim.cat["RSD_Position"] = rng.uniform(0, 512, size=(n_gal, 3)) * lim.Mpch
+    position = "RSD_Position" if RSD else "Position"
+    ix, iy, iz = cells(lim, position).T
+    if use_indices:
+        lim.cat["RSD_indices" if RSD else "realspace_indices"] = cells(lim, position)
     r = rng.uniform(0, 3, n_gal)
     lim.cat["flux"] = r * mesh[ix, iy, iz] * FLUX
     # SIMPLE draws the detections from numpy's global random state
