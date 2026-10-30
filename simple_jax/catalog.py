@@ -1,22 +1,28 @@
-"""The catalog stage in JAX: each galaxy's redshift, RSD position, flux and cell.
+"""The catalog stage in JAX: each galaxy's redshift, RSD position,
+luminosity, flux and cell.
 
 A copy of SIMPLE b7dbdf2's assign_redshift_along_axis, the RSD lines of
-assign_redshift_along_axis and assign_single_redshift, assign_flux and
-get_galaxy_indices (simple/simple.py, simple/tools.pyx), including SIMPLE's
-interpolation tables, so that the results agree with SIMPLE's galaxy by
-galaxy. A single redshift means calling rsd and flux with z = z_mid. x is the
-line of sight (LOS), as SIMPLE's LOS = [1, 0, 0]; z_mid is the box's middle
-redshift and L_x its length along x:
+assign_redshift_along_axis and assign_single_redshift, assign_luminosity,
+assign_flux and get_galaxy_indices (simple/simple.py, simple/tools.pyx),
+including SIMPLE's interpolation tables, so that the results agree with
+SIMPLE's galaxy by galaxy. A single redshift means calling rsd and flux
+with z = z_mid. x is the line of sight (LOS), as SIMPLE's LOS = [1, 0, 0];
+z_mid is the box's middle redshift and L_x its length along x:
 
     dz      the half width with D(z_mid + dz) - D(z_mid - dz) = L_x, interpolated
             linearly over 1000 values of dz from 0 to z_mid
     z       z(D(z_mid - dz) + x), with z(D) interpolated linearly between n_x
             redshifts spaced evenly from z_mid - dz - 0.1 to z_mid + dz + 0.1,
-            n_x = number of cells along x (exact z differs by up to 9e-6 for 64 cells)
+            n_x = number of cells along x (the exact z differs by up to 8.7e-6
+            for config 1: 64 cells over 512 Mpc/h at z_mid = 2.2245)
     RSD     x + v_x (1 + z) / H(z) along x, and observed redshift (1 + z)(1 + v_x / c) - 1
     flux    L / (4 pi D_L(z)^2), with D_L interpolated linearly between 1000
             redshifts from the smallest to the largest z of the catalog
     cell    floor(x / cell length) in each axis, wrapped into the periodic box
+    L       drawn from dn/dlog10 L as SIMPLE's assign_luminosity: one cell out of
+            10^4 cells of equal width in log10 L from Lmin to Lmax (10^10 Lmin
+            if Lmax is infinite), with probability proportional to dn/dlog10 L
+            at its centre, then a uniform offset within the cell
 
 Unlike SIMPLE's interp1d, which raises an error outside its tables,
 jnp.interp clamps to the end values: a box longer than D(2 z_mid), or
@@ -24,12 +30,18 @@ positions beyond the 0.1 margin of the z(D) table, give wrong redshifts
 without an error. Likewise, SIMPLE refuses NaN or infinite positions, while
 cell_indices puts them in an arbitrary cell, so positions must be finite.
 
-D and D_L come from simple_jax.cosmology. Positions are in Mpc/h, velocities
-in km/s, luminosities in erg/s and fluxes in erg/s/cm^2.
+D and D_L come from simple_jax.cosmology. The random numbers come from
+jax.random, so a seed gives the same luminosities on every run with the same
+JAX version and platform, but not SIMPLE's (which uses numpy's generator).
+Across JAX versions only the distribution is kept (JAX's "API compatibility"
+page, section "Numerics and randomness"; jax 0.5.0 changed the values).
+Positions are in Mpc/h, velocities in km/s, luminosities in erg/s and fluxes
+in erg/s/cm^2.
 """
 import astropy.units as u
 import jax
 import numpy as np
+from scipy.interpolate import interp1d
 
 from simple_jax import cosmology
 
@@ -37,6 +49,9 @@ jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
 
 MPC_CM = u.Mpc.to(u.cm)  # one Mpc in cm
+# Each random step of a mock takes its own key, fold_in(key(seed), stage), so
+# that adding a step never changes the numbers of another. Never renumber.
+LUMINOSITY_STAGE = 1
 
 
 def redshift_along_los(x, z_mid, L_x, n_x, cosmo):
@@ -72,3 +87,28 @@ def cell_indices(position, N_mesh, box_size):
     """Index of the cell of each position (N, 3) in Mpc/h, wrapped into the box."""
     cell = jnp.asarray(box_size) / jnp.asarray(N_mesh)
     return jnp.floor(position / cell).astype(int) % jnp.asarray(N_mesh)
+
+
+def luminosity_cells(L_table, phi_table, Lmin, Lmax, n_cells=10000):
+    """SIMPLE's cells for the luminosity draw, in numpy: their centres in
+    log10 L, their probabilities and their width in log10 L. phi = dn/dL is
+    interpolated linearly in log L and log phi and extrapolated, as SIMPLE
+    does, and dn/dlog10 L = ln(10) L phi. L_table, Lmin and Lmax are in the
+    same unit, and draw_luminosity returns L in that unit (phi in any unit)."""
+    log_Lmax = np.log10(Lmax if np.isfinite(Lmax) else 1e10 * Lmin)
+    width = (log_Lmax - np.log10(Lmin)) / n_cells
+    centres = np.log10(Lmin) + (np.arange(n_cells) + 0.5) * width
+    keep = phi_table > 0
+    log_phi = interp1d(np.log10(L_table[keep]), np.log10(phi_table[keep]), fill_value="extrapolate")
+    probability = np.log(10) * 10 ** (centres + log_phi(centres))  # > 0, so no clip
+    return centres, probability / probability.sum(), width
+
+
+def draw_luminosity(key, n_gal, centres, probability, width):
+    """n_gal luminosities: a cell drawn with its probability, plus a uniform
+    offset within the cell, in log10 L (cells from luminosity_cells). key is
+    a jax.random key; a mock passes fold_in(key(seed), LUMINOSITY_STAGE)."""
+    key_cell, key_offset = jax.random.split(key)
+    log_L = jax.random.choice(key_cell, jnp.asarray(centres), (n_gal,), p=jnp.asarray(probability))
+    log_L = log_L + jax.random.uniform(key_offset, (n_gal,), minval=-width / 2, maxval=width / 2)
+    return 10**log_L
