@@ -160,6 +160,15 @@ def test_sigma(backend, kind, tmp_path, monkeypatch):
     np.testing.assert_allclose(draw(1), expected_sigma(kind), rtol=2e-6, atol=0)
 
 
+def test_jax_key():
+    # the JAX cube is drawn with its own key, fold_in(key(seed), NOISE_STAGE),
+    # so that it never repeats the numbers of another random step
+    jax = pytest.importorskip("jax")
+    from simple_jax import catalog, noise
+    key = jax.random.fold_in(jax.random.key(1), catalog.NOISE_STAGE)
+    assert np.array_equal(noise.noise_cube(1, 2.0, (4, 4, 4)), 2.0 * jax.random.normal(key, (4, 4, 4)))
+
+
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_slice_redshifts(backend):
     # the redshift of each slice's centre, at which a sigma(z) is evaluated:
