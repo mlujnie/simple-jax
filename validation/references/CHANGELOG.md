@@ -46,6 +46,15 @@ with, and why.
   arguments SIMPLE fb42ed3 passes. lognormal_galaxies bb7334c, built with
   gfortran and g++ 13.3.0, GSL 2.7.1, FFTW 3.3.10. The galaxy table is
   bit-identical to k_G, P_G in realspace_unsmoothed.h5.
+- 2026-10-30 generator_fields: first reference, the Gaussian modes G~_g
+  (rfft half grid, before the c2r FFT) and the densities delta_g and delta_m
+  of gen_Poisson_mock_LogNormal, use_cpkG = 0, with the P_G tables of
+  generator_tables_realspace_unsmoothed.h5, on config 1's 64^3 grid (512
+  Mpc/h, seed 12345) and on a 16 x 9 x 11 grid (box 130 x 70 x 85 Mpc/h,
+  nmax 16, seed 678; G~_m stored too). lognormal_galaxies bb7334c with
+  validation/generator/dump_intermediates.patch, built with g++ 13.3.0, GSL
+  2.7.1, FFTW 3.3.10; made by validation/generator/make_field_reference.py
+  at simple-jax dc9bb02.
 - 2026-10-30 rsd_full: first reference, SIMPLE fb42ed3, lognormal_galaxies
   bb7334c, simple-jax 994892e, seeds 101-150. realspace_paper_small_all with
   RSD, for tests/test_rsd.py. Same seeds as the config 3 references, and

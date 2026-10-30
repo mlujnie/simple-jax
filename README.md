@@ -33,9 +33,11 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
-   SIMPLE at b7dbdf2 (main after PR #12) or later, which bins P(k) with
-   means over the full FFT grid; the expectation here and all stored
-   references use that binning (see `validation/references/CHANGELOG.md`).
+   SIMPLE at 231f89c (main after PR #14) or later. b7dbdf2 (PR #12) made it
+   bin P(k) with means over the full FFT grid, which the expectation here and
+   all stored references use (see `validation/references/CHANGELOG.md`); #14
+   fixed `pk_3d_model`'s sky-subtracted models, which `test_sky_subtraction.py`
+   needs.
 2. In the same environment, run `pip install -e .` in this folder.
 
 The JAX code in `simple_jax/` needs a recent Python, so it cannot share
@@ -90,7 +92,12 @@ They are only remade on purpose (`--overwrite`), with a line in
     simple_jax/       the JAX port, so far:
       power_spectrum.py  monopole and quadrupole of P(k), as SIMPLE's Pk_multipoles
       cosmology.py       E(z), H(z), D(z) and D_L(z), as astropy's FlatLambdaCDM and FlatwCDM
-      catalog.py         each galaxy's redshift, RSD position, flux and cell, as SIMPLE's catalog stage
+      catalog.py         each galaxy's redshift, RSD position, luminosity, flux and cell, as SIMPLE's catalog stage
+      selection.py       flux-limit selection, as SIMPLE's apply_selection_function
+      smoothing.py       Gaussian, top-hat and sky top-hat smoothing of a mesh, as SIMPLE's filters
+      gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
+      mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
+      lognormal_field.py  the Gaussian modes and the lognormal density field, as lognormal_galaxies
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
@@ -113,4 +120,6 @@ They are only remade on purpose (`--overwrite`), with a line in
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
                     the mask, the smooth flux limit and the noise mesh
       references/   the stored references, one HDF5 file per config
+      generator/    makes references/generator_fields.h5 from lognormal_galaxies
+                    (make_field_reference.py, with dump_intermediates.patch applied)
       tests/        the tests; conftest.py adds --pipeline and --generator
