@@ -37,9 +37,10 @@ jobs:
 
       # The JAX code needs a recent Python, so only the 3.12 leg tests it.
       # The JAX tests skip when a simple_jax module cannot be imported, so
-      # import every module of simple_jax here (found by pkgutil, so a new
-      # module is included without editing this file): a broken jax install
-      # or module fails this leg instead of skipping its tests.
+      # import every module of simple_jax here, also inside subpackages
+      # (found by pkgutil, so a new module is included without editing this
+      # file): a broken jax install or module fails this leg instead of
+      # skipping its tests.
       - name: Install jax
         if: matrix.python == '3.12'
         run: |
@@ -47,9 +48,9 @@ jobs:
           .venv/bin/python -c "
           import importlib, pkgutil, jax, simple_jax
           print('jax', jax.__version__)
-          for module in pkgutil.iter_modules(simple_jax.__path__):
-              importlib.import_module('simple_jax.' + module.name)
-              print('imported simple_jax.' + module.name)
+          for module in pkgutil.walk_packages(simple_jax.__path__, 'simple_jax.'):
+              importlib.import_module(module.name)
+              print('imported', module.name)
           "
 
       # SIMPLE itself is not installed, so the tests that need it are skipped.
