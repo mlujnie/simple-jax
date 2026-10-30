@@ -51,7 +51,7 @@ missing), or **planned**. Tier: fast, statistical (stat) or full.
 | Cross power and shot noise | cross spectrum, and `get_cross_shot_noise` = 0 for undetected intensity × detected n_gal | stat | done: cross spectrum for configs 1–3 (`test_multipole`); its noise, 0 for undetected intensity × detected n_gal, against `pk_3d_model` (`test_noise_matches_pk_3d_model`) |
 | Seed reproducibility | same seed, same output; different seeds differ | fast | done: `test_seeds.py` |
 | Save/load and downsampling | `save_to_file` / `from_file` round trip and `downsample_all_meshes` give the same P(k) | fast | planned |
-| Model regression | `Power_Spectrum_Model` outputs on fixed inputs vs a stored reference | fast | planned |
+| Model regression | `Power_Spectrum_Model` outputs on fixed inputs vs a stored reference | fast | done for SIMPLE: `test_model_regression.py` recomputes `get_models()` (do_model_shot_noise False) for configs 1, 2 and 3 (all three selections) and config 3 with top-hat spectral smoothing, the sky-subtracted intensity and cross, and all galaxies in the galaxy map but detected ones in the intensity, and compares each tracer's signal and noise monopole and quadrupole (noise: the model with P_m = 0) to 1e-5 of |signal P0| + |noise P0| per bin (the float32 window convolution gives up to 7e-7), and k, P_shot and S_bar to 1e-10, mode counts exactly, against `references/pk_model_*.h5`; also checks the stored files without SIMPLE (`test_reference_is_complete`). The JAX model is planned |
 
 ## lognormal_galaxies generator
 

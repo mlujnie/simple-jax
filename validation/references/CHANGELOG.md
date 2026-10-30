@@ -40,3 +40,13 @@ with, and why.
   z, flux, detection and cell, the intensity and n_gal meshes and P(k). For
   float-precision comparisons of a pipeline (tests/test_injection.py). Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-30 pk_model_realspace_unsmoothed, _realspace_masked,
+  _realspace_paper_small_all, _detected, _undetected and
+  _sky_subtracted_tophat: first references of SIMPLE's `pk_3d_model`
+  (`get_models()`, do_model_shot_noise False), made by
+  `python -m validation.make_model_reference`: per tracer the signal and noise
+  P0 and P2, k, mode counts, P_shot and S_bar. SIMPLE 629ad19 (the head of
+  SIMPLE #14, which fixes the sky-subtracted models), simple-jax 7a68deb;
+  lognormal_galaxies not used. Python 3.8.20, numpy 1.24.4, scipy 1.10.1,
+  astropy 5.2.2, pmesh 0.1.59 (pip). For float-precision comparisons of the
+  model (tests/test_model_regression.py).
