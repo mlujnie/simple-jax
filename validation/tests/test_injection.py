@@ -31,11 +31,26 @@ errors against astropy are at most 8.7e-6 in z and 4.9e-9 in flux (measured
 for test_catalog.py on config 1's grid, which config 3 shares). This
 is intended: the JAX port copies them, so that the detected flags agree galaxy
 by galaxy (Maja's answer 2 in the catalog-stage plan, 2026-10-29).
+
+A port matches the stored z and flux to 1e-10 only if it also computes the
+distance D_min + x in float32, as SIMPLE does: the stored positions are
+float32 (as lognormal_galaxies writes them), and numpy 1.x adds the float64
+minimum_distance to them in float32. SIMPLE (5b792a5, numpy 1.24) with the
+positions cast to float64 differs from the stored z by 5.6e-7 (2.3e-7 of the
+largest z), and the JAX pipeline, which sums in float64, agrees with that
+SIMPLE run to 8e-15 in z. The JAX z and flux are therefore compared to
+2e-6, about 4 times their largest difference (flux: 4.5e-7); the copy of
+the interpolations is tested to 1e-12 in test_catalog.py. The JAX mean
+intensity is compared to 1e-7, as in test_mask_mesh.py: SIMPLE finds the
+slice redshifts with astropy's z_at_value (to about 1e-8 in z), the JAX code
+by interpolation (noise.slice_redshifts), and the two differ by up to 3.2e-9.
+These tolerances are in JAX_RTOL.
 """
 import h5py
 import numpy as np
 import pytest
 from astropy.cosmology import Cosmology
+from astropy.table import Table
 
 from validation import backends
 from validation.configs import load_config
@@ -46,6 +61,7 @@ pytestmark = pytest.mark.fast
 
 MESH_RTOL = 1e-5
 FLOAT64_RTOL = 1e-10
+JAX_RTOL = {"cosmo_redshift": 2e-6, "flux": 2e-6, "mean_intensity": 1e-7}  # see above
 FLOAT32_KEYS = ["intensity_mesh", "n_gal_mesh"] + [
     tracer + "_P" + ell for tracer in backends.TRACERS for ell in "02"]
 
@@ -69,16 +85,18 @@ def assert_close(actual, expected, rtol, key=""):
                                    atol=rtol * np.max(np.abs(expected)), err_msg=key)
 
 
+@pytest.mark.parametrize("pipeline", ["reference", "jax"])
 @pytest.mark.parametrize("config_name", INJECTION_CONFIGS)
-def test_pipeline_matches_reference(pytestconfig, config_name):
-    pipeline = pytestconfig.getoption("--pipeline")
-    if pipeline == "reference":
-        pytest.importorskip("simple.simple")  # skips the test if SIMPLE is not installed
+def test_pipeline_matches_reference(pipeline, config_name):
+    # skips the test if the pipeline's code (SIMPLE, or JAX) is not installed
+    pytest.importorskip({"reference": "simple.simple", "jax": "simple_jax.mock"}[pipeline])
     catalog, stored = load_injection()
     results = backends.run_injected(load_config(config_name), catalog, pipeline)
     assert sorted(results) == sorted(stored[config_name])
     for key, expected in stored[config_name].items():
         rtol = MESH_RTOL if key in FLOAT32_KEYS else FLOAT64_RTOL
+        if pipeline == "jax":
+            rtol = JAX_RTOL.get(key, rtol)
         assert_close(results[key], expected, rtol, key)
 
 
@@ -112,3 +130,27 @@ def test_reference_is_consistent():
         for key in ["cosmo_redshift", "flux", "detected", "realspace_indices", "n_gal_mesh",
                     "n_gal_P0", "n_gal_P2"]:
             np.testing.assert_array_equal(other[key], all_[key])
+
+
+def test_jax_draws():
+    # The random draws of the JAX mock, which the injection replaces: the
+    # luminosities come from the config's luminosity function with the
+    # luminosity key, and the noise is the config's sigma_noise (in I_UNIT)
+    # in units of I_mean times normal numbers drawn with the noise key.
+    mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
+    import jax
+    from simple_jax import catalog, noise
+    config = load_config(INJECTION_CONFIGS[0])
+    lim = mock.LognormalIntensityMock(config)
+    table = Table.read(config["luminosity_function"], format="csv")
+    # config 3: L in units of 1e42 erg/s, Lmin = 1e41 erg/s, Lmax = inf
+    cells = catalog.luminosity_cells(table["L"].data, table["dn/dL"].data, 0.1, np.inf)
+    key = jax.random.fold_in(jax.random.key(5), catalog.LUMINOSITY_STAGE)
+    np.testing.assert_allclose(lim.luminosities(5, 1000),
+                               catalog.draw_luminosity(key, 1000, *cells) * 1e42, rtol=1e-12)
+    with h5py.File(config["sigma_noise"], "r") as f:
+        assert f["sigma_noise"].attrs["unit"] == "erg / (Angstrom arcsec2 cm2 s)"  # I_UNIT
+        sigma = f["sigma_noise"][:]
+    I_mean = 3e-22  # any number in I_UNIT
+    np.testing.assert_allclose(lim.noise_cube(5, I_mean),
+                               noise.noise_cube(5, sigma / I_mean, config["N_mesh"]), rtol=1e-12)
