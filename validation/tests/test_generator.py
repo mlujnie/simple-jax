@@ -108,11 +108,11 @@ def test_jax_generator_in_simple():
     result = backends.run(config, 1, "reference", "jax")
     reference = load_reference(CONFIG)
     # the JAX P_G table (FFTLog) and the C++ one (intdeo) differ by up to
-    # ~1e-3 on the grid's k range (simple_jax.gaussian_power)
-    k_max = np.sqrt(3) * np.pi * config["N_mesh"][0] / result["box_size"][0]
-    k = result["k_G"][result["k_G"] < 1.1 * k_max]
-    P_cpp = np.interp(k, reference["k_G"], reference["P_G"])  # both tables are at the same k
-    assert np.max(np.abs(result["P_G"][:len(k)] / P_cpp - 1)) < 2e-3
+    # ~1e-3 on the grid's k range, from k_F to sqrt(3) k_N (simple_jax.gaussian_power)
+    L, n = result["box_size"][0], config["N_mesh"][0]
+    on_grid = (result["k_G"] > 0.9 * 2 * np.pi / L) & (result["k_G"] < 1.1 * np.sqrt(3) * np.pi * n / L)
+    P_cpp = np.interp(result["k_G"][on_grid], reference["k_G"], reference["P_G"])  # the same k
+    assert np.max(np.abs(result["P_G"][on_grid] / P_cpp - 1)) < 2e-3
     # SIMPLE's catalog has N_gal ~ Poisson(n_bar V), and every galaxy is in the map
     assert abs(result["N_gal"] - result["N_exp"]) < 5 * np.sqrt(result["N_exp"])
     assert result["n_gal_per_slice"].sum() == result["N_gal"]

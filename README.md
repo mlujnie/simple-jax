@@ -19,7 +19,10 @@ and on SIMPLE-JAX later. Two switches choose the code:
 * `--pipeline`: the code from the galaxy catalog to the power spectra.
   `reference` is the current SIMPLE code.
 * `--generator`: the code that makes the lognormal galaxy catalog.
-  `cpp` is lognormal_galaxies (C++), called by SIMPLE.
+  `cpp` is lognormal_galaxies (C++), called by SIMPLE; `jax` is its JAX port.
+  With `--pipeline reference --generator jax`, SIMPLE (Python 3.8) runs on
+  catalogs of the JAX generator, which runs in the Python named by the
+  environment variable `SIMPLE_JAX_PYTHON` (see below).
 
 The tests come in three tiers, chosen with pytest markers:
 
@@ -73,6 +76,7 @@ that a compiled package was built against an older numpy; they are harmless.
     pytest -m fast
     pytest -m statistical
     pytest -m statistical --pipeline reference --generator cpp   # the same, explicit
+    SIMPLE_JAX_PYTHON=/path/to/jax-env/bin/python pytest -m statistical --generator jax
 
 A statistical test runs 50 realizations (the seeds in `validation/seeds.py`)
 and compares them with the expectation or with the stored reference ensemble.
@@ -125,10 +129,12 @@ They are only remade on purpose (`--overwrite`), with a line in
                     realspace_masked (config 1 with the mask),
                     realspace_paper_small_all, _detected, _undetected (config 3: the
                     masked config with a flux limit, smoothing and pixel noise),
-                    rsd_full (realspace_paper_small_all with RSD) and
+                    rsd_full (realspace_paper_small_all with RSD),
                     single_redshift (config 1 with every galaxy at the box's redshift)
+                    and generator_only (config 1 with RSD, galaxy map only)
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
-                    the mask, the smooth flux limit and the noise mesh
+                    the mask, the smooth flux limit, the noise mesh and
+                    example_fnu.txt (the f(k) of lognormal_galaxies' compute_pk for config 1)
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
                     (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
                     fixed injected catalog) and

@@ -105,3 +105,11 @@ with, and why.
   dump_intermediates.patch applied, which does not change v), built with
   g++ 13.3.0, gfortran 13.3.0, GSL 2.7.1, FFTW 3.3.10; made by
   validation/generator/make_velocity_reference.py at simple-jax 3344946.
+- 2026-10-30 generator_only: first reference, SIMPLE 5b792a5, lognormal_galaxies
+  bb7334c (built with g++ 13.3.0, gfortran 13.3.0, GSL 2.7.1, FFTW 3.3.10),
+  simple-jax d1d4007, seeds 101-150. Config 1's geometry with RSD and only
+  the galaxy map (n_gal P0, P2, counts per slice), for tests/test_generator.py.
+  f(k) is inputs/example_fnu.txt, the table compute_pk writes for config 1
+  (identical to the one in generator_velocities.h5), so N_gal and P_G are
+  those of the config 1 reference for the same seeds. Python 3.8.20, numpy
+  1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
