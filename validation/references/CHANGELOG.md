@@ -120,3 +120,12 @@ with, and why.
   tests/test_realspace.py. Made twice (the first time from 18c2c3b with
   tests and docs being edited); the two files are bit-identical. Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-31 realspace_probabilistic: remade with SIMPLE 22eac18 (PR #21:
+  the n_gal map of a min_flux mesh is divided by the expected mean density
+  of each slice, not by the measured slice means), lognormal_galaxies
+  bb7334c, simple-jax 22c3da8, seeds 101-150. Only the n_gal and cross
+  multipoles change: the seed mean of n_gal P0 rises by 11 % in the lowest
+  bin and by 0.3-2.6 % in the next five, which now keep their k_perp = 0
+  modes, and the cross P0 by about 0.1 %. P_G, the counts and every
+  intensity entry are identical. Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (uv).
