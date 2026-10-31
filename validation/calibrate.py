@@ -24,7 +24,7 @@ It also tests all 500 realizations together, which is about 3 times more
 sensitive to a bias of the expectation (configs 1-3) than one list; for
 rsd_full, whose reference keeps 50 realizations, only about 1.35 times.
 
-Full tier, not run in CI: 10 lists x 50 seeds x 9 configs = 4500 runs of
+Full tier, not run in CI: 10 lists x 50 seeds x 10 configs = 5000 runs of
 about 4 s each; the report takes a few minutes. A config added to
 test_realspace.CONFIGS needs `run` before `report` works again (`run` skips
 the ensembles already stored). Run from the simple-jax folder:
