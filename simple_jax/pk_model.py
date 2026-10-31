@@ -125,17 +125,17 @@ def white_noise_through_window(W, a2):
     multiplied by the window W:
 
         N(k) = mean(W^2 a^2) - mean over the slices of
-               [2 Re(hat(W a^2) conj(hat(W))) - mean_perp(a^2) |hat(W)|^2](k_perp),
+               [2 Re(tilde(W a^2) conj(tilde(W))) - mean_perp(a^2) |tilde(W)|^2](k_perp),
 
-    hat the 2D Fourier transform of a slice divided by its number of cells.
+    tilde the 2D Fourier transform of a slice divided by its number of cells.
     For noise that is not smoothed, like the pixel noise."""
     a2 = jnp.broadcast_to(a2, jnp.shape(W))
     n_perp = W.shape[1] * W.shape[2]
-    W_hat = jnp.fft.rfft2(W) / n_perp  # each slice, on the k_perp half grid
-    Wa2_hat = jnp.fft.rfft2(W * a2) / n_perp
+    W_tilde = jnp.fft.rfft2(W) / n_perp  # each slice, on the k_perp half grid
+    Wa2_tilde = jnp.fft.rfft2(W * a2) / n_perp
     a2_perp = jnp.mean(a2, axis=(1, 2))[:, None, None]
-    correction = jnp.mean(2 * jnp.real(Wa2_hat * jnp.conj(W_hat)) - a2_perp * jnp.abs(W_hat)**2, axis=0)
-    return jnp.broadcast_to(jnp.mean(W**2 * a2) - correction, W_hat.shape)
+    correction = jnp.mean(2 * jnp.real(Wa2_tilde * jnp.conj(W_tilde)) - a2_perp * jnp.abs(W_tilde)**2, axis=0)
+    return jnp.broadcast_to(jnp.mean(W**2 * a2) - correction, W_tilde.shape)
 
 
 def intensity_shot_noise_per_slice(I_over_mean, rho_L, rho_L2):
