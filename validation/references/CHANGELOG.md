@@ -120,3 +120,13 @@ with, and why.
   tests/test_realspace.py. Made twice (the first time from 18c2c3b with
   tests and docs being edited); the two files are bit-identical. Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-31 injection: remade with SIMPLE 18264e6, simple-jax f7444bb,
+  adding six variants of realspace_paper_small_detected
+  (make_reference.INJECTION_BRANCHES: single_redshift, min_flux as a number,
+  I_nu with dnu smoothing, T_b of a line given by nu_restframe or by
+  lambda_restframe, the sky-subtracted intensity and cross) for the JAX mock
+  branches of step P8c. The catalog and noise mesh are bit-identical; the three
+  config 3 groups moved by at most 5.5e-7 of the largest |value| (intensity
+  P2 of _undetected), float32 rounding of this pmesh build. The file grew
+  from 5.8 to 14.3 MB. Python 3.8.20, numpy 1.24.4, scipy 1.10.1, astropy
+  5.2.2, pmesh 0.1.59 (pip).
