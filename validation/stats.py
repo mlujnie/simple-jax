@@ -31,16 +31,16 @@ on 399 SIMPLE runs (n_gal monopole in 18 bins, and with the quadrupole in 36
 bins), the three tests failed a correct code 0.2-0.5% of the time with 50
 realizations, against the nominal 0.27%. With 25 realizations Hotelling's
 test failed 1.0% of the time. validation/calibrate.py repeats this for every
-test of tests/test_realspace.py and rsd_full. For the nine configs of
-simple-jax #46 (SIMPLE 19f81ce; 5b792a5 for single_redshift and
-realspace_brightness_temperature; 4289858, which makes the limit_ngal flux
-limit exact (SIMPLE #22), for realspace_limit_ngal; with lognormal_galaxies
-bb7334c; 500 realizations; the tests' bins): in 2000 random 50-seed subsets
-of the 500, each kind of test failed 0.26-0.34% of the time, and no single
-p-value fell below ALPHA in more than 5 ALPHA of the subsets. Before SIMPLE #22, the
-amplitude test of the galaxies per slice of realspace_limit_ngal failed 8.6%
-of the time, because SIMPLE's flux limit was 3.4e-4 above the exact one.
-realspace_probabilistic is not calibrated yet.
+test of tests/test_realspace.py and rsd_full, for all ten configs (SIMPLE
+19f81ce; 5b792a5 for single_redshift and realspace_brightness_temperature;
+4289858, which makes the limit_ngal flux limit exact (SIMPLE #22), for
+realspace_limit_ngal; a064a48, after SIMPLE #21, for realspace_probabilistic;
+with lognormal_galaxies bb7334c; 500 realizations; the tests' bins): in 2000
+random 50-seed subsets of the 500, each kind of test failed 0.26-0.34% of
+the time, and no single p-value fell below ALPHA in more than 5 ALPHA of the
+subsets. Before SIMPLE #22, the amplitude test of the galaxies per slice of
+realspace_limit_ngal failed 8.6% of the time, because SIMPLE's flux limit
+was 3.4e-4 above the exact one.
 """
 import numpy as np
 from scipy import stats
