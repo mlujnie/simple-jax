@@ -113,3 +113,10 @@ with, and why.
   the intensity results are in uK. N_gal, n_gal_P0 and P_G are identical to
   realspace_unsmoothed.h5 (same catalogs). Python 3.8.20, numpy 1.24.4, scipy
   1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-30 realspace_probabilistic: first reference, SIMPLE 5b792a5,
+  lognormal_galaxies bb7334c, simple-jax 12fe08f, seeds 101-150.
+  realspace_paper_small_detected with min_flux as a 3D mesh and a
+  selection_function table (SIMPLE's probabilistic selection), for
+  tests/test_realspace.py. Made twice (the first time from 18c2c3b with
+  tests and docs being edited); the two files are bit-identical. Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
