@@ -65,10 +65,10 @@ def positions(key, N_cell, cell):
 def padded_positions(key, N_cell, cell, size):
     """positions() with size >= N rows. A jitted function needs array sizes
     that are known before it runs, and N is random, so the rows after the
-    first N (copies of the last galaxy's cell) are cut off by positions().
+    first N (in the last cell of the grid) are cut off by positions().
     With JAX's default random bits (jax_threefry_partitionable = True, the
     default in jax 0.12) the first N rows are the same for any size
-    (tests/test_generator.py)."""
+    (validation/tests/test_generator.py)."""
     flat = jnp.repeat(jnp.arange(N_cell.size), N_cell.ravel(), total_repeat_length=size)
     i = jnp.stack(jnp.unravel_index(flat, N_cell.shape), axis=1)  # (size, 3) cell indices
     u = jax.random.uniform(key, (size, 3))  # in [0, 1), as gsl_rng_uniform

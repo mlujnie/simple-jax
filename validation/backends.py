@@ -128,6 +128,9 @@ def run_reference_jax_generator(config, seed):
     C++ code would, and SIMPLE goes on as usual."""
     from simple.simple import LognormalIntensityMock
 
+    if "SIMPLE_JAX_PYTHON" not in os.environ:
+        raise RuntimeError("set SIMPLE_JAX_PYTHON to a Python with simple-jax and JAX for generator 'jax'")
+
     def jax_generator(lim, *args, **kwargs):
         cosmo, z = lim.astropy_cosmo, lim.redshift
         inputs = {

@@ -15,6 +15,8 @@
 # Hu with massive neutrinos), with the arguments SIMPLE passes, copied
 # unchanged. SIMPLE would make the same table itself; it is given here so that
 # the JAX generator, which has no port of compute_pk, gets the same f(k).
+# (SIMPLE's tests/input/example_fnu.txt is a different, shorter table of the
+# same name.)
 #
 # File names starting with "inputs/" are relative to the validation folder.
 # seed_lognormal, out_dir and outfile_prefix are set by validation/backends.py.

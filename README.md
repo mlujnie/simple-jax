@@ -81,6 +81,13 @@ that a compiled package was built against an older numpy; they are harmless.
     pytest -m statistical --pipeline reference --generator cpp   # the same, explicit
     SIMPLE_JAX_PYTHON=/path/to/jax-env/bin/python pytest -m statistical --generator jax
 
+The last line runs SIMPLE (in its Python 3.8 environment) on catalogs of the
+JAX generator. `SIMPLE_JAX_PYTHON` is the Python of the second environment
+above, the one with `pip install -e ".[jax]"` of this same folder. The JAX
+generator has no port of lognormal_galaxies' `compute_pk`, so a config with
+RSD needs the growth rate table f(k) as `f_growth_filename`; `generator_only`
+and `rsd_full` have one.
+
 A statistical test runs 50 realizations (the seeds in `validation/seeds.py`)
 and compares them with the expectation or with the stored reference ensemble.
 Even a correct code fails such a test now and then, so a failing test is
@@ -143,7 +150,8 @@ They are only remade on purpose (`--overwrite`), with a line in
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
                     the mask, the smooth flux limit, the noise mesh, the min_flux mesh and
                     selection-function table of realspace_probabilistic, and
-                    example_fnu.txt (the f(k) of lognormal_galaxies' compute_pk for config 1)
+                    example_fnu.txt (the f(k) of lognormal_galaxies' compute_pk for
+                    config 1; not SIMPLE's tests/input/example_fnu.txt, which differs)
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
                     (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
                     fixed injected catalog) and
