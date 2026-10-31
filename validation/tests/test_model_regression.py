@@ -328,8 +328,8 @@ def test_jax_galaxy_noise():
 
 
 def test_jax_removed_modes():
-    # n_gal loses only k = 0, unless the flux limit is a mesh; the intensity
-    # and cross lose k_perp = 0
+    # n_gal loses only k = 0 (for a min_flux mesh too, since SIMPLE #21);
+    # the intensity and cross lose k_perp = 0
     pytest.importorskip("jax")
     from simple_jax import pk_model, power_spectrum, smoothing
 
@@ -337,8 +337,8 @@ def test_jax_removed_modes():
     _, k_perp = smoothing.wavevectors((4, 4, 4), (4.0, 4.0, 4.0))
     k_perp_0 = np.broadcast_to(k_perp == 0, k.shape)
     np.testing.assert_array_equal(pk_model.removed_modes("n_gal", k, k_perp), k == 0)
-    for tracer, mesh in [("n_gal", True), ("intensity", False), ("cross", False)]:
-        removed = np.broadcast_to(pk_model.removed_modes(tracer, k, k_perp, mesh), k.shape)
+    for tracer in ["intensity", "cross"]:
+        removed = np.broadcast_to(pk_model.removed_modes(tracer, k, k_perp), k.shape)
         np.testing.assert_array_equal(removed, k_perp_0)
 
 
