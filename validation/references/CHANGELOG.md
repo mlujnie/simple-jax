@@ -147,10 +147,24 @@ with, and why.
   5 % (at most 1.2 % of cross P0), and cross P0 by about +0.1 %. Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (uv).
 - 2026-10-31 realspace_limit_ngal: remade on SIMPLE 4289858 (SIMPLE #22,
-  merged as a064a48, whose later commits do not touch this config's path),
-  which makes the flux limit derived from limit_ngal exact: S_lim falls by
-  3.4e-4 to within 3e-8 of the exact value. The mean galaxies per slice rise
-  by 3.29e-4 and the mean intensity by 9.1e-5; N_gal, N_exp, box_size and k
-  are bit-identical. lognormal_galaxies bb7334c, simple-jax c09d0ff, seeds
-  101-150. Python 3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh
-  0.1.59 (pip).
+  merged as a064a48; a064a48 adds only 1396077, a comment and tests, and
+  SIMPLE #21, which changes only the min_flux-mesh path this config does not
+  take), which makes the flux limit derived from limit_ngal exact: S_lim falls
+  by 3.4e-4 to within 3e-8 of the exact value. The mean galaxies per slice
+  rise by 3.29e-4 and the mean intensity by 9.1e-5; N_gal, N_exp, box_size
+  and k are bit-identical. The newly detected galaxies are a random 3.3e-4
+  of the catalog, and SIMPLE's expected density of each slice (3.30e-4) and
+  mean intensity (9.1e-5), which the maps are divided by, rise with them. So
+  the signals stay and only the noise terms change: the n_gal Poisson noise
+  (N / n_bar^2) by -3.3e-4, the intensity noise (Poisson + pixel, / I^2) by
+  -1.8e-4 (the new galaxies are at the flux limit, so their sum L^2 is
+  neglected) and the cross noise (sum L / (I n_bar)) by -3.3e-4. Times the
+  expected noise of compute_expected, this predicts a change of every P0 that
+  grows with k to -6.4e-5 (n_gal), -1.28e-4 (intensity) and -6.1e-5 (cross) of
+  P0 in the last bin. The measured seed means (in units of the old P0) are
+  -6.1e-5, -1.28e-4 and -5.8e-5 there (+- 2.6e-5, 0.4e-5, 2.1e-5), with
+  chi2 = 34.9, 33.6 and 32.0 for 37 bins against the prediction, and P2
+  gives chi2 = 35.7, 49.3 and 53.5 (bins treated as independent). Checked
+  with limit-ngal-exact/p0-change/ in the project files. lognormal_galaxies
+  bb7334c, simple-jax c09d0ff, seeds 101-150. Python 3.8.20, numpy 1.24.4,
+  scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
