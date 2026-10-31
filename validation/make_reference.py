@@ -48,7 +48,7 @@ NU_0 = "2.4660677486488925e15 * u.Hz"  # Lyman alpha, c / 1215.67 AA
 DNU = "1055.48 * u.GHz"  # dlambda = 5.41 AA at the box's redshift, as a frequency width
 INJECTION_BRANCHES = {
     "detected_single_redshift": {"single_redshift": True},
-    # S_lim of the table at the box's redshift, in every slice
+    # about S_lim of the table at the box's redshift (4.997e-18), in every slice
     "detected_min_flux_number": {"min_flux": "5e-18 * u.erg / u.s / u.cm**2"},
     # I_nu and T_b of the line given by nu_restframe, with the width dnu, and
     # T_b of the line given by lambda_restframe (nu_0 = c / lambda_0); all

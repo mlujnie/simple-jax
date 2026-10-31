@@ -217,6 +217,10 @@ def test_jax_branch_config_reading():
     s_par = const.c * evaluate(config["dnu"]) * (1 + z) ** 2 / (cosmo.H(z) * nu_0)
     np.testing.assert_allclose(lim.s_par, s_par.to_value(Mpch), rtol=1e-10)
     assert (lim.lambda_0, lim.nu_0, lim.unit) == (None, nu_0.to_value(u.Hz), mock.I_NU_UNIT)
+    # with both lambda_restframe and nu_restframe given, lambda_restframe wins (as in SIMPLE)
+    lim = mock.LognormalIntensityMock(dict(config, lambda_restframe="1215.67 * u.angstrom",
+                                           dlambda="5.41 * u.angstrom"))
+    assert (lim.lambda_0, lim.nu_0, lim.unit) == (1215.67, None, mock.I_UNIT)
     lim = mock.LognormalIntensityMock(injection_config("detected_brightness_temperature"))
     assert lim.unit == u.uK and lim.lambda_0 == 1215.67
     np.testing.assert_allclose(lim.nu_0, (const.c / (1215.67 * u.AA)).to_value(u.Hz), rtol=1e-12)
