@@ -2,7 +2,7 @@
 
     python -m validation.paper_small
 
-writes the two files the configs read:
+writes the files the configs read:
 
 inputs/flux_limits_smooth.ecsv
     The flux limit S_min(z) of the SIMPLE paper's validation (HETDEX limits
@@ -31,6 +31,15 @@ inputs/sigma_noise_64.h5
     of all galaxies, mean(W^2 shot_I) (test_paper_small.py checks this).
     Unscaled it would be 30 times larger in power and hide the signal; equal
     noise terms test both.
+
+inputs/min_flux_mesh_64.h5 and inputs/selection_function.csv
+    The flux limit and the detection probability of realspace_probabilistic.
+    SIMPLE uses a selection_function table only with min_flux as a 3D mesh,
+    so the mesh holds the smooth flux limit above at each slice centre, the
+    same in every cell of the slice. The table gives the probability p of
+    detecting a galaxy whose flux is r times the limit of its cell: a
+    smoothstep in ln r, p = 3t^2 - 2t^3 with t = ln(r / 0.5) / ln 4, which
+    rises from 0 at r = 0.5 through 1/2 at r = 1 to 1 at r = 2, on 41 points.
 """
 import os
 
@@ -70,8 +79,16 @@ def sigma_noise_mesh(table, z_slices, mask):
     return np.where(n_ifu > 0, sigma[:, None, None] / np.sqrt(np.where(n_ifu > 0, n_ifu, 1)), 0.0)
 
 
+def selection_function_table():
+    """The detection probability p at 41 flux ratios r from 0.5 to 2 (see above)."""
+    r = np.geomspace(0.5, 2.0, 41)
+    t = np.log(r / 0.5) / np.log(4.0)
+    return Table({"flux_ratio": r, "p": 3 * t**2 - 2 * t**3})
+
+
 def make_inputs():
-    """The smooth flux-limit table and the sigma_noise mesh (with its unit)."""
+    """The smooth flux-limit table, the sigma_noise mesh (with its unit), the
+    min_flux mesh (in the table's unit) and the selection function table."""
     config = load_config("realspace_paper_small_all")
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
     z_sub = intensity.slice_redshifts(config, cosmo)
@@ -86,12 +103,20 @@ def make_inputs():
         mask = f["mask"][:]
     z_slices = intensity.slice_redshifts(config, cosmo, n_sub=1)[:, 0]
     sigma = NOISE_SCALE * sigma_noise_mesh(noise, z_slices, mask)
-    return smooth, sigma, str(noise["sigma_noise"].unit)
+    # the smooth flux limit at each slice centre, the same across the slice
+    S = np.interp(z_slices, smooth["redshift"], smooth["min_flux"])
+    min_flux = np.broadcast_to(S[:, None, None], mask.shape)
+    return smooth, sigma, str(noise["sigma_noise"].unit), min_flux, selection_function_table()
 
 
 if __name__ == "__main__":
-    smooth, sigma, unit = make_inputs()
+    smooth, sigma, unit, min_flux, selection = make_inputs()
     smooth.write(os.path.join(INPUTS, "flux_limits_smooth.ecsv"), format="ascii.ecsv", overwrite=True)
     with h5py.File(os.path.join(INPUTS, "sigma_noise_64.h5"), "w") as f:
         f.create_dataset("sigma_noise", data=sigma, compression="gzip")
         f["sigma_noise"].attrs["unit"] = unit
+    # SIMPLE reads a min_flux mesh from the dataset min_flux and its unit attribute
+    with h5py.File(os.path.join(INPUTS, "min_flux_mesh_64.h5"), "w") as f:
+        f.create_dataset("min_flux", data=min_flux, compression="gzip")
+        f["min_flux"].attrs["unit"] = str(smooth["min_flux"].unit)
+    selection.write(os.path.join(INPUTS, "selection_function.csv"), format="csv", overwrite=True)

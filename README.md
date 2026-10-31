@@ -33,14 +33,17 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
-   SIMPLE at cda6b27 (main after PR #17) or later. b7dbdf2 (PR #12) made it
+   SIMPLE at 5b792a5 (main after PR #18) or later. b7dbdf2 (PR #12) made it
    bin P(k) with means over the full FFT grid, which the expectation here and
    all stored references use (see `validation/references/CHANGELOG.md`); #14
    fixed `pk_3d_model`'s sky-subtracted models, which `test_sky_subtraction.py`
    needs; #17 fixed single-redshift mode (the slices' redshift and
    `pk_3d_model`), which the `single_redshift` tests that run SIMPLE (its
    `pk_3d_model` comparisons and statistical tests) and remaking its stored
-   reference need.
+   reference need; #18 gave `pk_3d_model`'s intensity Poisson noise the right
+   factor for T_b and I_nu maps (it always used the I_lambda one), which the
+   `realspace_brightness_temperature` noise comparison with `pk_3d_model`
+   needs.
 2. In the same environment, run `pip install -e .` in this folder.
 
 The JAX code in `simple_jax/` needs a recent Python, so it cannot share
@@ -119,16 +122,22 @@ They are only remade on purpose (`--overwrite`), with a line in
       mask.py       the HETDEX-like mask of the masked config (python -m validation.mask
                     writes inputs/hetdex_like_mask_64.h5)
       paper_small.py  the smooth flux limit and the pixel-noise mesh of the
-                    realspace_paper_small configs (python -m validation.paper_small
-                    writes inputs/flux_limits_smooth.ecsv and inputs/sigma_noise_64.h5)
+                    realspace_paper_small configs, and the min_flux mesh and
+                    detection probabilities of realspace_probabilistic
+                    (python -m validation.paper_small writes inputs/flux_limits_smooth.ecsv,
+                    inputs/sigma_noise_64.h5, inputs/min_flux_mesh_64.h5 and
+                    inputs/selection_function.csv)
       configs/      the configs, as SIMPLE input files: realspace_unsmoothed (config 1),
                     realspace_masked (config 1 with the mask),
                     realspace_paper_small_all, _detected, _undetected (config 3: the
                     masked config with a flux limit, smoothing and pixel noise),
-                    rsd_full (realspace_paper_small_all with RSD) and
+                    rsd_full (realspace_paper_small_all with RSD),
                     single_redshift (config 1 with every galaxy at the box's redshift)
+                    and realspace_probabilistic (realspace_paper_small_detected with
+                    a detection probability instead of a hard flux limit)
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
-                    the mask, the smooth flux limit and the noise mesh
+                    the mask, the smooth flux limit, the noise mesh, and the min_flux mesh and
+                    selection-function table of realspace_probabilistic
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
                     (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
                     fixed injected catalog) and
