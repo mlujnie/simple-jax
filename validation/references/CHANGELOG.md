@@ -71,3 +71,52 @@ with, and why.
   lognormal_galaxies not used. Python 3.8.20, numpy 1.24.4, scipy 1.10.1,
   astropy 5.2.2, pmesh 0.1.59 (pip). For float-precision comparisons of the
   model (tests/test_model_regression.py).
+- 2026-10-30 single_redshift: first reference, SIMPLE 2d13927 (SIMPLE #17,
+  which gives every slice the box's redshift in single-redshift mode),
+  lognormal_galaxies bb7334c, simple-jax 39da6ed; seeds 101-150, the same
+  as realspace_unsmoothed, so N_gal, N_exp, k_G and P_G are bit-identical
+  and n_gal P(k) agrees to 1e-7. Python 3.8.20, numpy 1.24.4, scipy 1.10.1,
+  astropy 5.2.2, pmesh 0.1.59 (pip). Needs SIMPLE #17 or later: before it,
+  mean_intensity (the unit of the intensity map) was 5.81e-23 instead of
+  K(z) rho_L = 7.79e-23 erg/s/cm^2/arcsec^2/A.
+- 2026-10-30 generator_catalog: first reference, galaxy catalogs of
+  gen_Poisson_mock_LogNormal on the grids, mode seeds and delta_g of
+  generator_fields.h5 (checked to 1e-12), position seed 2 and count seed 3:
+  the galaxies per cell on config 1's 64^3 grid with N_gal = 2^19, and the
+  whole binary catalog file (N_gal = 4000) and velocity grid of the
+  16 x 9 x 11 grid (from the dummy f(k) = 1 and aH = 100 km/s/(Mpc/h) of
+  make_field_reference.run, so not physical velocities; the tests use them
+  only as each cell's value). lognormal_galaxies bb7334c with
+  validation/generator/dump_intermediates.patch, built with g++ 13.3.0, GSL
+  2.7.1, FFTW 3.3.10; made by validation/generator/make_catalog_reference.py
+  at simple-jax 47f8a71.
+- 2026-10-30 realspace_limit_ngal: first reference, SIMPLE 19f81ce,
+  lognormal_galaxies bb7334c, simple-jax fcb5f5f, seeds 101-150.
+  realspace_paper_small_detected with limit_ngal = 4e-3 Mpc^-3 instead of
+  the flux-limit table, for tests/test_realspace.py. Python 3.8.20, numpy
+  1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-30 generator_velocities: first reference, the velocity grids v(x)
+  (km/s, n0 x n1 x n2 x 3) of gen_Poisson_mock_LogNormal with
+  output_velocity = 1 on the two grids of generator_fields.h5 (same P_G
+  tables and seeds; its delta_m is checked to be bitwise the stored one),
+  with the f(k) table of eisensteinhubaonu/compute_pk for config 1
+  (Planck18, z = 2.2245) and SIMPLE's aH = 103.187 km/s/(Mpc/h), both
+  stored in the file. lognormal_galaxies bb7334c (with
+  dump_intermediates.patch applied, which does not change v), built with
+  g++ 13.3.0, gfortran 13.3.0, GSL 2.7.1, FFTW 3.3.10; made by
+  validation/generator/make_velocity_reference.py at simple-jax 3344946.
+- 2026-10-30 realspace_brightness_temperature: first reference, SIMPLE 19f81ce
+  (SIMPLE #17 changes only the single-redshift mode, so it gives the same
+  file), lognormal_galaxies bb7334c, simple-jax 7584875 (the same code was
+  rebased as 65b97c5), seeds 101-150. Config 1 with
+  the map in brightness temperature (uK) and the line given by nu_restframe;
+  the intensity results are in uK. N_gal, n_gal_P0 and P_G are identical to
+  realspace_unsmoothed.h5 (same catalogs). Python 3.8.20, numpy 1.24.4, scipy
+  1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-30 realspace_probabilistic: first reference, SIMPLE 5b792a5,
+  lognormal_galaxies bb7334c, simple-jax 12fe08f, seeds 101-150.
+  realspace_paper_small_detected with min_flux as a 3D mesh and a
+  selection_function table (SIMPLE's probabilistic selection), for
+  tests/test_realspace.py. Made twice (the first time from 18c2c3b with
+  tests and docs being edited); the two files are bit-identical. Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).

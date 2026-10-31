@@ -36,19 +36,22 @@ The JAX port takes each galaxy's cell indices as input, so it has a single
 cell lookup. Its probabilistic selection draws from jax.random, so it agrees
 with SIMPLE in distribution, not galaxy by galaxy.
 
-The limit_ngal tests run on both. Each code also matches limit_ngal_numpy, a
-copy of SIMPLE's limit_ngal algorithm in numpy, scipy and astropy, to 1e-10,
-which tests the port far more tightly than the target densities (2e-3). The
-JAX port takes the slice redshifts and the box's redshift range as inputs;
-the tests give it SIMPLE's (geometry).
+The limit_ngal tests run on both. The derived flux limits give the target
+densities to 1e-6, with n(>L) from luminosity_moments, which integrates phi
+on its own grid (SIMPLE's flux limit is exact to about 3e-8 since SIMPLE
+#21). Each code also matches limit_ngal_numpy, a copy of SIMPLE's limit_ngal
+algorithm in numpy, scipy and astropy, to 1e-10, which tests the port more
+tightly still. The JAX port takes the slice redshifts and the box's
+redshift range as inputs; the tests give it SIMPLE's (geometry).
 """
 import astropy.units as u
 import numpy as np
 import pytest
 from astropy.cosmology import Cosmology, z_at_value
 from astropy.table import Table
-from scipy.integrate import trapezoid
+from scipy.integrate import cumulative_trapezoid
 from scipy.interpolate import interp1d
+from scipy.optimize import brentq
 from scipy.stats import chi2, norm
 
 from validation.configs import load_config
@@ -262,21 +265,17 @@ def geometry():
     return z_mid, dz, z_at_value(COSMO.comoving_distance, D).value
 
 
-def limit_ngal_jax(n_lim, Lmax_inf=False, z_slices=None):
+def limit_ngal_jax(n_lim):
     """The flux limit from simple_jax.selection for the target n_lim: a number
     (n_lim a number), or the redshifts and S_lim of SIMPLE's table (n_lim a
-    table (z, n)). Lmax_inf sets Lmax = inf (SIMPLE: 1000 Lmin here), and
-    z_slices replaces SIMPLE's slice redshifts."""
+    table (z, n))."""
     selection = jax_selection()
     import jax.numpy as jnp  # installed, since simple_jax.selection imported
     from simple_jax.cosmology import from_astropy
     from simple_jax.mean_intensity import luminosity_function_table
     Lmax = evaluate(CONFIG["Lmax"]).to_value(u.erg / u.s) / L_UNIT
     lf = luminosity_function_table(LF_TABLE["L"], LF_TABLE["dn/dL"], LMIN / L_UNIT, Lmax, L_UNIT)
-    if Lmax_inf:
-        lf["Lmax"] = np.inf
-    z_mid, dz, slices = geometry()
-    z_slices = slices if z_slices is None else z_slices
+    z_mid, dz, z_slices = geometry()
     if np.ndim(n_lim) == 0:
         return float(selection.flux_limit_for_mean_density(n_lim, z_slices, lf, from_astropy(COSMO)))
     z_table, n_table = n_lim
@@ -285,7 +284,7 @@ def limit_ngal_jax(n_lim, Lmax_inf=False, z_slices=None):
     return np.asarray(z), np.asarray(S_lim)
 
 
-def limit_ngal_simple(tmp_path, n_lim, Lmax_inf=False, flux=None, z=None):
+def limit_ngal_simple(tmp_path, n_lim, flux=None, z=None):
     """As limit_ngal_jax, from SIMPLE, and the mock (with the fluxes flux and
     cosmological redshifts z, or 10 galaxies at the box centre)."""
     n_gal = 10 if flux is None else len(flux)
@@ -295,8 +294,6 @@ def limit_ngal_simple(tmp_path, n_lim, Lmax_inf=False, flux=None, z=None):
         target = str(tmp_path / "limit_ngal.ecsv")
         Table({"redshift": n_lim[0], "limit_ngal": n_lim[1] / u.Mpc**3}).write(target, format="ascii.ecsv")
     lim = make_mock(n_gal, limit_ngal=target)
-    if Lmax_inf:  # SIMPLE's __init__ turns Lmax = inf into 1e10 Lmin
-        lim.Lmax = np.inf * lim.luminosity_unit
     lim.cat["flux"] = (np.full(n_gal, 1e-17) if flux is None else flux) * FLUX
     lim.cat["cosmo_redshift"] = np.full(n_gal, CONFIG["redshift"]) if z is None else z
     z_mid, dz, z_slices = geometry()  # the slices SIMPLE uses, which the JAX tests take
@@ -308,58 +305,47 @@ def limit_ngal_simple(tmp_path, n_lim, Lmax_inf=False, flux=None, z=None):
     return (np.asarray(table["redshift"]), table["min_flux"].quantity.to_value(FLUX)), lim
 
 
-def limit_ngal_numpy(n_lim, Lmax_inf=False):
-    """As limit_ngal_jax, with a copy of SIMPLE fb42ed3's limit_ngal branch
-    of apply_selection_function in numpy, scipy and astropy."""
+def limit_ngal_numpy(n_lim):
+    """As limit_ngal_jax, with a copy of SIMPLE #22's limit_ngal branch of
+    apply_selection_function in numpy, scipy and astropy."""
     keep = LF_TABLE["dn/dL"] > 0  # SIMPLE's log_interp1d, as in simple_jax.mean_intensity
     log_phi = interp1d(np.log10(LF_TABLE["L"][keep]), np.log10(LF_TABLE["dn/dL"][keep]),
                        fill_value="extrapolate")
-
-    def phi(L):
-        return 10 ** log_phi(np.log10(L))
-
     Lmin = LMIN / L_UNIT
-    Lmax = 1000 * Lmin if Lmax_inf else 1e10 * Lmin  # config 1: Lmax = inf, 1e10 Lmin after __init__
-    Ls = np.logspace(np.log10(Lmin), np.log10(Lmax), 1000)
-    L_of_n = interp1d([trapezoid(phi(Ls[i:]), Ls[i:]) for i in range(1000)], Ls)
+    Ls = np.logspace(np.log10(Lmin), np.log10(1e10 * Lmin), 100001)  # config 1: Lmax = 1e10 Lmin
+    running = cumulative_trapezoid(10 ** log_phi(np.log10(Ls)), Ls, initial=0)
+    log_Ls, n = np.log(Ls), running[-1] - running  # n(>L)
     z_mid, dz, z_slices = geometry()
     if np.ndim(n_lim) == 0:
-        D_L2 = COSMO.luminosity_distance(z_slices).to_value(u.cm) ** 2
-        S_0 = L_of_n(n_lim) * L_UNIT / (4 * np.pi) * np.mean(1 / D_L2)
-        trial = np.linspace(0.8 * S_0, 1.2 * S_0, 20)
-        n_bar = [np.mean([trapezoid(phi(L), L) for L in
-                          np.logspace(np.log10(4 * np.pi * D_L2 * S / L_UNIT), np.log10(Lmax), 1000).T])
-                 for S in trial]
-        return float(interp1d(n_bar, trial)(n_lim))
+        log_L_per_S = np.log(4 * np.pi * COSMO.luminosity_distance(z_slices).to_value(u.cm) ** 2 / L_UNIT)
+        log_S = brentq(lambda log_S: np.mean(np.interp(log_S + log_L_per_S, log_Ls, n)) - n_lim,
+                       log_Ls[0] - log_L_per_S.max(), log_Ls[-1] - log_L_per_S.min(), xtol=1e-12)
+        return np.exp(log_S)
     z_table, n_table = n_lim
     z = np.linspace(z_mid - dz - 0.01, z_mid + dz + 0.1, 100)
-    n = interp1d(z_table, n_table, fill_value=(n_table[0], n_table[-1]), bounds_error=False)(z)
-    return z, L_of_n(n) * L_UNIT / (4 * np.pi * COSMO.luminosity_distance(z).to_value(u.cm) ** 2)
+    L = np.exp(np.interp(np.interp(z, z_table, n_table), n[::-1], log_Ls[::-1]))
+    return z, L * L_UNIT / (4 * np.pi * COSMO.luminosity_distance(z).to_value(u.cm) ** 2)
 
 
-@pytest.mark.parametrize("Lmax_inf", [False, True], ids=["Lmax 1e10 Lmin", "Lmax inf"])
 @pytest.mark.parametrize("target", ["number", "table in z"])
 @pytest.mark.parametrize("backend", ["simple", "jax"])
-def test_limit_ngal_matches_simple_algorithm(tmp_path, backend, target, Lmax_inf):
-    # SIMPLE and JAX each match the numpy copy of SIMPLE's algorithm to 1e-10.
-    # SIMPLE's __init__ turns config 1's Lmax = inf into 1e10 Lmin; "Lmax inf"
-    # sets it back to inf afterwards, where the limit_ngal branch integrates
-    # up to 1000 Lmin instead.
+def test_limit_ngal_matches_simple_algorithm(tmp_path, backend, target):
+    # SIMPLE and JAX each match the numpy copy of SIMPLE's algorithm to 1e-10
     n_lim = N_LIM_NUMBER if target == "number" else N_LIM_TABLE
     if backend == "jax":
-        result = limit_ngal_jax(n_lim, Lmax_inf)
+        result = limit_ngal_jax(n_lim)
     else:
-        result = limit_ngal_simple(tmp_path, n_lim, Lmax_inf)[0]
-    np.testing.assert_allclose(result, limit_ngal_numpy(n_lim, Lmax_inf), rtol=1e-10)
+        result = limit_ngal_simple(tmp_path, n_lim)[0]
+    np.testing.assert_allclose(result, limit_ngal_numpy(n_lim), rtol=1e-10)
 
 
 @pytest.mark.parametrize("backend", ["simple", "jax"])
 def test_limit_ngal_number(tmp_path, backend):
     # The derived S_lim gives the target density on average over the 64 slice
-    # redshifts, to 4.4e-4 for targets of 0.01 to 0.5 times n(>Lmin)
-    # (measured with SIMPLE). This is probably SIMPLE's linear interpolation
-    # of n between 20 trial limits, since its integral of phi(L) agrees with
-    # luminosity_moments to 1.3e-5. A target of 0.1 n(>Lmin) is tested to 2e-3.
+    # redshifts. SIMPLE's n(>L) (a trapezoid rule on 100001 luminosities) is
+    # within 3e-8 of the exact integral for realspace_limit_ngal (measured,
+    # /mnt/project-files/limit-ngal-exact/), and n_above here is a finer
+    # integral of its own, so 1e-6 leaves room for both.
     n_lim, n_gal = N_LIM_NUMBER, 10**6
     if backend == "jax":
         S_lim = limit_ngal_jax(n_lim)
@@ -379,16 +365,19 @@ def test_limit_ngal_number(tmp_path, backend):
         z_score = (lim.cat["detected"].sum() - n_gal * f) / np.sqrt(n_gal * f * (1 - f))
         assert 2 * norm.sf(abs(z_score)) > 1e-3, z_score
     z_slices = geometry()[2]
-    np.testing.assert_allclose(n_above(L_lim(z_slices, S_lim)).mean(), n_lim, rtol=2e-3)
+    np.testing.assert_allclose(n_above(L_lim(z_slices, S_lim)).mean(), n_lim, rtol=1e-6)
 
 
 @pytest.mark.parametrize("backend", ["simple", "jax"])
 def test_limit_ngal_of_redshift(tmp_path, backend):
     # At each slice redshift, the derived S_lim(z) gives n(>L_lim(z)) =
-    # n_lim(z), to 8.5e-4 for targets of 0.01 to 0.5 n(>Lmin) (measured with
-    # SIMPLE; probably from its linear interpolation of L between 1000 values
-    # of n(>L), not checked). It is tested to 2e-3. Galaxies are detected if
-    # S > S_lim(z), with S_lim interpolated linearly in the table.
+    # n_lim(z), to 1e-6 as in test_limit_ngal_number, apart from SIMPLE's
+    # linear interpolation of S_lim between its 100 table redshifts (spaced
+    # 7e-3 in z), which is not exact. On the table's redshifts it is tested
+    # to 1e-6, at the slice redshifts to 5e-5 (measured: up to 1.3e-5, near
+    # the nodes of the n_lim table, where n_lim(z) has kinks that the S_lim
+    # table smooths over). Galaxies are detected if S > S_lim(z), with S_lim
+    # interpolated linearly in the table.
     rng = np.random.default_rng(6)
     z_mid, dz, z_slices = geometry()
     z_gal = rng.uniform(z_mid - dz, z_mid + dz, 1000)
@@ -404,8 +393,9 @@ def test_limit_ngal_of_redshift(tmp_path, backend):
         S_lim_slices = lim.min_flux(z_slices).to_value(FLUX)
         S_lim = lim.min_flux(z_gal).to_value(FLUX)
         detected = lim.cat["detected"]
-    n_lim = np.interp(z_slices, *N_LIM_TABLE)
-    np.testing.assert_allclose(n_above(L_lim(z_slices, S_lim_slices)), n_lim, rtol=2e-3)
+    np.testing.assert_allclose(n_above(L_lim(z_table, S_table)), np.interp(z_table, *N_LIM_TABLE), rtol=1e-6)
+    np.testing.assert_allclose(n_above(L_lim(z_slices, S_lim_slices)), np.interp(z_slices, *N_LIM_TABLE),
+                               rtol=5e-5)
     np.testing.assert_allclose(S_lim, np.interp(z_gal, z_table, S_table), rtol=1e-14)
     np.testing.assert_array_equal(detected, S > S_lim)
 
@@ -413,16 +403,12 @@ def test_limit_ngal_of_redshift(tmp_path, backend):
 @pytest.mark.parametrize("target", ["number", "table in z"])
 @pytest.mark.parametrize("backend", ["simple", "jax"])
 def test_limit_ngal_out_of_range(tmp_path, backend, target):
-    # A target above n(>Lmin), which no luminosity limit reaches: SIMPLE's
-    # interp1d raises a ValueError, and JAX returns NaN.
+    # A target above n(>Lmin), which no luminosity limit reaches: SIMPLE
+    # raises a ValueError, and JAX returns NaN.
     n_lim = 2 * n_above(LMIN) if target == "number" else (N_LIM_TABLE[0], 20 * N_LIM_TABLE[1])
     if backend == "jax":
         S_lim = limit_ngal_jax(n_lim)
         assert np.isnan(S_lim if target == "number" else S_lim[1]).all()
-        if target == "number":
-            # L_lim exists, but slices at z = 0.5 and 2.2 spread n(>L_lim(z))
-            # so far that n_lim is outside the n_bar of the 20 trial limits
-            assert np.isnan(limit_ngal_jax(0.01 * n_above(LMIN), z_slices=np.array([0.5, 2.2])))
     else:
         with pytest.raises(ValueError):
             limit_ngal_simple(tmp_path, n_lim)

@@ -16,8 +16,8 @@ apply_selection_function_by_position_use_indices (simple/tools.pyx). The
 cell indices come from the catalog stage.
 
 With limit_ngal instead, SIMPLE derives S_lim from a target density n_lim of
-detected galaxies. With n(>L) = int_L^Lmax phi(L') dL' and the luminosity
-L_lim(n) at which n(>L_lim) = n (luminosity_limit),
+detected galaxies. With n(>L) = int_L^Lmax phi(L') dL' (n_above_table) and
+the luminosity L_lim(n) at which n(>L_lim) = n (luminosity_limit),
 
     n_lim a number           a single S_lim, such that the mean over the
                              slice redshifts of n(>4 pi D_L(z)^2 S_lim) is
@@ -27,8 +27,9 @@ L_lim(n) at which n(>L_lim) = n (luminosity_limit),
                              (flux_limit_table_for_density), interpolated
                              linearly with flux_limit_of_redshift.
 
-This is the limit_ngal branch of the same function, with its integrals and
-interpolations. Fluxes are in erg/s/cm^2, densities in Mpc^-3 and
+This is the limit_ngal branch of the same function as of SIMPLE #22, which
+made both exact: n(>L) from one fine running integral, and the root found
+to rounding. Fluxes are in erg/s/cm^2, densities in Mpc^-3 and
 luminosities in the luminosity function's unit (simple_jax.mean_intensity).
 """
 import jax
@@ -70,29 +71,31 @@ def detected_probabilistic(key, flux_ratio, r_table, p_table):
     return jax.random.bernoulli(key, p)
 
 
-def interpolation_Lmax(lf):
-    """The upper end of SIMPLE's limit_ngal integrals: Lmax, or 1000 Lmin if
-    Lmax is infinite (which luminosity_function_table, like SIMPLE's
-    __init__, never leaves: it replaces Lmax = inf by 1e10 Lmin)."""
-    return lf["Lmax"] if np.isfinite(lf["Lmax"]) else 1000 * lf["Lmin"]
-
+N_L = 100001  # luminosities in SIMPLE's running integral of phi(L)
 
 # Under jax.jit, lf must be closed over, not passed as an argument:
-# interpolation_Lmax needs a concrete Lmax.
+# n_above_table needs a concrete Lmin and Lmax.
+
+
+def n_above_table(lf):
+    """n(>L) = int_L^Lmax phi(L') dL' in Mpc^-3, as SIMPLE computes it: a
+    running trapezoid integral of phi from Lmin on N_L luminosities spaced
+    evenly in log L from Lmin to Lmax, subtracted from its total. Returns
+    log L and n(>L) on that grid; in between, n(>L) is interpolated linearly
+    in log L (relative error about 3e-8 for config 1's phi)."""
+    L = jnp.logspace(np.log10(lf["Lmin"]), np.log10(lf["Lmax"]), N_L)
+    phi = mean_intensity.luminosity_function(L, lf)
+    running = jnp.append(0.0, jnp.cumsum((phi[1:] + phi[:-1]) / 2 * jnp.diff(L)))
+    return jnp.log(L), running[-1] - running
 
 
 def luminosity_limit(n_lim, lf):
     """The luminosity L_lim with n(>L_lim) = n_lim, for densities n_lim in
-    Mpc^-3. As SIMPLE: on 1000 luminosities L_i spaced evenly in log L from
-    Lmin to interpolation_Lmax, n(>L_i) is the trapezoid rule on L_i, ...,
-    L_999, and L_lim is interpolated linearly in n(>L_i). NaN for n_lim
-    outside [0, n(>Lmin)], where SIMPLE's interp1d raises an error."""
-    L = jnp.logspace(np.log10(lf["Lmin"]), np.log10(interpolation_Lmax(lf)), 1000)
-    phi = mean_intensity.luminosity_function(L, lf)
-    trapezoids = (phi[1:] + phi[:-1]) / 2 * jnp.diff(L)  # one per interval
-    n_above = jnp.append(jnp.cumsum(trapezoids[::-1])[::-1], 0.0)  # n(>L_i), 0 at the top
-    # n_above falls with L, jnp.interp needs it rising
-    return jnp.interp(n_lim, n_above[::-1], L[::-1], left=jnp.nan, right=jnp.nan)
+    Mpc^-3: the exact inverse of the interpolation of n_above_table. NaN for
+    n_lim outside [0, n(>Lmin)] (SIMPLE raises a ValueError above n(>Lmin))."""
+    log_L, n = n_above_table(lf)
+    # n falls with L, jnp.interp needs it rising
+    return jnp.exp(jnp.interp(n_lim, n[::-1], log_L[::-1], left=jnp.nan, right=jnp.nan))
 
 
 def flux_limit_table_for_density(n_lim_of_z, z_mid, dz, lf, cosmo):
@@ -108,19 +111,24 @@ def flux_limit_table_for_density(n_lim_of_z, z_mid, dz, lf, cosmo):
 
 
 def flux_limit_for_mean_density(n_lim, z_slices, lf, cosmo):
-    """SIMPLE's single S_lim for a target density n_lim (Mpc^-3) on average
-    over the slice redshifts z_slices. A first guess
-    S_0 = L_lim(n_lim) mean(D_L^-2) / (4 pi) sets 20 trial limits S from
-    0.8 S_0 to 1.2 S_0. For each, n_bar(S) is the mean over z_slices of
-    n(>4 pi D_L(z)^2 S), each by the trapezoid rule on 1000 luminosities
-    spaced evenly in log L up to interpolation_Lmax. S_lim is interpolated
-    linearly in n_bar(S); NaN if n_lim is outside the n_bar of the trial
-    limits, where SIMPLE's interp1d raises an error."""
-    D_L2 = (cosmology.luminosity_distance(z_slices, cosmo) * mean_intensity.MPC_CM) ** 2
-    S_0 = luminosity_limit(n_lim, lf) * lf["unit"] / (4 * np.pi) * jnp.mean(1 / D_L2)
-    S = jnp.linspace(0.8 * S_0, 1.2 * S_0, 20)
-    L_low = 4 * np.pi * D_L2 * S[:, None] / lf["unit"]  # (trial limit, slice)
-    L_high = jnp.full(L_low.shape, interpolation_Lmax(lf))
-    n_bar = jnp.mean(mean_intensity.integral(L_low, L_high, 0, lf, n=1000), axis=1)
-    # n_bar falls with S, jnp.interp needs it rising
-    return jnp.interp(n_lim, n_bar[::-1], S[::-1], left=jnp.nan, right=jnp.nan)
+    """SIMPLE's single S_lim for a target density n_lim (Mpc^-3): the root of
+    n_bar(S) = n_lim, where n_bar(S) is the mean over the slice redshifts
+    z_slices of n(>4 pi D_L(z)^2 S) from n_above_table. n_bar falls with S,
+    from n(>Lmin) for a limit below Lmin in every slice to 0 for one above
+    Lmax in every slice, so the root is found by halving that range of log S
+    100 times (SIMPLE uses brentq; both reach the root to rounding). NaN for
+    n_lim outside [0, n(>Lmin)], where SIMPLE raises a ValueError above
+    n(>Lmin). The bisection has no useful derivative with respect to n_lim."""
+    log_L, n = n_above_table(lf)
+    D_L = cosmology.luminosity_distance(z_slices, cosmo) * mean_intensity.MPC_CM
+    log_L_per_S = jnp.log(4 * np.pi * D_L**2 / lf["unit"])  # log L_lim per slice for S = 1 erg/s/cm^2
+
+    def halve(_, bounds):  # keep the half of [low, high] (in log S) that holds the root
+        low, high = bounds
+        mid = (low + high) / 2
+        too_many = jnp.mean(jnp.interp(mid + log_L_per_S, log_L, n)) > n_lim  # S_lim is above mid
+        return jnp.where(too_many, mid, low), jnp.where(too_many, high, mid)
+
+    bounds = (log_L[0] - jnp.max(log_L_per_S), log_L[-1] - jnp.min(log_L_per_S))
+    low, high = jax.lax.fori_loop(0, 100, halve, bounds)
+    return jnp.where((n_lim >= 0) & (n_lim <= n[0]), jnp.exp((low + high) / 2), jnp.nan)

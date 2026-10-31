@@ -33,11 +33,19 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
-   SIMPLE at 231f89c (main after PR #14) or later. b7dbdf2 (PR #12) made it
+   SIMPLE at 18264e6 (main after PR #20) or later. b7dbdf2 (PR #12) made it
    bin P(k) with means over the full FFT grid, which the expectation here and
    all stored references use (see `validation/references/CHANGELOG.md`); #14
    fixed `pk_3d_model`'s sky-subtracted models, which `test_sky_subtraction.py`
-   needs.
+   needs; #17 fixed single-redshift mode (the slices' redshift and
+   `pk_3d_model`), which the `single_redshift` tests that run SIMPLE (its
+   `pk_3d_model` comparisons and statistical tests) and remaking its stored
+   reference need; #18 gave `pk_3d_model`'s intensity Poisson noise the right
+   factor for T_b and I_nu maps (it always used the I_lambda one), which the
+   `realspace_brightness_temperature` noise comparison with `pk_3d_model`
+   needs; #20 made `pk_3d_model` model a `min_flux` mesh (it stopped with an
+   AxisError), which the `realspace_probabilistic` comparisons with
+   `pk_3d_model` need.
 2. In the same environment, run `pip install -e .` in this folder.
 
 The JAX code in `simple_jax/` needs a recent Python, so it cannot share
@@ -97,12 +105,18 @@ They are only remade on purpose (`--overwrite`), with a line in
       smoothing.py       Gaussian, top-hat and sky top-hat smoothing of a mesh, as SIMPLE's filters
       gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
       mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
-      lognormal_field.py  the Gaussian modes and the lognormal density field, as lognormal_galaxies
+      lognormal_field.py  the Gaussian modes, the lognormal density field and the velocities, as lognormal_galaxies
+      lognormal_catalog.py  the galaxy catalog (Poisson counts per cell, positions within the cells), as lognormal_galaxies
+      painting.py        the intensity and galaxy meshes painted from the catalog, as SIMPLE's paint_intensity_mesh and paint_galaxy_mesh
+      noise.py           the pixel noise cube, as SIMPLE's get_intensity_noise_cube
+      prepare.py         sky subtraction, noise, slice means and mask applied to the meshes, as SIMPLE's _get_prepared_intensity_mesh and _get_prepared_n_gal_mesh
+      pk_model.py        the power spectrum model, as SIMPLE's Power_Spectrum_Model (signal so far)
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
       seeds.py      the fixed seed lists of the statistical tier
       make_reference.py  makes the stored references
+      make_model_reference.py  makes the stored references of SIMPLE's pk_3d_model
       configs.py    load_config(name): a config as a SIMPLE input dictionary
       stats.py      Hotelling, per-bin and amplitude tests, each giving a p-value
       expectation.py  expected P(k) of a lognormal_galaxies catalog on its grid,
@@ -111,15 +125,30 @@ They are only remade on purpose (`--overwrite`), with a line in
       mask.py       the HETDEX-like mask of the masked config (python -m validation.mask
                     writes inputs/hetdex_like_mask_64.h5)
       paper_small.py  the smooth flux limit and the pixel-noise mesh of the
-                    realspace_paper_small configs (python -m validation.paper_small
-                    writes inputs/flux_limits_smooth.ecsv and inputs/sigma_noise_64.h5)
+                    realspace_paper_small configs, and the min_flux mesh and
+                    detection probabilities of realspace_probabilistic
+                    (python -m validation.paper_small writes inputs/flux_limits_smooth.ecsv,
+                    inputs/sigma_noise_64.h5, inputs/min_flux_mesh_64.h5 and
+                    inputs/selection_function.csv)
       configs/      the configs, as SIMPLE input files: realspace_unsmoothed (config 1),
-                    realspace_masked (config 1 with the mask) and
+                    realspace_masked (config 1 with the mask),
                     realspace_paper_small_all, _detected, _undetected (config 3: the
-                    masked config with a flux limit, smoothing and pixel noise)
+                    masked config with a flux limit, smoothing and pixel noise),
+                    rsd_full (realspace_paper_small_all with RSD),
+                    single_redshift (config 1 with every galaxy at the box's redshift)
+                    and realspace_probabilistic (realspace_paper_small_detected with
+                    a detection probability instead of a hard flux limit)
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
-                    the mask, the smooth flux limit and the noise mesh
-      references/   the stored references, one HDF5 file per config
-      generator/    makes references/generator_fields.h5 from lognormal_galaxies
-                    (make_field_reference.py, with dump_intermediates.patch applied)
+                    the mask, the smooth flux limit, the noise mesh, and the min_flux mesh and
+                    selection-function table of realspace_probabilistic
+      references/   the stored references: one HDF5 file per config, pk_model_*.h5
+                    (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
+                    fixed injected catalog) and
+                    the generator's fields, velocities, catalogs and tables
+      generator/    makes references/generator_fields.h5 and generator_catalog.h5
+                    from lognormal_galaxies (make_field_reference.py and
+                    make_catalog_reference.py, with dump_intermediates.patch applied,
+                    from the P_G tables in generator_tables_realspace_unsmoothed.h5),
+                    and generator_velocities.h5 (make_velocity_reference.py, with
+                    the f(k) table of lognormal_galaxies' compute_pk)
       tests/        the tests; conftest.py adds --pipeline and --generator
