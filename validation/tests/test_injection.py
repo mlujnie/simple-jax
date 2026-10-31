@@ -154,3 +154,16 @@ def test_jax_draws():
     I_mean = 3e-22  # any number in I_UNIT
     np.testing.assert_allclose(lim.noise_cube(5, I_mean),
                                noise.noise_cube(5, sigma / I_mean, config["N_mesh"]), rtol=1e-12)
+    # without sigma_noise (config 1) the noise is 0, and no seed is needed
+    assert mock.LognormalIntensityMock(load_config("realspace_unsmoothed")).noise_cube(None, I_mean) == 0
+
+
+def test_jax_mask_shape(tmp_path):
+    # A mask that is not of shape N_mesh is refused, as SIMPLE refuses it,
+    # instead of being broadcast over the slices
+    mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
+    with h5py.File(tmp_path / "mask.h5", "w") as f:
+        f["mask"] = np.ones((1, 64, 64))
+    config = dict(load_config(INJECTION_CONFIGS[0]), obs_mask=str(tmp_path / "mask.h5"))
+    with pytest.raises(ValueError, match="obs_mask"):
+        mock.LognormalIntensityMock(config)

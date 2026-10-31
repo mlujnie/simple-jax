@@ -5,7 +5,7 @@ catalog is made, in real space. It chains the simple_jax modules:
     1. catalog stage (catalog): each galaxy's redshift z along the line of
        sight, luminosity L (drawn, or given), flux and cell
     2. selection (selection): detected if the flux is above the flux limit
-       S_lim(z), for S_lim a number or a table of z
+       S_lim(z), for S_lim a table of z
     3. meshes (painting, smoothing): the intensity of the selected galaxies,
        smoothed, and their number density n_gal
     4. means (noise.slice_redshifts, mean_intensity): the expected mean
@@ -93,6 +93,8 @@ class LognormalIntensityMock:
         if d.get("obs_mask") is not None:
             with h5py.File(d["obs_mask"], "r") as f:
                 self.mask = f["mask"][:]
+            if self.mask.shape != self.N_mesh:  # as SIMPLE asserts
+                raise ValueError(f"obs_mask has shape {self.mask.shape}, not N_mesh = {self.N_mesh}")
 
         # luminosity function: table of L (in luminosity_unit) and dn/dL in Mpc^-3 per unit
         L_unit = u.Quantity(d["luminosity_unit"])
@@ -106,6 +108,8 @@ class LognormalIntensityMock:
         # SIMPLE's interp1d sorts it), in erg/s/cm^2
         self.S_lim_table = None
         if d.get("min_flux") is not None:
+            if not isinstance(d["min_flux"], str):
+                raise NotImplementedError("min_flux as a number or mesh is not translated to JAX yet")
             table = Table.read(d["min_flux"], format="ascii.ecsv")
             order = np.argsort(table["redshift"])
             self.S_lim_table = (table["redshift"].data[order],
@@ -185,9 +189,11 @@ class LognormalIntensityMock:
         return jnp.mean(I), n_bar
 
     def noise_cube(self, seed, I_mean):
-        """Step 5: the drawn noise cube in units of I_mean (I_mean in I_UNIT)."""
-        sigma = None if self.sigma_noise is None else self.sigma_noise / I_mean
-        return noise.noise_cube(seed, sigma, self.N_mesh)
+        """Step 5: the drawn noise cube in units of I_mean (I_mean in I_UNIT);
+        0 without sigma_noise, which then needs no seed."""
+        if self.sigma_noise is None:
+            return 0.0
+        return noise.noise_cube(seed, self.sigma_noise / I_mean, self.N_mesh)
 
     def luminosities(self, seed, n_gal):
         """Step 1's draw: n_gal luminosities in erg/s from the luminosity function."""
