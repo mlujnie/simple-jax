@@ -128,3 +128,9 @@ with, and why.
   tests/test_realspace.py. Made twice (the first time from 18c2c3b with
   tests and docs being edited); the two files are bit-identical. Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-31 rsd_full: not remade. rsd_full.yaml gained f_growth_filename:
+  inputs/example_fnu.txt (simple-jax #51), so that the JAX generator gets
+  velocities; the file's config attribute keeps the old text. The table is
+  byte-identical to the one lognormal_galaxies' compute_pk (bb7334c) writes
+  for this config, so the C++ results are unchanged (all outputs
+  bit-identical for seed 101).
