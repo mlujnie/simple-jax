@@ -81,12 +81,11 @@ def sky_subtraction_factor(k_perp, s_perp_sky):
     return 1 - smoothing.angular_tophat_filter(k_perp, s_perp_sky)
 
 
-def removed_modes(tracer, k, k_perp, min_flux_is_mesh=False):
+def removed_modes(tracer, k, k_perp):
     """True on the modes the estimator removes: k_perp = 0 for the intensity
-    and cross (the slice means are subtracted), only k = 0 for n_gal, unless
-    the flux limit is a 3D mesh (then n_gal is divided by the slice means, and
-    loses k_perp = 0 too)."""
-    if tracer == "n_gal" and not min_flux_is_mesh:
+    and cross (the slice means are subtracted), only k = 0 for n_gal (divided
+    by the expected mean density; for a min_flux mesh too since SIMPLE #21)."""
+    if tracer == "n_gal":
         return k == 0
     return k_perp == 0
 

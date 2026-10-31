@@ -48,7 +48,10 @@ The tests come in three tiers, chosen with pytest markers:
    `realspace_brightness_temperature` noise comparison with `pk_3d_model`
    needs; #20 made `pk_3d_model` model a `min_flux` mesh (it stopped with an
    AxisError), which the `realspace_probabilistic` comparisons with
-   `pk_3d_model` need; #22 made the flux limit derived from `limit_ngal`
+   `pk_3d_model` need; #21 made the mock divide the n_gal map by the
+   expected mean density also for a `min_flux` mesh (it divided by the
+   measured slice means), which the `realspace_probabilistic` tests and its
+   stored reference need; #22 made the flux limit derived from `limit_ngal`
    exact (it was 3.4e-4 high), which the `limit_ngal` tests of
    `test_selection.py` and `test_paper_small.py` need.
 2. In the same environment, run `pip install -e .` in this folder.

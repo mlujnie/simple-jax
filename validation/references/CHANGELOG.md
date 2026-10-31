@@ -134,3 +134,15 @@ with, and why.
   byte-identical to the one lognormal_galaxies' compute_pk (bb7334c) writes
   for this config, so the C++ results are unchanged (all outputs
   bit-identical for seed 101).
+- 2026-10-31 realspace_probabilistic: remade with SIMPLE 22eac18 (PR #21:
+  the n_gal map of a min_flux mesh is divided by the expected mean density
+  of each slice, not by the measured slice means), lognormal_galaxies
+  bb7334c, simple-jax 22c3da8, seeds 101-150. The n_gal and cross
+  multipoles change; P_G, the counts and every intensity entry are
+  identical. The low-k bins now keep their k_perp = 0 modes, which have
+  mu = 1, so n_gal P2 changes most: its seed mean changes by a factor
+  new/old - 1 = -0.61, -0.54, -0.59 and -0.86 in bins 0-3, which is 0.43,
+  0.11, 0.11 and 0.07 of n_gal P0. The seed mean of n_gal P0 rises by
+  9.3 % in bin 0 and by 0.3-2.6 % in bins 1-5. Cross P2 changes by up to
+  5 % (at most 1.2 % of cross P0), and cross P0 by about +0.1 %. Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (uv).
