@@ -33,6 +33,8 @@ differ from the C++ streams; only their distribution is the same.
 
 Lengths are in Mpc/h and velocities in km/s.
 """
+import functools
+
 import jax
 import numpy as np
 
@@ -42,6 +44,7 @@ jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
 
 
+@jax.jit
 def counts(key, delta_g, N_gal):
     """Number of galaxies in each cell, Poisson with mean nbar (1 + delta_g),
     nbar = N_gal / number of cells (C++ L684-719, gsl_ran_poisson)."""
@@ -53,9 +56,22 @@ def positions(key, N_cell, cell):
     cell, cell by cell in C order (C++ L704-740), and the flat index of each
     galaxy's cell. N_cell is the number of galaxies per cell (counts)."""
     N = int(N_cell.sum())
-    flat = jnp.repeat(jnp.arange(N_cell.size), N_cell.ravel(), total_repeat_length=N)
-    i = jnp.stack(jnp.unravel_index(flat, N_cell.shape), axis=1)  # (N, 3) cell indices
-    u = jax.random.uniform(key, (N, 3))  # in [0, 1), as gsl_rng_uniform
+    size = 2 ** int(np.ceil(np.log2(max(N, 1))))  # one compilation for all N up to this size
+    x, flat = padded_positions(key, N_cell, cell, size)
+    return x[:N], flat[:N]
+
+
+@functools.partial(jax.jit, static_argnames="size")
+def padded_positions(key, N_cell, cell, size):
+    """positions() with size >= N rows. A jitted function needs array sizes
+    that are known before it runs, and N is random, so the rows after the
+    first N (in the last cell of the grid) are cut off by positions().
+    With JAX's default random bits (jax_threefry_partitionable = True, the
+    default in jax 0.12) the first N rows are the same for any size
+    (validation/tests/test_generator.py)."""
+    flat = jnp.repeat(jnp.arange(N_cell.size), N_cell.ravel(), total_repeat_length=size)
+    i = jnp.stack(jnp.unravel_index(flat, N_cell.shape), axis=1)  # (size, 3) cell indices
+    u = jax.random.uniform(key, (size, 3))  # in [0, 1), as gsl_rng_uniform
     return (i * cell + u * cell).astype(jnp.float32), flat  # float64 sum, then float32 as the C++
 
 
