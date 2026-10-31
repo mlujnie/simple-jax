@@ -321,8 +321,8 @@ LIMIT_NGAL_MODEL = pytest.mark.xfail(strict=True, raises=(AssertionError, TypeEr
 # but SIMPLE's model (18264e6, PR #20) adds the n_gal Poisson noise as a flat
 # P_shot after the window. So its n_gal noise is 2.7e-2 low in P0 at the
 # lowest k (and 1.4e-1 of P0 in P2); with the slice means subtracted before
-# the window it agrees to 3e-6. Open decision for Maja (divide the mock's
-# n_gal by the expected n_bar instead, or model the slice means). Strict, so
+# the window it agrees to 3e-6. Open decision (SIMPLE): divide the mock's
+# n_gal by the expected n_bar instead, or model the slice means. Strict, so
 # that it fails if SIMPLE changes this.
 MESH_NGAL_NOISE = pytest.mark.xfail(strict=True, raises=AssertionError,
                                     reason="pk_3d_model's n_gal noise ignores the measured slice means")
