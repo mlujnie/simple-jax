@@ -105,6 +105,14 @@ with, and why.
   dump_intermediates.patch applied, which does not change v), built with
   g++ 13.3.0, gfortran 13.3.0, GSL 2.7.1, FFTW 3.3.10; made by
   validation/generator/make_velocity_reference.py at simple-jax 3344946.
+- 2026-10-30 generator_only: first reference, SIMPLE 5b792a5, lognormal_galaxies
+  bb7334c (built with g++ 13.3.0, gfortran 13.3.0, GSL 2.7.1, FFTW 3.3.10),
+  simple-jax d1d4007, seeds 101-150. Config 1's geometry with RSD and only
+  the galaxy map (n_gal P0, P2, counts per slice), for tests/test_generator.py.
+  f(k) is inputs/example_fnu.txt, the table compute_pk writes for config 1
+  (identical to the one in generator_velocities.h5), so N_gal and P_G are
+  those of the config 1 reference for the same seeds. Python 3.8.20, numpy
+  1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
 - 2026-10-30 realspace_brightness_temperature: first reference, SIMPLE 19f81ce
   (SIMPLE #17 changes only the single-redshift mode, so it gives the same
   file), lognormal_galaxies bb7334c, simple-jax 7584875 (the same code was
@@ -120,6 +128,12 @@ with, and why.
   tests/test_realspace.py. Made twice (the first time from 18c2c3b with
   tests and docs being edited); the two files are bit-identical. Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-31 rsd_full: not remade. rsd_full.yaml gained f_growth_filename:
+  inputs/example_fnu.txt (simple-jax #51), so that the JAX generator gets
+  velocities; the file's config attribute keeps the old text. The table is
+  byte-identical to the one lognormal_galaxies' compute_pk (bb7334c) writes
+  for this config, so the C++ results are unchanged (all outputs
+  bit-identical for seed 101).
 - 2026-10-31 injection: remade with SIMPLE 18264e6, simple-jax f7444bb,
   adding six variants of realspace_paper_small_detected
   (make_reference.INJECTION_BRANCHES: single_redshift, min_flux as a number,

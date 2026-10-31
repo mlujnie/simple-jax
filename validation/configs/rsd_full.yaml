@@ -21,6 +21,12 @@
 # and the selection path is the same as in real space, where all three
 # intensity selections of config 3 are tested.
 #
+# f_growth_filename is the growth rate table f(k) that SIMPLE would make with
+# lognormal_galaxies' compute_pk for this cosmology and redshift; it is the
+# same table as in generator_only.yaml (see there). Giving it changes nothing
+# for lognormal_galaxies (all outputs identical for seed 101), and the JAX
+# generator, which has no port of compute_pk, needs it for the velocities.
+#
 # File names starting with "inputs/" are relative to the validation folder.
 # seed_lognormal, out_dir and outfile_prefix are set by validation/backends.py.
 
@@ -69,3 +75,4 @@ cosmology : 'inputs/example_cosmology.ecsv'
 lnAs : 3.094
 n_s : 0.9645
 input_pk_filename : 'inputs/example_pk.dat'
+f_growth_filename : 'inputs/example_fnu.txt'

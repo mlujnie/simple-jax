@@ -93,11 +93,12 @@ def test_limit_ngal_expectation():
 
 def test_limit_ngal_matches_simple():
     # SIMPLE's flux limit for realspace_limit_ngal is the one derived in
-    # intensity.flux_limit, to 1e-3. It is 3.4e-4 higher (SIMPLE 19f81ce), so
-    # its detected density is 3.3e-4 below limit_ngal. Most of this (2.4e-4 in
-    # n) is SIMPLE's trapezoid integral of phi(L) on 1000 log-spaced L up to
-    # Lmax = 1e10 Lmin; its linear interpolation between 20 trial limits adds
-    # 9e-5 (both measured).
+    # intensity.flux_limit, to 1e-5. Since SIMPLE #22 it is exact to 3e-8 for
+    # SIMPLE's own definition, the mean of n(>L_lim) over the 64 slice
+    # centres; intensity.flux_limit averages over the box instead, which
+    # gives a 3.5e-6 higher S_lim (both measured). Before SIMPLE #22 it was
+    # 3.4e-4 higher (a trapezoid rule on 1000 L and a linear interpolation
+    # between 20 trial limits).
     simple = pytest.importorskip("simple.simple")
     config = load_config("realspace_limit_ngal")
     lim = simple.LognormalIntensityMock(dict(config, seed_lognormal=1))
@@ -110,7 +111,7 @@ def test_limit_ngal_matches_simple():
     lim.apply_selection_function()
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
     S_lim = intensity.flux_limit(config, cosmo)(config["redshift"])
-    np.testing.assert_allclose(lim.min_flux.to_value(u.erg / u.s / u.cm**2), S_lim, rtol=1e-3)
+    np.testing.assert_allclose(lim.min_flux.to_value(u.erg / u.s / u.cm**2), S_lim, rtol=1e-5)
 
 
 def test_detection_thresholds(tmp_path):
