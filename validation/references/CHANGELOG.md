@@ -105,6 +105,14 @@ with, and why.
   dump_intermediates.patch applied, which does not change v), built with
   g++ 13.3.0, gfortran 13.3.0, GSL 2.7.1, FFTW 3.3.10; made by
   validation/generator/make_velocity_reference.py at simple-jax 3344946.
+- 2026-10-30 generator_only: first reference, SIMPLE 5b792a5, lognormal_galaxies
+  bb7334c (built with g++ 13.3.0, gfortran 13.3.0, GSL 2.7.1, FFTW 3.3.10),
+  simple-jax d1d4007, seeds 101-150. Config 1's geometry with RSD and only
+  the galaxy map (n_gal P0, P2, counts per slice), for tests/test_generator.py.
+  f(k) is inputs/example_fnu.txt, the table compute_pk writes for config 1
+  (identical to the one in generator_velocities.h5), so N_gal and P_G are
+  those of the config 1 reference for the same seeds. Python 3.8.20, numpy
+  1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
 - 2026-10-30 realspace_brightness_temperature: first reference, SIMPLE 19f81ce
   (SIMPLE #17 changes only the single-redshift mode, so it gives the same
   file), lognormal_galaxies bb7334c, simple-jax 7584875 (the same code was
@@ -120,12 +128,21 @@ with, and why.
   tests/test_realspace.py. Made twice (the first time from 18c2c3b with
   tests and docs being edited); the two files are bit-identical. Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-10-31 rsd_full: not remade. rsd_full.yaml gained f_growth_filename:
+  inputs/example_fnu.txt (simple-jax #51), so that the JAX generator gets
+  velocities; the file's config attribute keeps the old text. The table is
+  byte-identical to the one lognormal_galaxies' compute_pk (bb7334c) writes
+  for this config, so the C++ results are unchanged (all outputs
+  bit-identical for seed 101).
 - 2026-10-31 realspace_probabilistic: remade with SIMPLE 22eac18 (PR #21:
   the n_gal map of a min_flux mesh is divided by the expected mean density
   of each slice, not by the measured slice means), lognormal_galaxies
-  bb7334c, simple-jax 22c3da8, seeds 101-150. Only the n_gal and cross
-  multipoles change: the seed mean of n_gal P0 rises by 11 % in the lowest
-  bin and by 0.3-2.6 % in the next five, which now keep their k_perp = 0
-  modes, and the cross P0 by about 0.1 %. P_G, the counts and every
-  intensity entry are identical. Python
+  bb7334c, simple-jax 22c3da8, seeds 101-150. The n_gal and cross
+  multipoles change; P_G, the counts and every intensity entry are
+  identical. The low-k bins now keep their k_perp = 0 modes, which have
+  mu = 1, so n_gal P2 changes most: its seed mean changes by a factor
+  new/old - 1 = -0.61, -0.54, -0.59 and -0.86 in bins 0-3, which is 0.43,
+  0.11, 0.11 and 0.07 of n_gal P0. The seed mean of n_gal P0 rises by
+  9.3 % in bin 0 and by 0.3-2.6 % in bins 1-5. Cross P2 changes by up to
+  5 % (at most 1.2 % of cross P0), and cross P0 by about +0.1 %. Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (uv).

@@ -19,7 +19,10 @@ and on SIMPLE-JAX later. Two switches choose the code:
 * `--pipeline`: the code from the galaxy catalog to the power spectra.
   `reference` is the current SIMPLE code.
 * `--generator`: the code that makes the lognormal galaxy catalog.
-  `cpp` is lognormal_galaxies (C++), called by SIMPLE.
+  `cpp` is lognormal_galaxies (C++), called by SIMPLE; `jax` is its JAX port.
+  With `--pipeline reference --generator jax`, SIMPLE (Python 3.8) runs on
+  catalogs of the JAX generator, which runs in the Python named by the
+  environment variable `SIMPLE_JAX_PYTHON` (see below).
 
 The tests come in three tiers, chosen with pytest markers:
 
@@ -33,7 +36,7 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
-   SIMPLE at 22eac18 (main after PR #21) or later. b7dbdf2 (PR #12) made it
+   SIMPLE at a064a48 (main after PR #22) or later. b7dbdf2 (PR #12) made it
    bin P(k) with means over the full FFT grid, which the expectation here and
    all stored references use (see `validation/references/CHANGELOG.md`); #14
    fixed `pk_3d_model`'s sky-subtracted models, which `test_sky_subtraction.py`
@@ -48,7 +51,9 @@ The tests come in three tiers, chosen with pytest markers:
    `pk_3d_model` need; #21 made the mock divide the n_gal map by the
    expected mean density also for a `min_flux` mesh (it divided by the
    measured slice means), which the `realspace_probabilistic` tests and its
-   stored reference need.
+   stored reference need; #22 made the flux limit derived from `limit_ngal`
+   exact (it was 3.4e-4 high), which the `limit_ngal` tests of
+   `test_selection.py` and `test_paper_small.py` need.
 2. In the same environment, run `pip install -e .` in this folder.
 
 The JAX code in `simple_jax/` needs a recent Python, so it cannot share
@@ -81,6 +86,14 @@ that a compiled package was built against an older numpy; they are harmless.
     pytest -m fast
     pytest -m statistical
     pytest -m statistical --pipeline reference --generator cpp   # the same, explicit
+    SIMPLE_JAX_PYTHON=/path/to/jax-env/bin/python pytest -m statistical --generator jax
+
+The last line runs SIMPLE (in its Python 3.8 environment) on catalogs of the
+JAX generator. `SIMPLE_JAX_PYTHON` is the Python of the second environment
+above, the one with `pip install -e ".[jax]"` of this same folder. The JAX
+generator has no port of lognormal_galaxies' `compute_pk`, so a config with
+RSD needs the growth rate table f(k) as `f_growth_filename`; `generator_only`
+and `rsd_full` have one.
 
 A statistical test runs 50 realizations (the seeds in `validation/seeds.py`)
 and compares them with the expectation or with the stored reference ensemble.
@@ -138,12 +151,15 @@ They are only remade on purpose (`--overwrite`), with a line in
                     realspace_paper_small_all, _detected, _undetected (config 3: the
                     masked config with a flux limit, smoothing and pixel noise),
                     rsd_full (realspace_paper_small_all with RSD),
-                    single_redshift (config 1 with every galaxy at the box's redshift)
-                    and realspace_probabilistic (realspace_paper_small_detected with
+                    single_redshift (config 1 with every galaxy at the box's redshift),
+                    realspace_probabilistic (realspace_paper_small_detected with
                     a detection probability instead of a hard flux limit)
+                    and generator_only (config 1 with RSD, galaxy map only)
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
-                    the mask, the smooth flux limit, the noise mesh, and the min_flux mesh and
-                    selection-function table of realspace_probabilistic
+                    the mask, the smooth flux limit, the noise mesh, the min_flux mesh and
+                    selection-function table of realspace_probabilistic, and
+                    example_fnu.txt (the f(k) of lognormal_galaxies' compute_pk for
+                    config 1; not SIMPLE's tests/input/example_fnu.txt, which differs)
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
                     (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
                     fixed injected catalog) and
