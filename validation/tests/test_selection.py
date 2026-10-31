@@ -328,11 +328,14 @@ def limit_ngal_numpy(n_lim):
     return z, L * L_UNIT / (4 * np.pi * COSMO.luminosity_distance(z).to_value(u.cm) ** 2)
 
 
-@pytest.mark.parametrize("target", ["number", "table in z"])
+@pytest.mark.parametrize("target", ["number 0.1", "number 0.9", "table in z"])
 @pytest.mark.parametrize("backend", ["simple", "jax"])
 def test_limit_ngal_matches_simple_algorithm(tmp_path, backend, target):
-    # SIMPLE and JAX each match the numpy copy of SIMPLE's algorithm to 1e-10
-    n_lim = N_LIM_NUMBER if target == "number" else N_LIM_TABLE
+    # SIMPLE and JAX each match the numpy copy of SIMPLE's algorithm to 1e-10.
+    # A number target of 0.9 n(>Lmin) puts the root near the lower end of the
+    # search range (all galaxies detected in every slice), 0.1 n(>Lmin) far
+    # from it.
+    n_lim = {"number 0.1": N_LIM_NUMBER, "number 0.9": 0.9 * n_above(LMIN), "table in z": N_LIM_TABLE}[target]
     if backend == "jax":
         result = limit_ngal_jax(n_lim)
     else:
@@ -402,15 +405,19 @@ def test_limit_ngal_of_redshift(tmp_path, backend):
     np.testing.assert_array_equal(detected, S > S_lim)
 
 
-@pytest.mark.parametrize("target", ["number", "table in z"])
+@pytest.mark.parametrize("target", ["number above", "number negative", "table in z above"])
 @pytest.mark.parametrize("backend", ["simple", "jax"])
 def test_limit_ngal_out_of_range(tmp_path, backend, target):
-    # A target above n(>Lmin), which no luminosity limit reaches: SIMPLE
-    # raises a ValueError, and JAX returns NaN.
-    n_lim = 2 * n_above(LMIN) if target == "number" else (N_LIM_TABLE[0], 20 * N_LIM_TABLE[1])
+    # A target just above n(>Lmin), which no luminosity limit reaches, or a
+    # negative number: SIMPLE raises a ValueError, and JAX returns NaN. (A
+    # negative target in a table is clamped to Lmax by SIMPLE, so it is not
+    # tested.) The table rises above n(>Lmin) inside the box.
+    n_all = n_above(LMIN)
+    n_lim = {"number above": 1.001 * n_all, "number negative": -0.1 * n_all,
+             "table in z above": (N_LIM_TABLE[0], np.linspace(0.9, 1.1, 10) * n_all)}[target]
     if backend == "jax":
         S_lim = limit_ngal_jax(n_lim)
-        assert np.isnan(S_lim if target == "number" else S_lim[1]).all()
+        assert np.isnan(S_lim if np.ndim(n_lim) == 0 else S_lim[1]).any()
     else:
         with pytest.raises(ValueError):
             limit_ngal_simple(tmp_path, n_lim)
