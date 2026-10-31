@@ -38,23 +38,28 @@ float32 (as lognormal_galaxies writes them), and numpy 1.x adds the float64
 minimum_distance to them in float32. SIMPLE (5b792a5, numpy 1.24) with the
 positions cast to float64 differs from the stored z by 5.6e-7 (2.3e-7 of the
 largest z), and the JAX pipeline, which sums in float64, agrees with that
-SIMPLE run to 8e-15 in z. The JAX z and flux are therefore compared to
-2e-6, about 4 times their largest difference (flux: 4.5e-7); the copy of
-the interpolations is tested to 1e-12 in test_catalog.py. The JAX mean
+SIMPLE run to 8e-15 in z. The JAX z and flux are therefore compared galaxy
+by galaxy to 2e-6, about 4 times their largest difference (z 2.3e-7, flux
+5.5e-7 of the galaxy's value); the copy of the interpolations is tested to
+1e-12 in test_catalog.py. The JAX mean
 intensity is compared to 1e-7, as in test_mask_mesh.py: SIMPLE finds the
 slice redshifts with astropy's z_at_value (to about 1e-8 in z), the JAX code
 by interpolation (noise.slice_redshifts), and the two differ by up to 3.2e-9.
-These tolerances are in JAX_RTOL.
+These tolerances are in JAX_RTOL, and are relative to each value (all three
+are positive).
 """
 import h5py
 import numpy as np
 import pytest
+import astropy.constants as const
+import astropy.units as u
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
 from validation import backends
 from validation.configs import load_config
 from validation.ensemble import reference_file
+from validation.intensity import evaluate
 from validation.make_reference import INJECTION_CONFIGS
 
 pytestmark = pytest.mark.fast
@@ -94,10 +99,10 @@ def test_pipeline_matches_reference(pipeline, config_name):
     results = backends.run_injected(load_config(config_name), catalog, pipeline)
     assert sorted(results) == sorted(stored[config_name])
     for key, expected in stored[config_name].items():
-        rtol = MESH_RTOL if key in FLOAT32_KEYS else FLOAT64_RTOL
-        if pipeline == "jax":
-            rtol = JAX_RTOL.get(key, rtol)
-        assert_close(results[key], expected, rtol, key)
+        if pipeline == "jax" and key in JAX_RTOL:  # value by value
+            np.testing.assert_allclose(results[key], expected, rtol=JAX_RTOL[key], err_msg=key)
+        else:
+            assert_close(results[key], expected, MESH_RTOL if key in FLOAT32_KEYS else FLOAT64_RTOL, key)
 
 
 def test_reference_is_consistent():
@@ -167,3 +172,28 @@ def test_jax_mask_shape(tmp_path):
     config = dict(load_config(INJECTION_CONFIGS[0]), obs_mask=str(tmp_path / "mask.h5"))
     with pytest.raises(ValueError, match="obs_mask"):
         mock.LognormalIntensityMock(config)
+
+
+def test_jax_config_reading():
+    # What the JAX mock reads from a config, against astropy: config 1 has no
+    # smoothing (although it gives dlambda), mask, flux limit or noise;
+    # config 3 has s_par = c dlambda / (lambda_0 H(z)) and
+    # s_perp = (1 + z) D_A(z) sigma_beam = D(z) sigma_beam, in Mpc/h
+    mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
+    # (a beam width with do_angular_smooth False is not used either, as in SIMPLE)
+    lim = mock.LognormalIntensityMock(dict(load_config("realspace_unsmoothed"),
+                                           sigma_beam="1 * u.arcmin"))
+    assert (lim.s_par, lim.s_perp) == (0.0, 0.0)
+    assert lim.mask is None and lim.S_lim_table is None and lim.sigma_noise is None
+    with pytest.raises(ValueError, match="seed"):  # the luminosities are drawn
+        lim.run(np.zeros((1, 3)))
+    config = load_config(INJECTION_CONFIGS[0])
+    lim = mock.LognormalIntensityMock(config)
+    cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
+    z, Mpch = config["redshift"], u.Mpc / cosmo.h
+    s_par = const.c * evaluate(config["dlambda"]) / (evaluate(config["lambda_restframe"]) * cosmo.H(z))
+    s_perp = cosmo.comoving_distance(z) * evaluate(config["sigma_beam"]).to_value(u.rad)
+    np.testing.assert_allclose([lim.s_par, lim.s_perp],
+                               [s_par.to_value(Mpch), s_perp.to_value(Mpch)], rtol=1e-10)
+    assert lim.mask.shape == lim.N_mesh and lim.sigma_noise.shape == lim.N_mesh
+    assert np.all(np.diff(lim.S_lim_table[0]) > 0)

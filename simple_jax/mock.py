@@ -104,8 +104,10 @@ class LognormalIntensityMock:
         self.lf = mean_intensity.luminosity_function_table(
             table["L"], table["dn/dL"], Lmin, Lmax, L_unit.to_value(u.erg / u.s))
 
-        # flux limit: None, or an ECSV table of S_lim(z), sorted by z (as
-        # SIMPLE's interp1d sorts it), in erg/s/cm^2
+        # flux limit: None, or an ECSV table of S_lim(z) in erg/s/cm^2, sorted
+        # by z as SIMPLE's interp1d sorts it. Beyond the table S_lim is that at
+        # its smallest or largest z; SIMPLE takes the first or last row, which
+        # differs only for an unsorted table (no config has one)
         self.S_lim_table = None
         if d.get("min_flux") is not None:
             if not isinstance(d["min_flux"], str):
@@ -208,6 +210,8 @@ class LognormalIntensityMock:
         Returns a dictionary of JAX arrays: the catalog() entries,
         intensity_mesh (I_UNIT, smoothed, without noise), n_gal_mesh
         (1/Mpc^3), mean_intensity (I_UNIT), k and <tracer>_P0, _P2."""
+        if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None):
+            raise ValueError("run needs a seed to draw the luminosities or the noise")
         if luminosity is None:
             luminosity = self.luminosities(seed, len(position))
         luminosity = jnp.asarray(luminosity, dtype=float)
