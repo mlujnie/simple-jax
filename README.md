@@ -33,7 +33,7 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
-   SIMPLE at main after PR #22 or later. b7dbdf2 (PR #12) made it
+   SIMPLE at a064a48 (main after PR #22) or later. b7dbdf2 (PR #12) made it
    bin P(k) with means over the full FFT grid, which the expectation here and
    all stored references use (see `validation/references/CHANGELOG.md`); #14
    fixed `pk_3d_model`'s sky-subtracted models, which `test_sky_subtraction.py`
