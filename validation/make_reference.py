@@ -14,8 +14,8 @@ and, as attributes, the seeds, the config and the versions of the code.
     python -m validation.make_reference injection [--overwrite]
 
 makes validation/references/injection.h5 instead: one fixed catalog and noise
-mesh (see make_injection_catalog) and, for each config in INJECTION_CONFIGS,
-the results of backends.run_injected on them.
+mesh (see make_injection_catalog) and, for each config in INJECTION_CONFIGS
+and INJECTION_BRANCHES, the results of backends.run_injected on them.
 
 References are only remade on purpose: an existing file is kept unless
 --overwrite is given, and each remake gets a line in references/CHANGELOG.md.
@@ -37,8 +37,40 @@ from validation.ensemble import REFERENCE_DIR, reference_file, run_ensemble
 # galaxies in the intensity map
 INJECTION_CONFIGS = ["realspace_paper_small_all", "realspace_paper_small_detected",
                      "realspace_paper_small_undetected"]
+# For the branches of the pipeline that config 3 does not reach, the same
+# catalog through config 3 _detected with settings changed (name: changes; a
+# change to None removes that setting). Not through configs 1-based ones such as
+# single_redshift: without a mask the injected n_gal map is about -0.994 in
+# every cell, and its P2 then differs between SIMPLE's float32 and a float64
+# port by 3e-4 of max |P2| (mock-branches/float32_floor.py in the project files).
+DETECTED = "realspace_paper_small_detected"
+NU_0 = "2.4660677486488925e15 * u.Hz"  # Lyman alpha, c / 1215.67 AA
+DNU = "1055.48 * u.GHz"  # dlambda = 5.41 AA at the box's redshift, as a frequency width
+INJECTION_BRANCHES = {
+    "detected_single_redshift": {"single_redshift": True},
+    # S_lim of the table at the box's redshift, in every slice
+    "detected_min_flux_number": {"min_flux": "5e-18 * u.erg / u.s / u.cm**2"},
+    # I_nu and T_b of the line given by nu_restframe, with the width dnu, and
+    # T_b of the line given by lambda_restframe (nu_0 = c / lambda_0); all
+    # without the noise, whose sigma is an I_lambda
+    "detected_nu_restframe": {"lambda_restframe": None, "dlambda": None, "sigma_noise": None,
+                              "nu_restframe": NU_0, "dnu": DNU},
+    "detected_brightness_temperature_nu": {
+        "lambda_restframe": None, "dlambda": None, "sigma_noise": None,
+        "nu_restframe": NU_0, "dnu": DNU, "brightness_temperature": True},
+    "detected_brightness_temperature": {"brightness_temperature": True, "sigma_noise": None},
+    "detected_sky_subtracted": {"run_pk": dict.fromkeys(backends.TRACERS + backends.SKY_TRACERS, True)},
+}
 INJECTION_N_GAL = 20000
 INJECTION_SEED = 1000  # outside the seed lists of seeds.py (1-150)
+
+
+def injection_config(name):
+    """The config of an injection run: a name in INJECTION_CONFIGS or INJECTION_BRANCHES."""
+    if name in INJECTION_CONFIGS:
+        return load_config(name)
+    config = dict(load_config(DETECTED), **INJECTION_BRANCHES[name])
+    return {key: value for key, value in config.items() if value is not None}
 
 
 def git_commit(path):
@@ -136,18 +168,20 @@ def make_injection_reference(overwrite=False):
     if os.path.exists(filename) and not overwrite:
         raise FileExistsError(f"{filename} exists; pass --overwrite to remake it")
     catalog = make_injection_catalog(load_config(INJECTION_CONFIGS[0]))
-    results = {name: backends.run_injected(load_config(name), catalog)
-               for name in INJECTION_CONFIGS}
+    names = INJECTION_CONFIGS + list(INJECTION_BRANCHES)
+    results = {name: backends.run_injected(injection_config(name), catalog) for name in names}
     versions = code_versions()
 
     with h5py.File(filename, "w") as f:
         for key, value in catalog.items():
             write_compressed(f, "catalog/" + key, value)
-        for name in INJECTION_CONFIGS:
+        for name in names:
             for key, value in results[name].items():
                 write_compressed(f, name + "/" + key, value)
-            with open(os.path.join(VALIDATION_DIR, "configs", name + ".yaml")) as config_file:
+            config_name = DETECTED if name in INJECTION_BRANCHES else name
+            with open(os.path.join(VALIDATION_DIR, "configs", config_name + ".yaml")) as config_file:
                 f[name].attrs["config"] = config_file.read()
+            f[name].attrs["changes"] = repr(INJECTION_BRANCHES.get(name, {}))
         f.attrs["seed"] = INJECTION_SEED
         f.attrs["created"] = datetime.date.today().isoformat()
         for key, value in versions.items():

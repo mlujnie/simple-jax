@@ -1,37 +1,48 @@
 """The JAX pipeline from a galaxy catalog to the power spectra, as SIMPLE
-5b792a5's LognormalIntensityMock.run (simple/simple.py) after the lognormal
+18264e6's LognormalIntensityMock.run (simple/simple.py) after the lognormal
 catalog is made, in real space. It chains the simple_jax modules:
 
     1. catalog stage (catalog): each galaxy's redshift z along the line of
-       sight, luminosity L (drawn, or given), flux and cell
+       sight (z_mid for all with single_redshift), luminosity L (drawn, or
+       given), flux and cell
     2. selection (selection): detected if the flux is above the flux limit
-       S_lim(z), for S_lim a table of z
+       S_lim(z), for S_lim a table of z or a number
     3. meshes (painting, smoothing): the intensity of the selected galaxies,
-       smoothed, and their number density n_gal
+       smoothed, and their number density n_gal. The intensity is I_lambda
+       (lambda_restframe given), I_nu (nu_restframe given) or the brightness
+       temperature T_b (brightness_temperature: True), see painting
     4. means (noise.slice_redshifts, mean_intensity): the expected mean
-       intensity I_mean and the expected n_bar(z) of each slice
+       intensity I_mean and the expected n_bar(z) of each slice (all at z_mid
+       with single_redshift)
     5. noise (noise): the pixel noise, drawn or given
     6. power spectra (prepare, power_spectrum): the prepared maps and P0, P2
-       of each tracer in run_pk
+       of each tracer in run_pk, the sky-subtracted ones with the sky
+       background of an angular top-hat of radius footprint_radius
 
 LognormalIntensityMock takes SIMPLE's input dictionary. Its methods change
 nothing in the instance, so each step is a function of the inputs and the
 config only. The mesh steps (3 and 6) are jitted.
 
-Not translated yet (raise NotImplementedError): RSD, single_redshift,
-limit_ngal, a probabilistic selection_function, nu_restframe,
-brightness_temperature and the sky-subtracted tracers. Of the input forms
+The mean intensity I(z) of a slice is the intensity that the luminosity
+density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
+weight with L = rho_L and V_cell = 1 Mpc^3, as in SIMPLE's
+intensity_per_luminosity_density.
+
+Not translated yet (raise NotImplementedError): RSD, limit_ngal, a
+probabilistic selection_function and a min_flux mesh. Of the input forms
 SIMPLE takes, only those of the validation configs are read: the cosmology,
 luminosity function, mask, flux limit S_lim(z) and pixel noise sigma from
-files (ECSV, CSV, HDF5, ECSV and an HDF5 mesh), the mask, flux limit and
-noise optional, and kmin, kmax and nkbin given.
+files (ECSV, CSV, HDF5, ECSV and an HDF5 mesh), the flux limit also as a
+number, the mask, flux limit and noise optional, and kmin, kmax and nkbin given.
 
 Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3,
-luminosities in erg/s, fluxes in erg/s/cm^2, the intensity in
-erg/s/cm^2/arcsec^2/AA (I_UNIT) and n_gal in 1/Mpc^3.
+luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in 1/Mpc^3, and the
+intensity (and the noise) in self.unit: erg/s/cm^2/arcsec^2/AA (I_UNIT) for
+I_lambda, erg/s/cm^2/arcsec^2/Hz (I_NU_UNIT) for I_nu, or uK for T_b.
 """
 from functools import partial
 
+import astropy.constants as const
 import astropy.units as u
 import h5py
 import jax
@@ -46,8 +57,10 @@ jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
 
 I_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.AA)
+I_NU_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.Hz)
 FLUX_UNIT = u.erg / u.s / u.cm**2
-NOT_TRANSLATED = ["limit_ngal", "selection_function", "nu_restframe"]
+NOT_TRANSLATED = ["limit_ngal", "selection_function"]
+TRACERS = ["intensity", "n_gal", "cross", "sky_subtracted_intensity", "sky_subtracted_cross"]
 
 
 def evaluate(value, cosmo):
@@ -71,12 +84,11 @@ class LognormalIntensityMock:
 
     def __init__(self, input_dict):
         d = dict(input_dict)
-        for key in NOT_TRANSLATED + ["sky_subtracted_intensity", "sky_subtracted_cross"]:
-            if d.get(key) or d.get("run_pk", {}).get(key):
+        for key in NOT_TRANSLATED:
+            if d.get(key) is not None:
                 raise NotImplementedError(f"{key} is not translated to JAX yet")
-        for key in ["RSD", "single_redshift", "brightness_temperature"]:
-            if d.get(key):
-                raise NotImplementedError(f"{key}: True is not translated to JAX yet")
+        if d.get("RSD"):
+            raise NotImplementedError("RSD: True is not translated to JAX yet")
 
         # cosmology from an ECSV file
         astropy_cosmo = Cosmology.read(d["cosmology"], format="ascii.ecsv")
@@ -86,6 +98,7 @@ class LognormalIntensityMock:
 
         # the box: z_mid, side lengths in Mpc/h, cells, mask
         self.z_mid = float(d["redshift"])
+        self.single_redshift = bool(d.get("single_redshift"))
         self.box_size = tuple(float(b) for b in u.Quantity(d["box_size"]).to_value(Mpch))
         self.N_mesh = tuple(int(n) for n in d["N_mesh"])
         self.V_cell = float(painting.cell_volume(self.N_mesh, self.box_size, astropy_cosmo.h))
@@ -104,60 +117,101 @@ class LognormalIntensityMock:
         self.lf = mean_intensity.luminosity_function_table(
             table["L"], table["dn/dL"], Lmin, Lmax, L_unit.to_value(u.erg / u.s))
 
-        # flux limit: None, or an ECSV table of S_lim(z) in erg/s/cm^2, sorted
-        # by z as SIMPLE's interp1d sorts it. Beyond the table S_lim is that at
-        # its smallest or largest z; SIMPLE takes the first or last row, which
-        # differs only for an unsorted table (no config has one)
-        self.S_lim_table = None
-        if d.get("min_flux") is not None:
-            if not isinstance(d["min_flux"], str):
-                raise NotImplementedError("min_flux as a number or mesh is not translated to JAX yet")
+        # flux limit: None, a number in erg/s/cm^2 (a flux, as SIMPLE needs),
+        # or an ECSV table of S_lim(z) in erg/s/cm^2, sorted by z as SIMPLE's
+        # interp1d sorts it. Beyond the table S_lim is that at its smallest or
+        # largest z; SIMPLE takes the first or last row, which differs only for
+        # an unsorted table (no config has one)
+        self.S_lim, self.S_lim_table = None, None
+        if isinstance(d.get("min_flux"), str):
+            if h5py.is_hdf5(d["min_flux"]):
+                raise NotImplementedError("min_flux as a mesh is not translated to JAX yet")
             table = Table.read(d["min_flux"], format="ascii.ecsv")
             order = np.argsort(table["redshift"])
             self.S_lim_table = (table["redshift"].data[order],
                                 table["min_flux"].quantity[order].to_value(FLUX_UNIT))
+        elif d.get("min_flux") is not None:
+            if np.size(d["min_flux"]) > 1:
+                raise NotImplementedError("min_flux as a mesh is not translated to JAX yet")
+            self.S_lim = float(u.Quantity(d["min_flux"]).to_value(FLUX_UNIT))
         self.galaxy_selection = d["galaxy_selection"]
 
-        # line and smoothing lengths in Mpc/h (0: no smoothing)
-        self.lambda_0 = d["lambda_restframe"].to_value(u.AA)
+        # the line, by its rest wavelength lambda_0 (AA) or, if that is not
+        # given, its rest frequency nu_0 (Hz), and the map: I_lambda (lambda_0
+        # given), I_nu (nu_0 given) or T_b (nu_0 = c / lambda_0 if lambda_0 is given)
+        self.lambda_0, self.nu_0 = None, None
+        if d.get("lambda_restframe") is not None:
+            self.lambda_0 = d["lambda_restframe"].to_value(u.AA)
+            nu_0 = (const.c / d["lambda_restframe"]).to_value(u.Hz)
+        else:
+            self.nu_0 = nu_0 = d["nu_restframe"].to_value(u.Hz)
+        self.brightness_temperature = bool(d.get("brightness_temperature"))
+        if self.brightness_temperature:
+            self.nu_0, self.unit = nu_0, u.uK
+        else:
+            self.unit = I_UNIT if self.lambda_0 is not None else I_NU_UNIT
+
+        # smoothing lengths in Mpc/h (0: no smoothing), the LOS width from
+        # dlambda if the line is given by lambda_0, else from dnu
         H_z = float(cosmology.hubble(self.z_mid, self.cosmo)) / astropy_cosmo.h  # km/s/(Mpc/h)
         D = float(cosmology.comoving_distance(self.z_mid, self.cosmo)) * astropy_cosmo.h  # Mpc/h
         self.s_par, self.s_perp = 0.0, 0.0
-        if d.get("do_spectral_smooth"):
+        if d.get("do_spectral_smooth") and self.lambda_0 is not None:
             self.s_par = float(smoothing.sigma_par_wavelength(
                 d["dlambda"].to_value(u.AA), self.lambda_0, H_z))
+        elif d.get("do_spectral_smooth"):
+            self.s_par = float(smoothing.sigma_par_frequency(
+                d["dnu"].to_value(u.Hz), nu_0, self.z_mid, H_z))
         if d.get("do_angular_smooth"):
             D_A = D / (1 + self.z_mid)  # angular diameter distance (flat universe)
             self.s_perp = float(smoothing.sigma_perp(d["sigma_beam"].to_value(u.rad), self.z_mid, D_A))
         self.tophat = bool(d.get("do_spectral_tophat_smooth"))
 
-        # pixel noise: None, or sigma of each cell (an HDF5 mesh) in I_UNIT
+        # pixel noise: None, or sigma of each cell (an HDF5 mesh) in self.unit
         self.sigma_noise = None
         if d.get("sigma_noise") is not None:
             with h5py.File(d["sigma_noise"], "r") as f:
                 sigma = f["sigma_noise"][:] * u.Unit(f["sigma_noise"].attrs["unit"])
-            self.sigma_noise = sigma.to_value(I_UNIT)
+            self.sigma_noise = sigma.to_value(self.unit)
 
-        # power spectra: tracers and nkbin k bins from kmin to kmax (h/Mpc)
-        self.tracers = tuple(t for t in ["intensity", "n_gal", "cross"]
-                             if d.get("run_pk", {}).get(t))
+        # power spectra: tracers and nkbin k bins from kmin to kmax (h/Mpc);
+        # the sky radius R (Mpc/h) of the footprint, if a tracer is sky-subtracted
+        self.tracers = tuple(t for t in TRACERS if d.get("run_pk", {}).get(t))
+        self.sky_R = None
+        if any(t.startswith("sky_subtracted") for t in self.tracers):
+            self.sky_R = float(prepare.sky_radius(
+                self.z_mid, d["footprint_radius"].to_value(u.rad), self.cosmo))
         self.kmin, self.kmax = [u.Quantity(d[key], 1 / Mpch).to_value(1 / Mpch)
                                 for key in ("kmin", "kmax")]
         self.nkbin = int(d["nkbin"])
 
     def flux_limit(self, z):
-        """S_lim at redshifts z in erg/s/cm^2, from the table and constant
-        beyond its ends; None without a flux limit."""
+        """S_lim at redshifts z in erg/s/cm^2: the number, or the table's,
+        constant beyond its ends; None without a flux limit."""
+        if self.S_lim is not None:
+            return jnp.full(jnp.shape(z), self.S_lim)
         if self.S_lim_table is None:
             return None
         return selection.flux_limit_of_redshift(z, *self.S_lim_table)
+
+    def intensity(self, L, z, V_cell):
+        """The map's weight (in self.unit) of galaxies with luminosity L (erg/s)
+        at redshift z in a cell of V_cell (Mpc^3), see painting."""
+        if self.brightness_temperature:
+            return painting.brightness_temperature(L, z, self.nu_0, V_cell, self.cosmo)
+        if self.lambda_0 is not None:
+            return painting.intensity_lambda(L, z, self.lambda_0, V_cell, self.cosmo)
+        return painting.intensity_nu(L, z, self.nu_0, V_cell, self.cosmo)
 
     def catalog(self, position, luminosity):
         """Steps 1-2 for galaxies at `position` (N, 3) with `luminosity` (N,):
         their redshift, flux, cell and detection."""
         position = jnp.asarray(position, dtype=float)
-        z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box_size[0],
-                                          self.N_mesh[0], self.cosmo)
+        if self.single_redshift:  # as SIMPLE's assign_single_redshift
+            z = jnp.full(len(position), self.z_mid)
+        else:
+            z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box_size[0],
+                                              self.N_mesh[0], self.cosmo)
         flux = catalog.flux(luminosity, z, self.cosmo)
         S_lim = self.flux_limit(z)
         detected = jnp.ones(len(z), bool) if S_lim is None else selection.detected(flux, S_lim)
@@ -171,27 +225,30 @@ class LognormalIntensityMock:
             self.galaxy_selection[tracer]]
 
     def meshes(self, cat, luminosity):
-        """Step 3: the smoothed intensity mesh (I_UNIT) and the n_gal mesh (1/Mpc^3)."""
-        I = painting.intensity_lambda(luminosity, cat["cosmo_redshift"], self.lambda_0,
-                                      self.V_cell, self.cosmo)
+        """Step 3: the smoothed intensity mesh (self.unit) and the n_gal mesh (1/Mpc^3)."""
+        I = self.intensity(luminosity, cat["cosmo_redshift"], self.V_cell)
         I = paint_and_smooth(cat["realspace_indices"], self.selected(cat, "intensity") * I,
                              self.N_mesh, self.box_size, self.s_par, self.s_perp, self.tophat)
         n_gal = jnp.broadcast_to(self.selected(cat, "n_gal") / self.V_cell, (len(luminosity),))
         return I, painting.paint(cat["realspace_indices"], n_gal, self.N_mesh)
 
     def means(self):
-        """Step 4: I_mean in I_UNIT, the mean over the slices of the expected
+        """Step 4: I_mean in self.unit, the mean over the slices of the expected
         intensity, and the expected n_bar (1/Mpc^3) of each slice."""
-        z = noise.slice_redshifts(self.z_mid, self.box_size[0], self.N_mesh[0], self.cosmo)
+        if self.single_redshift:  # as SIMPLE's redshift_mesh_axis
+            z = jnp.full(self.N_mesh[0], self.z_mid)
+        else:
+            z = noise.slice_redshifts(self.z_mid, self.box_size[0], self.N_mesh[0], self.cosmo)
         S_lim = self.flux_limit(z)
-        I = mean_intensity.mean_per_redshift(z, "intensity", self.galaxy_selection["intensity"],
-                                             self.lf, self.cosmo, S_lim, self.lambda_0)
+        rho_L = mean_intensity.luminosity_density(z, self.galaxy_selection["intensity"],
+                                                  self.lf, self.cosmo, S_lim)  # erg/s/Mpc^3
+        I = self.intensity(rho_L, z, 1.0)  # the intensity of rho_L in 1 Mpc^3
         n_bar = mean_intensity.mean_per_redshift(z, "n_gal", self.galaxy_selection["n_gal"],
                                                  self.lf, self.cosmo, S_lim)
         return jnp.mean(I), n_bar
 
     def noise_cube(self, seed, I_mean):
-        """Step 5: the drawn noise cube in units of I_mean (I_mean in I_UNIT);
+        """Step 5: the drawn noise cube in units of I_mean (I_mean in self.unit);
         0 without sigma_noise, which then needs no seed."""
         if self.sigma_noise is None:
             return 0.0
@@ -206,10 +263,10 @@ class LognormalIntensityMock:
 
     def run(self, position, luminosity=None, noise_mesh=None, seed=None):
         """All steps for galaxies at `position` (N, 3). The luminosities (erg/s)
-        and the noise mesh (I_UNIT) are drawn with `seed` unless given.
+        and the noise mesh (self.unit) are drawn with `seed` unless given.
         Returns a dictionary of JAX arrays: the catalog() entries,
-        intensity_mesh (I_UNIT, smoothed, without noise), n_gal_mesh
-        (1/Mpc^3), mean_intensity (I_UNIT), k and <tracer>_P0, _P2."""
+        intensity_mesh (self.unit, smoothed, without noise), n_gal_mesh
+        (1/Mpc^3), mean_intensity (self.unit), k and <tracer>_P0, _P2."""
         if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None):
             raise ValueError("run needs a seed to draw the luminosities or the noise")
         if luminosity is None:
@@ -221,7 +278,7 @@ class LognormalIntensityMock:
         noise_I = self.noise_cube(seed, I_mean) if noise_mesh is None else noise_mesh / I_mean
         results.update(intensity_mesh=I, n_gal_mesh=n_gal, mean_intensity=I_mean)
         results.update(power_spectra(I, n_gal, noise_I, I_mean, n_bar, self.mask, self.box_size,
-                                     self.kmin, self.kmax, self.nkbin, self.tracers))
+                                     self.kmin, self.kmax, self.nkbin, self.tracers, self.sky_R))
         return results
 
 
@@ -239,14 +296,20 @@ def paint_and_smooth(indices, weights, N_mesh, box_size, s_par, s_perp, tophat):
     return smoothing.apply_filter(mesh, D)
 
 
-@partial(jax.jit, static_argnums=(6, 7, 8, 9, 10))
-def power_spectra(I, n_gal, noise_I, I_mean, n_bar, mask, box_size, kmin, kmax, nkbin, tracers):
+@partial(jax.jit, static_argnums=(6, 7, 8, 9, 10, 11))
+def power_spectra(I, n_gal, noise_I, I_mean, n_bar, mask, box_size, kmin, kmax, nkbin, tracers,
+                  sky_R=None):
     """Step 6: k and P0, P2 of each tracer, from the intensity mesh I and its
     mean I_mean (same unit), the noise in units of I_mean, the n_gal mesh and
-    n_bar per slice (same unit) and the mask (None for none)."""
+    n_bar per slice (same unit), the mask (None for none) and the sky radius
+    sky_R (Mpc/h) of the sky-subtracted tracers."""
     delta_I = prepare.prepared_intensity(I, I_mean, box_size, noise_I, mask)
     delta_g = prepare.prepared_n_gal(n_gal, n_bar, mask)
     pairs = {"intensity": (delta_I, None), "n_gal": (delta_g, None), "cross": (delta_I, delta_g)}
+    if sky_R is not None:  # the intensity map minus its sky background
+        delta_sky = prepare.prepared_intensity(I, I_mean, box_size, noise_I, mask, sky_R)
+        pairs.update(sky_subtracted_intensity=(delta_sky, None),
+                     sky_subtracted_cross=(delta_sky, delta_g))
     results = {}
     for tracer in tracers:
         k, P0, P2 = power_spectrum.multipoles(*pairs[tracer], box_size, kmin, kmax, nkbin)

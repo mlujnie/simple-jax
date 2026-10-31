@@ -27,8 +27,10 @@ extrapolated linearly beyond its ends (scipy's interp1d). Lmax = inf means
 When S_lim is a 3D mesh, SIMPLE does not integrate but returns the mean of
 the painted mesh in each slice along the line of sight: slice_means.
 
-Not translated: the brightness temperature and nu_restframe branches, and
-SIMPLE's logging. H and D_L come from simple_jax.cosmology. Luminosities are
+The intensity here is I_lambda; for an I_nu or brightness temperature map,
+multiply luminosity_density by that map's factor (simple_jax.mock does this
+with the painting weights of simple_jax.painting). Not translated: SIMPLE's
+logging. H and D_L come from simple_jax.cosmology. Luminosities are
 in the table's unit, lf["unit"] in erg/s, fluxes in erg/s/cm^2, n_bar in
 Mpc^-3, lambda_0 in Angstrom and I in erg/s/cm^2/Angstrom/arcsec^2 (the
 validation's I_UNIT).
@@ -91,6 +93,13 @@ def luminosity_range(z, selection, lf, cosmo, S_lim=None):
     return jnp.broadcast_to(L_low, z.shape), jnp.broadcast_to(L_high, z.shape)
 
 
+def luminosity_density(z, selection, lf, cosmo, S_lim=None):
+    """rho_L(z) in erg/s/Mpc^3 of the selection at redshifts z, for flux
+    limits S_lim (see luminosity_range)."""
+    L_low, L_high = luminosity_range(z, selection, lf, cosmo, S_lim)
+    return integral(L_low, L_high, 1, lf) * lf["unit"]
+
+
 def mean_per_redshift(z, tracer, selection, lf, cosmo, S_lim=None, lambda_restframe=None):
     """n_bar(z) in Mpc^-3 (tracer 'n_gal') or I(z) in erg/s/cm^2/Angstrom/arcsec^2
     (tracer 'intensity') of the selection ('all', 'detected' or 'undetected')
@@ -106,7 +115,7 @@ def mean_per_redshift(z, tracer, selection, lf, cosmo, S_lim=None, lambda_restfr
         if selection == "all" or S_lim is None:  # n_bar_gal, on 10^5 luminosities
             return jnp.full(z.shape, integral(lf["Lmin"], lf["Lmax"], 0, lf, n=100000))
         return integral(L_low, L_high, 0, lf)
-    rho_L = integral(L_low, L_high, 1, lf) * lf["unit"]  # erg/s/Mpc^3
+    rho_L = luminosity_density(z, selection, lf, cosmo, S_lim)  # erg/s/Mpc^3
     c_over_H = cosmology.C_KMS / cosmology.hubble(z, cosmo)  # Mpc
     return c_over_H * rho_L / MPC_CM**2 / (4 * np.pi * SR_ARCSEC2 * lambda_restframe * (1 + z)**2)
 
