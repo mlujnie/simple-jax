@@ -36,7 +36,7 @@ The tests come in three tiers, chosen with pytest markers:
 
 1. Install SIMPLE and lognormal_galaxies as in
    [SIMPLE's README](https://github.com/mlujnie/simple#installation). Use
-   SIMPLE at 18264e6 (main after PR #20) or later. b7dbdf2 (PR #12) made it
+   SIMPLE at a064a48 (main after PR #22) or later. b7dbdf2 (PR #12) made it
    bin P(k) with means over the full FFT grid, which the expectation here and
    all stored references use (see `validation/references/CHANGELOG.md`); #14
    fixed `pk_3d_model`'s sky-subtracted models, which `test_sky_subtraction.py`
@@ -48,7 +48,9 @@ The tests come in three tiers, chosen with pytest markers:
    `realspace_brightness_temperature` noise comparison with `pk_3d_model`
    needs; #20 made `pk_3d_model` model a `min_flux` mesh (it stopped with an
    AxisError), which the `realspace_probabilistic` comparisons with
-   `pk_3d_model` need.
+   `pk_3d_model` need; #22 made the flux limit derived from `limit_ngal`
+   exact (it was 3.4e-4 high), which the `limit_ngal` tests of
+   `test_selection.py` and `test_paper_small.py` need.
 2. In the same environment, run `pip install -e .` in this folder.
 
 The JAX code in `simple_jax/` needs a recent Python, so it cannot share
