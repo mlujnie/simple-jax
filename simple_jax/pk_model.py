@@ -1,10 +1,12 @@
-"""The power spectrum model in JAX: the signal of SIMPLE's Power_Spectrum_Model.
+"""The power spectrum model in JAX: SIMPLE's Power_Spectrum_Model.
 
 A translation of kaiser_pkmu, Pm_kspec, D_sq_par_of_k, D_sq_perp_of_k,
-sky_subtraction_factor, removed_modes, convolve_window and the signal part of
-get_3d_pk_model (simple/pk_3d_model.py, SIMPLE cda6b27), as pure functions on
-the rfft half grid, in float64. For the fields divided by their mean (k in
-h/Mpc, lengths in Mpc/h, P in (Mpc/h)^3):
+sky_subtraction_factor, removed_modes, convolve_window, get_3d_pk_model and
+the noise (white_noise_through_window, get_intensity_noise, get_cross_noise,
+the shot noise per slice and the n_gal shot noise of get_n_gal_model)
+(simple/pk_3d_model.py, SIMPLE 5b792a5), as pure functions on the rfft half
+grid, in float64. For the fields divided by their mean (k in h/Mpc, lengths
+in Mpc/h, P in (Mpc/h)^3):
 
     P_m(k, mu)  = b^2 P_lin(k), or (b + f(k) mu^2)^2 P_lin(k) with RSD (Kaiser),
     P_X(k)      = P_m(k) T_X(k), 0 in the modes the estimator removes,
@@ -17,7 +19,8 @@ paper, Lujan Niemeyer, Bernal & Komatsu 2023, ApJ 958, 4, Eqs. 11, 13 and
 22-25). The windows are W_I = obs_mask intensity_mask I(z) / <I> for the
 intensity and W_g = obs_mask galaxy_mask for n_gal (SIMPLE's masks; the
 caller builds them). The model is binned with
-simple_jax.power_spectrum.bin_multipoles.
+simple_jax.power_spectrum.bin_multipoles. The noise is added to the model
+on the k grid; the noise functions below say how each part is computed.
 
 One deviation from SIMPLE: for the cross power with top-hat smoothing along
 the line of sight, SIMPLE's get_cross_model and get_cross_noise use
@@ -27,8 +30,12 @@ D keeps its sign, as the smoothed map has it. The two differ only where
 k_par s_par > 2 pi, which is beyond the Nyquist frequency unless s_par is
 more than two cells.
 
-Not translated: the noise (the next step), model_shot_noise (random), D_cic
-(not used by any of SIMPLE's models), the output file and the units.
+Not translated: model_shot_noise (random, do_model_shot_noise), D_cic (not
+used by any of SIMPLE's models), the output file and the units. For a pixel
+noise sigma(z) given as a function or table, SIMPLE's get_intensity_model
+uses the standard deviation of the drawn noise mesh in every cell; here the
+caller passes sigma per cell.
+
 SIMPLE's pk_3d_model never derives the flux limit from limit_ngal
 (simple-jax #42), so it models a limit_ngal mock as if no flux limit was
 set. This is not fixed, since limit_ngal is not used. Here the windows come
@@ -109,3 +116,85 @@ def signal(tracer, P_m, D, removed, W_I, W_g):
     T, W1, W2 = {"intensity": (D**2, W_I, None), "n_gal": (1.0, W_g, None),
                  "cross": (D, W_g, W_I)}[tracer]
     return convolve_window(jnp.where(removed, 0.0, P_m * T), W1, W2)
+
+
+def white_noise_through_window(W, a2):
+    """Power on the rfft half grid of a noise that is white before the mask,
+    with the power a2 (in each cell, broadcast to W's shape), after the mean
+    of each slice along the line of sight is subtracted and the map is
+    multiplied by the window W:
+
+        N(k) = mean(W^2 a^2) - mean over the slices of
+               [2 Re(tilde(W a^2) conj(tilde(W))) - mean_perp(a^2) |tilde(W)|^2](k_perp),
+
+    tilde the 2D Fourier transform of a slice divided by its number of cells.
+    For noise that is not smoothed, like the pixel noise."""
+    a2 = jnp.broadcast_to(a2, jnp.shape(W))
+    n_perp = W.shape[1] * W.shape[2]
+    W_tilde = jnp.fft.rfft2(W) / n_perp  # each slice, on the k_perp half grid
+    Wa2_tilde = jnp.fft.rfft2(W * a2) / n_perp
+    a2_perp = jnp.mean(a2, axis=(1, 2))[:, None, None]
+    correction = jnp.mean(2 * jnp.real(Wa2_tilde * jnp.conj(W_tilde)) - a2_perp * jnp.abs(W_tilde)**2, axis=0)
+    return jnp.broadcast_to(jnp.mean(W**2 * a2) - correction, W_tilde.shape)
+
+
+def intensity_shot_noise_per_slice(I_over_mean, rho_L, rho_L2):
+    """Poisson noise power of the intensity map divided by its mean <I>, in
+    each slice without the mask, in Mpc^3 for rho_L and rho_L2 (the first and
+    second moments of the luminosity function, int L^m phi dL, of the
+    galaxies in the map) in Mpc^-3 times a luminosity unit to the m.
+    SIMPLE computes X(z)^2 rho_L2 / <I>^2, where I(z) = X(z) rho_L; this is
+    the same as (I(z) / <I>)^2 rho_L2 / rho_L^2, which needs no line factor X."""
+    return I_over_mean**2 * rho_L2 / rho_L**2
+
+
+def common_selection(selection_I, selection_g):
+    """The selection of the galaxies that are in both the intensity and the
+    galaxy map, None if no galaxy is in both (cross_shot_noise_per_slice)."""
+    selections = {selection_I, selection_g}
+    if selections == {"detected", "undetected"}:
+        return None
+    for selection in ("detected", "undetected"):
+        if selection in selections:
+            return selection
+    return "all"
+
+
+def intensity_noise(D, sky, removed, W, P_shot, a2_pixel):
+    """The noise of the intensity on the rfft half grid, through the window
+    (get_intensity_noise). W is the mask without I(z) / <I>, P_shot the
+    Poisson noise of each slice (intensity_shot_noise_per_slice), a2_pixel
+    the pixel noise power (sigma / <I>)^2 V_cell in each cell, and sky the
+    sky_subtraction_factor (None without sky subtraction). The Poisson noise
+    is smoothed (D^2) and convolved with the window W sqrt(P_shot), which
+    assumes that P_shot changes little within the LOS smoothing length. The
+    pixel noise is not smoothed: white_noise_through_window, or with sky
+    subtraction (1 - D_sky)^2 convolved with W sqrt(a2_pixel)."""
+    sky_sq = 1.0 if sky is None else sky**2
+    shot = convolve_window(jnp.where(removed, 0.0, D**2 * sky_sq), W * jnp.sqrt(P_shot)[:, None, None])
+    if sky is None:
+        return shot + white_noise_through_window(W, a2_pixel)
+    a_pixel = jnp.sqrt(jnp.broadcast_to(a2_pixel, jnp.shape(W)))
+    return shot + convolve_window(jnp.where(removed, 0.0, sky_sq), W * a_pixel)
+
+
+def cross_noise(D, removed, W_g, W, c):
+    """The Poisson noise of the cross power on the rfft half grid, through
+    the windows (get_cross_noise): D (times the sky_subtraction_factor with
+    sky subtraction), 0 on the removed modes, convolved with the galaxy
+    window W_g and the intensity mask W (without I(z) / <I>) times c, the
+    cross noise of each slice: I(z) / <I> of the galaxies in both maps
+    divided by the galaxy map's n_bar(z). The pixel noise does not correlate
+    with the galaxies. As SIMPLE, this puts c on the intensity window; since
+    only the intensity map is smoothed, the exact noise has c on the galaxy
+    window (the Poisson noise of a galaxy at x correlates with the smoothed
+    intensity at y as c(x) D(y - x)). The two are the same when the windows
+    are the same in every slice, as in all current configs."""
+    return convolve_window(jnp.where(removed, 0.0, D), W_g, W * c[:, None, None])
+
+
+def galaxy_noise(removed, W_g, n_bar):
+    """The Poisson noise of n_gal on the rfft half grid: mean(W_g^2 / n_bar),
+    with n_bar the galaxy map's mean density in each slice, the same for every
+    mode that is not removed (get_n_gal_model)."""
+    return jnp.where(removed, 0.0, jnp.mean(W_g**2 / n_bar[:, None, None]))

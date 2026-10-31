@@ -74,6 +74,23 @@ def integral(L_low, L_high, moment, lf, n=10000):
     return jnp.trapezoid(luminosity_function(L, lf) * L**moment, L, axis=-1)
 
 
+def luminosity_range(z, selection, lf, cosmo, S_lim=None):
+    """L_low and L_high (arrays of the shape of z, in lf's unit) of the
+    selection ('all', 'detected' or 'undetected') at redshifts z, for flux
+    limits S_lim (a number or one per z; None for no limit: every selection
+    is 'all')."""
+    z = jnp.asarray(z, dtype=float)
+    if selection == "all" or S_lim is None:
+        L_low, L_high = lf["Lmin"], lf["Lmax"]
+    elif selection in ("detected", "undetected"):
+        D_L = cosmology.luminosity_distance(z, cosmo) * MPC_CM
+        L_lim = 4 * np.pi * D_L**2 * S_lim / lf["unit"]
+        L_low, L_high = (L_lim, lf["Lmax"]) if selection == "detected" else (lf["Lmin"], L_lim)
+    else:
+        raise ValueError("selection must be 'all', 'detected' or 'undetected'")
+    return jnp.broadcast_to(L_low, z.shape), jnp.broadcast_to(L_high, z.shape)
+
+
 def mean_per_redshift(z, tracer, selection, lf, cosmo, S_lim=None, lambda_restframe=None):
     """n_bar(z) in Mpc^-3 (tracer 'n_gal') or I(z) in erg/s/cm^2/Angstrom/arcsec^2
     (tracer 'intensity') of the selection ('all', 'detected' or 'undetected')
@@ -84,18 +101,10 @@ def mean_per_redshift(z, tracer, selection, lf, cosmo, S_lim=None, lambda_restfr
         raise ValueError("tracer must be 'intensity' or 'n_gal'")
     if tracer == "intensity" and lambda_restframe is None:
         raise ValueError("the intensity needs lambda_restframe")
-    if selection == "all" or S_lim is None:
-        if tracer == "n_gal":  # n_bar_gal, on 10^5 luminosities
-            return jnp.full(z.shape, integral(lf["Lmin"], lf["Lmax"], 0, lf, n=100000))
-        L_low, L_high = lf["Lmin"], lf["Lmax"]
-    elif selection in ("detected", "undetected"):
-        D_L = cosmology.luminosity_distance(z, cosmo) * MPC_CM
-        L_lim = 4 * np.pi * D_L**2 * S_lim / lf["unit"]
-        L_low, L_high = (L_lim, lf["Lmax"]) if selection == "detected" else (lf["Lmin"], L_lim)
-    else:
-        raise ValueError("selection must be 'all', 'detected' or 'undetected'")
-    L_low, L_high = jnp.broadcast_to(L_low, z.shape), jnp.broadcast_to(L_high, z.shape)
+    L_low, L_high = luminosity_range(z, selection, lf, cosmo, S_lim)
     if tracer == "n_gal":
+        if selection == "all" or S_lim is None:  # n_bar_gal, on 10^5 luminosities
+            return jnp.full(z.shape, integral(lf["Lmin"], lf["Lmax"], 0, lf, n=100000))
         return integral(L_low, L_high, 0, lf)
     rho_L = integral(L_low, L_high, 1, lf) * lf["unit"]  # erg/s/Mpc^3
     c_over_H = cosmology.C_KMS / cosmology.hubble(z, cosmo)  # Mpc

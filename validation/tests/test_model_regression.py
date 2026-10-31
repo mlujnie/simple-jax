@@ -23,10 +23,13 @@ exactly.
 The JAX port (simple_jax.pk_model) is compared to the same references with
 the same tolerances, its inputs computed from the config by the JAX modules
 alone (jax_inputs), so the test also checks the chain from the config to the
-model. Its signal agrees with SIMPLE's with a float64 window convolution, on
-the same inputs, to about 1e-14 (SIMPLE cda6b27, simple-jax 108311c; a
-comparison run outside this repository), so the 1e-5 here is SIMPLE's
-float32 rounding, not the port's accuracy.
+model. Its signal and noise agree with SIMPLE's with a float64 window
+convolution, on the same inputs, to about 1e-14 (SIMPLE cda6b27 and
+5b792a5; comparisons run outside this repository), so the 1e-5 here is
+SIMPLE's float32 rounding, not the port's accuracy. JAX's P_shot and S_bar
+are compared to JAX_RTOL = 1e-7 instead of 1e-10: they depend on the slice
+redshifts, which SIMPLE finds with astropy's z_at_value to about 1e-8
+(9e-9 from the JAX ones), so they differ from SIMPLE's by up to 6e-9.
 """
 import astropy.units as u
 import h5py
@@ -35,6 +38,7 @@ import pytest
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
+from validation.backends import I_UNIT
 from validation.intensity import evaluate
 from validation.make_model_reference import (SETUPS, model_config, model_reference_file,
                                              run_model)
@@ -43,6 +47,7 @@ pytestmark = pytest.mark.fast
 
 RTOL = 1e-10
 MULTIPOLE_RTOL = 1e-5
+JAX_RTOL = 1e-7
 MULTIPOLES = ["signal_P0", "signal_P2", "noise_P0", "noise_P2"]
 
 
@@ -76,7 +81,10 @@ def jax_inputs(config):
     modules: the k grid (k, mu, half-grid weights w, k_par, k_perp), P_lin on
     it, the bias, the growth rate f (None: no RSD), the smoothing lengths
     s_par, s_perp and s_perp_sky (Mpc/h, at the box's redshift), the slice
-    redshifts z, I(z) / <I> per slice, and the windows W_I and W_g."""
+    redshifts z, I(z) / <I> per slice, the windows W_I and W_g, and for the
+    noise: the mask, per slice the intensity Poisson noise P_shot_I and the
+    cross noise c (both (Mpc/h)^3) and the galaxy map's n_bar ((h/Mpc)^3),
+    and the pixel noise a2_pixel = (sigma / <I>)^2 V_cell per cell ((Mpc/h)^3)."""
     import jax.numpy as jnp
     from simple_jax import cosmology, mean_intensity, noise, pk_model, power_spectrum, smoothing
 
@@ -115,12 +123,29 @@ def jax_inputs(config):
     lf_table = Table.read(config["luminosity_function"], format="csv")
     Lmin, Lmax = [evaluate(config[key]).to_value(u.erg / u.s) / unit for key in ("Lmin", "Lmax")]
     lf = mean_intensity.luminosity_function_table(lf_table["L"], lf_table["dn/dL"], Lmin, Lmax, unit)
-    I = mean_intensity.mean_per_redshift(z, "intensity", config["galaxy_selection"]["intensity"],
-                                         lf, cosmo, S_lim, lambda_0)
+    selection = config["galaxy_selection"]
+    I = mean_intensity.mean_per_redshift(z, "intensity", selection["intensity"], lf, cosmo, S_lim,
+                                         lambda_0)
+    I_mean = I.mean()
+
+    # the noise per slice: Poisson noise of the intensity, galaxy density and cross noise
+    L_low, L_high = mean_intensity.luminosity_range(z, selection["intensity"], lf, cosmo, S_lim)
+    rho_L, rho_L2 = [mean_intensity.integral(L_low, L_high, m, lf) for m in (1, 2)]
+    P_shot_I = pk_model.intensity_shot_noise_per_slice(I / I_mean, rho_L, rho_L2) * h**3
+    n_bar = mean_intensity.mean_per_redshift(z, "n_gal", selection["n_gal"], lf, cosmo, S_lim)
+    both = pk_model.common_selection(selection["intensity"], selection["n_gal"])
+    c = jnp.zeros(N_mesh[0]) if both is None else mean_intensity.mean_per_redshift(
+        z, "intensity", both, lf, cosmo, S_lim, lambda_0) / I_mean / n_bar * h**3
+    sigma = 0.0  # the pixel noise, in the intensity unit
+    if "sigma_noise" in config:  # a mesh
+        with h5py.File(config["sigma_noise"], "r") as f:
+            sigma = (f["sigma_noise"][()] * u.Unit(f["sigma_noise"].attrs["unit"])).to_value(I_UNIT)
+    a2_pixel = (sigma / I_mean)**2 * np.prod(box_size) / np.prod(N_mesh)
     return dict(k=k, mu=mu, w=w, k_par=k_par, k_perp=k_perp, bias=config["bias"], f=None,
                 P_lin=pk_model.interpolate(k, k_table, P_table), s_par=s_par, s_perp=s_perp,
-                s_perp_sky=s_perp_sky, z=z, I_over_mean=I / I.mean(),
-                W_I=mask * (I / I.mean())[:, None, None], W_g=mask)
+                s_perp_sky=s_perp_sky, z=z, I_over_mean=I / I_mean,
+                W_I=mask * (I / I_mean)[:, None, None], W_g=mask, mask=mask,
+                P_shot_I=P_shot_I, c=c, n_bar=n_bar / h**3, a2_pixel=a2_pixel)
 
 
 def jax_signal(config, inputs):
@@ -145,6 +170,41 @@ def jax_signal(config, inputs):
             model, i["k"], i["mu"], i["w"], config["kmin"], config["kmax"], config["nkbin"])
         results[tracer] = {"model": model, "k": mean_k, "n_modes": n_modes,
                            "signal_P0": P0, "signal_P2": P2}
+    return results
+
+
+def jax_noise(config, inputs):
+    """The noise of simple_jax.pk_model for config with inputs (jax_inputs):
+    {tracer: {"model" (on the k grid), "noise_P0", "noise_P2", "P_shot", "S_bar"}},
+    P_shot and S_bar (S_bar times the box volume) as SIMPLE writes them."""
+    from simple_jax import pk_model, power_spectrum
+
+    i = inputs
+    D = pk_model.damping(i["k_par"], i["k_perp"], i["s_par"], i["s_perp"],
+                         config["do_spectral_tophat_smooth"])
+    W, P_shot_I, c = i["mask"], i["P_shot_I"][:, None, None], i["c"][:, None, None]
+    results = {}
+    for tracer, on in config["run_pk"].items():
+        if not on:
+            continue
+        sky = None
+        if tracer.startswith("sky_subtracted_"):
+            sky = pk_model.sky_subtraction_factor(i["k_perp"], i["s_perp_sky"])
+        base = tracer.replace("sky_subtracted_", "")
+        removed = pk_model.removed_modes(base, i["k"], i["k_perp"])
+        if base == "intensity":
+            model = pk_model.intensity_noise(D, sky, removed, W, i["P_shot_I"], i["a2_pixel"])
+            P_shot, S_bar = np.mean(W**2 * P_shot_I), np.mean(W**2 * i["a2_pixel"])
+        elif base == "cross":
+            model = pk_model.cross_noise(D if sky is None else D * sky, removed, i["W_g"], W, i["c"])
+            P_shot, S_bar = np.mean(W**2 * c), 0.0
+        else:
+            model = pk_model.galaxy_noise(removed, i["W_g"], i["n_bar"])
+            P_shot, S_bar = np.mean(i["W_g"]**2 / i["n_bar"][:, None, None]), 0.0
+        _, P0, P2, _ = power_spectrum.bin_multipoles(
+            model, i["k"], i["mu"], i["w"], config["kmin"], config["kmax"], config["nkbin"])
+        results[tracer] = {"model": model, "noise_P0": P0, "noise_P2": P2,
+                           "P_shot": P_shot, "S_bar": S_bar}
     return results
 
 
@@ -183,6 +243,23 @@ def test_jax_gradient():
         finite = (P0(dict(params, **{key: value + step}))
                   - P0(dict(params, **{key: value - step}))) / (2 * step)
         assert grad[key] == pytest.approx(float(finite), rel=1e-6), key
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_jax_noise_matches_reference(setup):
+    pytest.importorskip("jax")  # skips the test without JAX
+    stored, _ = load_model_reference(setup)
+    config = model_config(setup)
+    results = jax_noise(config, jax_inputs(config))
+    assert sorted(results) == sorted(stored)
+    for tracer, expected in stored.items():
+        scale = np.abs(expected["signal_P0"]) + np.abs(expected["noise_P0"])
+        for key in ["P_shot", "S_bar"]:
+            np.testing.assert_allclose(results[tracer][key], expected[key], rtol=JAX_RTOL, atol=0,
+                                       err_msg=f"{tracer} {key}")
+        for key in ["noise_P0", "noise_P2"]:
+            assert np.all(np.abs(results[tracer][key] - expected[key]) <= MULTIPOLE_RTOL * scale), \
+                f"{tracer} {key}"
 
 
 def test_jax_interpolate():
@@ -232,6 +309,22 @@ def test_jax_tophat_cross_keeps_the_sign():
     expected = np.where(removed, 0.0, P_m * D)
     assert np.any(expected < 0)
     np.testing.assert_allclose(model, expected, rtol=0, atol=1e-12 * np.max(np.abs(expected)))
+    # the same for the cross noise, P_m replaced by a cross noise c = 2 (Mpc/h)^3
+    noise = pk_model.cross_noise(D, removed, np.ones(N_mesh), np.ones(N_mesh), np.full(8, 2.0))
+    np.testing.assert_allclose(noise, np.where(removed, 0.0, 2.0 * D), rtol=0, atol=1e-12)
+
+
+def test_jax_galaxy_noise():
+    # the n_gal Poisson noise is mean(W_g^2 / n_bar(z)) in every mode but k = 0
+    pytest.importorskip("jax")
+    from simple_jax import pk_model, power_spectrum, smoothing
+
+    k, _, _ = power_spectrum.k_grid((4, 4, 4), (4.0, 4.0, 4.0))
+    _, k_perp = smoothing.wavevectors((4, 4, 4), (4.0, 4.0, 4.0))
+    W_g, n_bar = np.random.default_rng(2).uniform(size=(4, 4, 4)), np.array([1.0, 2.0, 3.0, 4.0])
+    noise = pk_model.galaxy_noise(pk_model.removed_modes("n_gal", k, k_perp), W_g, n_bar)
+    expected = np.where(k == 0, 0.0, np.mean(W_g**2 / n_bar[:, None, None]))
+    np.testing.assert_allclose(noise, expected, rtol=1e-14)
 
 
 def test_jax_removed_modes():
