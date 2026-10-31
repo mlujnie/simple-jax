@@ -126,17 +126,23 @@ They are only remade on purpose (`--overwrite`), with a line in
       mask.py       the HETDEX-like mask of the masked config (python -m validation.mask
                     writes inputs/hetdex_like_mask_64.h5)
       paper_small.py  the smooth flux limit and the pixel-noise mesh of the
-                    realspace_paper_small configs (python -m validation.paper_small
-                    writes inputs/flux_limits_smooth.ecsv and inputs/sigma_noise_64.h5)
+                    realspace_paper_small configs, and the min_flux mesh and
+                    detection probabilities of realspace_probabilistic
+                    (python -m validation.paper_small writes inputs/flux_limits_smooth.ecsv,
+                    inputs/sigma_noise_64.h5, inputs/min_flux_mesh_64.h5 and
+                    inputs/selection_function.csv)
       configs/      the configs, as SIMPLE input files: realspace_unsmoothed (config 1),
                     realspace_masked (config 1 with the mask),
                     realspace_paper_small_all, _detected, _undetected (config 3: the
                     masked config with a flux limit, smoothing and pixel noise),
                     rsd_full (realspace_paper_small_all with RSD),
-                    single_redshift (config 1 with every galaxy at the box's redshift)
+                    single_redshift (config 1 with every galaxy at the box's redshift),
+                    realspace_probabilistic (realspace_paper_small_detected with
+                    a detection probability instead of a hard flux limit)
                     and generator_only (config 1 with RSD, galaxy map only)
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
-                    the mask, the smooth flux limit, the noise mesh and
+                    the mask, the smooth flux limit, the noise mesh, the min_flux mesh and
+                    selection-function table of realspace_probabilistic, and
                     example_fnu.txt (the f(k) of lognormal_galaxies' compute_pk for config 1)
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
                     (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a

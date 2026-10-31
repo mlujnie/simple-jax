@@ -11,6 +11,9 @@ realspace_limit_ngal  realspace_paper_small_detected with a target density of
                       detected galaxies (limit_ngal) instead of the flux limit
 realspace_brightness_temperature  config 1 with the map in brightness
                       temperature and the line given by its frequency
+realspace_probabilistic  realspace_paper_small_detected with the flux limit as
+                      a 3D mesh and a detection probability p(flux / limit)
+                      (SIMPLE's selection_function) instead of a hard limit
 
 The power spectra are tested against the grid-lognormal expectation
 (validation/expectation.py), computed from the P_G table in the stored
@@ -38,6 +41,17 @@ length; for config 3 the difference is at most 1.2e-3 of the monopole and
 1e-2 of the monopole in the quadrupole (undetected intensity, where I(x)
 jumps by a factor 3.3 where the box wraps around along the line of sight;
 estimated without the mask), below the errors of 50 realizations.
+
+With a min_flux mesh (realspace_probabilistic), SIMPLE divides the n_gal map
+by the measured mean of each slice, not by the expected one. To first order
+this subtracts the slice means, so the n_gal signal and noise lose the
+k_perp = 0 modes as well, and the noise of slice i has the power
+V_slice / N_i of its N_i galaxies. To second order, the random factor
+1 / (1 + slice mean of delta) lowers the n_gal and cross P0 by 2.5e-3 and
+1.9e-3 (measured, not derived: SIMPLE's map against the same map divided by
+the expected n_bar after subtracting the slice means, on the same
+realizations, seeds 1-50, SIMPLE 5b792a5), which the expectation leaves out:
+0.8 and 0.6 sigma of their amplitude tests.
 """
 import astropy.units as u
 import h5py
@@ -51,7 +65,8 @@ from validation.ensemble import load_reference
 
 CONFIGS = ["realspace_unsmoothed", "realspace_masked", "realspace_paper_small_all",
            "realspace_paper_small_detected", "realspace_paper_small_undetected",
-           "single_redshift", "realspace_limit_ngal", "realspace_brightness_temperature"]
+           "single_redshift", "realspace_limit_ngal", "realspace_brightness_temperature",
+           "realspace_probabilistic"]
 
 
 def window(config):
@@ -73,6 +88,10 @@ def pixel_noise_variance(config):
 
 @pytest.fixture(scope="module", params=CONFIGS)
 def expected(request):
+    return compute_expected(request.param)
+
+
+def compute_expected(config_name):
     """For one config: the expected multipoles without noise of n_gal
     (n_gal_P0, n_gal_P2), intensity (intensity_P0, _P2, in intensity_unit^2
     (Mpc/h)^3) and cross (cross_P0, _P2, in intensity_unit (Mpc/h)^3; I_UNIT,
@@ -84,8 +103,8 @@ def expected(request):
     (I_per_slice); the mean density of the galaxy map in each slice (n_bar);
     the grid-lognormal P_LN on the rfft half grid; and which bins are below
     half the Nyquist frequency (low_k)."""
-    config = load_config(request.param)
-    reference = load_reference(request.param)
+    config = load_config(config_name)
+    reference = load_reference(config_name)
     L = reference["box_size"][0][0]
     n = config["N_mesh"][0]
     bins = (config["kmin"], config["kmax"], config["nkbin"])
@@ -106,11 +125,13 @@ def expected(request):
         return expectation.expected_multipoles(P, L, *bins, removed, W1, W2)
 
     # n_gal is divided by the expected mean density of its slice, so its
-    # signal loses only k = 0 and its noise nothing; intensity and cross lose
+    # signal loses only k = 0 and its noise nothing (with a min_flux mesh by
+    # the measured one: all k_perp = 0, see below); intensity and cross lose
     # all k_perp = 0. The intensity map is smoothed (D^2 for its signal and
     # Poisson noise, D for the cross); the pixel noise is added after the
     # smoothing and is white.
-    k, *n_gal = E(P_LN, k_grid == 0, W)
+    measured_mean = intensity.min_flux_is_mesh(config)
+    k, *n_gal = E(P_LN, (k_perp if measured_mean else k_grid) == 0, W)
     _, *intensity_P = E(P_LN * D**2, k_perp == 0, W * I)
     _, *noise_intensity = E(D**2, k_perp == 0, W * np.sqrt(shot_I))
     V_cell = (L / n) ** 3
@@ -121,7 +142,7 @@ def expected(request):
     # the mean of each slice after the smoothing along the line of sight
     k_par = 2 * np.pi * np.fft.rfftfreq(n, d=L / n)
     I_per_slice = np.fft.irfft(np.fft.rfft(line["I"]) * np.exp(-(k_par * s_par) ** 2 / 2), n=n)
-    result = {"config": request.param, "I_mean": np.mean(I), "I_per_slice": I_per_slice,
+    result = {"config": config_name, "I_mean": np.mean(I), "I_per_slice": I_per_slice,
               "n_bar": line["n_bar"], "P_LN": P_LN, "low_k": k < np.pi * n / L / 2,
               "noise_n_gal_weights": np.mean(np.broadcast_to(W, (n, n, n)) ** 2, axis=(1, 2)) / L**3}
     # the multipoles of a white noise of power 1 (on the grid its quadrupole is
@@ -129,6 +150,18 @@ def expected(request):
     result["white_P0"], result["white_P2"] = expectation.bin_multipoles(white, k_grid, mu, *bins)[1:]
     noise_n_gal = np.mean(W**2 / line["n_bar"][:, None, None])
     result["noise_n_gal_P0"], result["noise_n_gal_P2"] = noise_n_gal * result["white_P0"], noise_n_gal * result["white_P2"]
+    if measured_mean:
+        # the n_gal noise per unit power in slice i: white noise in slice i
+        # with its slice mean subtracted, through the window; shape (n, 2, bins)
+        def slice_noise(i):
+            a2 = np.zeros((n, 1, 1))
+            a2[i] = 1.0
+            return expectation.bin_multipoles(expectation.slice_mean_white_noise(W, a2, n),
+                                              k_grid, mu, *bins)[1:]
+        result["noise_n_gal_slices"] = np.array([slice_noise(i) for i in range(n)])
+        # with the expected mean density n_bar_i the power is 1 / n_bar_i
+        result["noise_n_gal_P0"], result["noise_n_gal_P2"] = np.einsum(
+            "i,imb->mb", 1 / line["n_bar"], result["noise_n_gal_slices"])
     for name, P in [("n_gal", n_gal), ("intensity", intensity_P), ("cross", cross),
                     ("noise_intensity", noise_intensity), ("noise_cross", noise_cross)]:
         result[name + "_P0"], result[name + "_P2"] = P
@@ -139,7 +172,13 @@ def n_gal_signal(ens, expected):
     """n_gal monopole and quadrupole minus each realization's Poisson noise.
     The field is divided by the expected mean density n_bar_i of each slice
     i, so its noise is white: sum over slices of mean(W^2 in slice i) N_i /
-    (n_bar_i^2 V), with N_i the realized number of galaxies in the slice."""
+    (n_bar_i^2 V), with N_i the realized number of galaxies in the slice.
+    With a min_flux mesh the field is divided by the measured mean density
+    N_i / V_slice, so the noise power of slice i is V_slice / N_i."""
+    if "noise_n_gal_slices" in expected:
+        V_slice = np.prod(ens["box_size"][0]) / len(expected["n_bar"])
+        noise = np.einsum("ri,imb->mrb", V_slice / ens["n_gal_per_slice"], expected["noise_n_gal_slices"])
+        return ens["n_gal_P0"] - noise[0], ens["n_gal_P2"] - noise[1]
     noise = ((ens["n_gal_per_slice"] / expected["n_bar"] ** 2) @ expected["noise_n_gal_weights"])[:, None]
     return (ens["n_gal_P0"] - noise * expected["white_P0"],
             ens["n_gal_P2"] - noise * expected["white_P2"])
@@ -191,8 +230,13 @@ def test_mean_intensity(check, expected):
 def test_stored_mean_intensity(expected):
     # SIMPLE divides the intensity map by mean_intensity, the mean over the
     # slices of K(z) rho_L, so the stored value must be the expected one (in
-    # single-redshift mode it was 25% low before SIMPLE #17)
-    stored = load_reference(expected["config"])["mean_intensity"]
+    # single-redshift mode it was 25% low before SIMPLE #17). With a min_flux
+    # mesh it divides by the measured mean of each realization's map instead.
+    reference = load_reference(expected["config"])
+    stored = reference["mean_intensity"]
+    if intensity.min_flux_is_mesh(load_config(expected["config"])):
+        np.testing.assert_allclose(stored, reference["intensity_mean"], rtol=1e-6)
+        return
     assert np.max(np.abs(stored / expected["I_mean"] - 1)) < 1e-4
 
 
@@ -272,6 +316,15 @@ def pk_3d_model_multipoles(expected, tracer, tmp_path, noise):
 LIMIT_NGAL_MODEL = pytest.mark.xfail(strict=True, raises=(AssertionError, TypeError),
                                      reason="pk_3d_model ignores limit_ngal (won't fix)")
 
+# SIMPLE's model (5b792a5) cannot model a min_flux mesh (realspace_probabilistic):
+# it takes the mean density and intensity of each slice from the painted maps,
+# which the model does not have (np.mean(None, axis=(1, 2)) raises an
+# AxisError, an IndexError). model_shot_noise, which paints maps of a random
+# catalog, stops earlier, in apply_selection_function (its Position column has
+# no to_value). Strict, so that they fail if SIMPLE changes this.
+MESH_MODEL = pytest.mark.xfail(strict=True, raises=IndexError,
+                               reason="pk_3d_model cannot model a min_flux mesh")
+
 
 @pytest.mark.fast
 @pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
@@ -284,6 +337,8 @@ def test_signal_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # The n_gal signal does not depend on the selection.
     if expected["config"] == "realspace_limit_ngal" and tracer != "n_gal":
         request.applymarker(LIMIT_NGAL_MODEL)
+    if intensity.min_flux_is_mesh(load_config(expected["config"])):
+        request.applymarker(MESH_MODEL)
     P0, P2 = pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False)
     E0, E2 = expected[f"{tracer}_P0"], expected[f"{tracer}_P2"]
     tolerance = 1e-4 if expected["config"] == "realspace_paper_small_undetected" else 3e-5
@@ -301,6 +356,8 @@ def test_noise_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # or later; before it, the intensity Poisson noise stopped with a TypeError.
     if expected["config"] == "realspace_limit_ngal":
         request.applymarker(LIMIT_NGAL_MODEL)
+    if intensity.min_flux_is_mesh(load_config(expected["config"])):
+        request.applymarker(MESH_MODEL)
     P0, P2 = np.subtract(pk_3d_model_multipoles(expected, tracer, tmp_path, noise=True),
                          pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False))
     E0, E2 = expected[f"noise_{tracer}_P0"], expected[f"noise_{tracer}_P2"]

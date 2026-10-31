@@ -1,0 +1,67 @@
+# Config 3 with SIMPLE's probabilistic selection: realspace_paper_small_detected
+# (64^3 cells in a 512 Mpc/h box, z = 2.22, b = 1.5, the HETDEX-like mask,
+# Gaussian smoothing of 4.0 and 2.0 Mpc/h along and across the line of sight,
+# pixel noise), with a detection probability instead of a hard flux limit:
+#
+# - min_flux is a 3D mesh, since SIMPLE uses a selection_function table only
+#   then. It holds config 3's smooth flux limit S_lim at each slice centre,
+#   the same in every cell of a slice;
+# - selection_function: a galaxy whose flux is r S_lim (S_lim of its cell)
+#   is detected with probability p(r), which rises smoothly from 0 at r = 0.5
+#   through 1/2 at r = 1 to 1 at r = 2 (validation/paper_small.py).
+#
+# Detected galaxies are in both maps. With a min_flux mesh, SIMPLE takes the
+# mean density and intensity from the painted maps instead of the luminosity
+# function: it divides the n_gal map by the measured mean of each slice, and
+# the intensity map by the measured mean of the box. validation/intensity.py
+# derives the expected values without SIMPLE's code.
+#
+# File names starting with "inputs/" are relative to the validation folder.
+# seed_lognormal, out_dir and outfile_prefix are set by validation/backends.py.
+
+verbose : False
+redshift : 2.224537598696936
+bias : 1.5
+box_size : 'np.array([512, 512, 512]) * u.Mpc / cosmo.h'
+N_mesh : [64, 64, 64]
+single_redshift : False
+RSD : False
+obs_mask : 'inputs/hetdex_like_mask_64.h5'
+
+# luminosity function and selection
+luminosity_function : 'inputs/luminosity_function_example.csv'
+luminosity_unit : '1e42 * u.erg / u.s'
+Lmin : '(1e41 * u.erg / u.s)'
+Lmax : '(np.inf * u.erg / u.s)'
+min_flux : 'inputs/min_flux_mesh_64.h5'
+selection_function : 'inputs/selection_function.csv'
+galaxy_selection :
+  intensity : 'detected'
+  n_gal : 'detected'
+
+# line, smoothing and noise
+lambda_restframe : '1215.67 * u.angstrom'
+brightness_temperature : False
+do_spectral_smooth : True
+do_spectral_tophat_smooth : False
+do_angular_smooth : True
+sigma_beam : '1.8076 * u.arcmin'
+dlambda : '5.41 * u.angstrom'
+footprint_radius : '9 * u.arcmin'
+sigma_noise : 'inputs/sigma_noise_64.h5'
+
+# power spectra
+run_pk :
+  intensity : True
+  n_gal : True
+  cross : True
+kmin : 0.01
+kmax : 0.39
+nkbin : 37
+
+# cosmology and input P(k) for lognormal_galaxies
+calc_pk_lognormal : False
+cosmology : 'inputs/example_cosmology.ecsv'
+lnAs : 3.094
+n_s : 0.9645
+input_pk_filename : 'inputs/example_pk.dat'

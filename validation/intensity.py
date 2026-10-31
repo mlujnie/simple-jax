@@ -26,6 +26,7 @@ import os
 
 import astropy.constants as const
 import astropy.units as u
+import h5py
 import numpy as np
 from astropy.cosmology import Cosmology
 from astropy.table import Table
@@ -77,15 +78,16 @@ def luminosity_moments(config):
     return moments
 
 
-def luminosity_limits(config, z, selection):
+def luminosity_limits(config, z, selection, r=1.0):
     """The range [L_low, L_high] in erg/s of the galaxies of a selection
     ('all', 'detected' or 'undetected') at redshifts z. SIMPLE detects a
     galaxy if its flux L / (4 pi D_L^2) is above the flux limit S_lim at its
-    redshift, so the limit is L_lim = 4 pi D_L(z)^2 S_lim(z) (see flux_limit)."""
+    redshift, so the limit is L_lim = 4 pi D_L(z)^2 S_lim(z) (see flux_limit).
+    With a flux ratio r (see detection_thresholds), the limit is r L_lim."""
     if selection == "all":
         return 0 * z, np.inf + 0 * z
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
-    L_lim = 4 * np.pi * cosmo.luminosity_distance(z).to_value(u.cm) ** 2 * flux_limit(config, cosmo)(z)
+    L_lim = 4 * np.pi * cosmo.luminosity_distance(z).to_value(u.cm) ** 2 * flux_limit(config, cosmo)(z) * r
     if selection == "detected":
         return L_lim, np.inf + 0 * z
     if selection == "undetected":
@@ -97,13 +99,27 @@ def flux_limit(config, cosmo):
     """The flux limit S_lim(z) in erg/s/cm^2 of the config, as a function of z.
 
     min_flux    a table of redshift and min_flux, interpolated linearly and
-                constant beyond its ends, as in SIMPLE
+                constant beyond its ends, as in SIMPLE; or a 3D mesh (an HDF5
+                file), one S_lim per cell. Only a mesh that is the same in
+                every cell of a slice is supported: then z must have the
+                slices along its first axis, and S_lim is the slice's value
     limit_ngal  a target density n_lim of detected galaxies (a number): one
                 S_lim for the whole box, such that the density of galaxies
                 with L > 4 pi D_L(z)^2 S_lim, averaged over the box, is n_lim.
                 SIMPLE averages over the slice centres instead, which
                 changes the mean by 3e-6 for realspace_limit_ngal
     """
+    if min_flux_is_mesh(config):
+        with h5py.File(config["min_flux"], "r") as f:
+            S = (f["min_flux"][:] * u.Unit(f["min_flux"].attrs["unit"])).to_value(u.erg / u.s / u.cm**2)
+        if np.any(S != S[:, :1, :1]):
+            raise NotImplementedError("a min_flux mesh that changes across a slice")
+
+        def S_lim(z):
+            if np.shape(z)[:1] != S.shape[:1]:
+                raise ValueError("z must have the slices of the min_flux mesh along its first axis")
+            return S[:, 0, 0].reshape((-1,) + (1,) * (np.ndim(z) - 1)) + 0 * np.asarray(z)
+        return S_lim
     if "min_flux" in config:
         table = Table.read(config["min_flux"], format="ascii.ecsv")
         S = table["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2)
@@ -122,6 +138,37 @@ def flux_limit(config, cosmo):
     S_lim = np.exp(brentq(excess, np.log(L_min / area.max()), np.log(1e10 * L_min / area.min()),
                           xtol=1e-12))
     return lambda z: S_lim + 0 * np.asarray(z)
+
+
+def min_flux_is_mesh(config):
+    """Whether the config's min_flux is a 3D mesh (an HDF5 file)."""
+    return str(config.get("min_flux", "")).endswith(".h5")
+
+
+def detection_thresholds(config):
+    """SIMPLE's probabilistic selection as a mixture of hard flux limits.
+
+    With a selection_function table, SIMPLE detects a galaxy whose flux is r
+    times the limit of its cell with probability p(r), interpolated linearly
+    in the table, 0 below it and 1 above it. This is the same as giving each
+    galaxy its own threshold r_g, drawn with the distribution function p, and
+    detecting it if r > r_g: P(r_g < r) = p(r). So every expected density and
+    intensity is the average, over r_g, of its value for the hard flux limit
+    r_g S_lim. Returns the thresholds r_g and their weights w (summing to 1):
+    the steps of p on 3000 intervals of the table's range, at their middles,
+    plus the jumps of p at the table's ends, if any. Without a table, the one
+    threshold 1 (detected if the flux is above S_lim).
+    """
+    if "selection_function" not in config:
+        return np.ones(1), np.ones(1)
+    if not min_flux_is_mesh(config):  # SIMPLE ignores the table then
+        raise NotImplementedError("SIMPLE uses selection_function only with a min_flux mesh")
+    table = Table.read(config["selection_function"], format="csv")
+    if np.any(np.diff(table["flux_ratio"]) <= 0):  # np.interp needs it sorted
+        raise ValueError("selection_function: flux_ratio must increase")
+    r = np.linspace(table["flux_ratio"][0], table["flux_ratio"][-1], 3001)
+    p = np.interp(r, table["flux_ratio"], table["p"])
+    return np.r_[r[0], (r[1:] + r[:-1]) / 2, r[-1]], np.r_[p[0], np.diff(p), 1 - p[-1]]
 
 
 def slice_redshifts(config, cosmo, n_sub=32):
@@ -183,9 +230,15 @@ def line_weights(config):
             intensity_unit (Mpc/h)^3; 0 if no galaxy is in both
 
     With config["single_redshift"], z is the box's redshift in every slice.
+    With a selection_function, each value is averaged over the detection
+    thresholds of detection_thresholds.
     """
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
-    moments = luminosity_moments(config)
+    r, w = detection_thresholds(config)
+    moments_of_range = luminosity_moments(config)
+
+    def moments(L_low, L_high):  # averaged over the thresholds, the last axis
+        return [np.sum(m * w, axis=-1) for m in moments_of_range(L_low, L_high)]
     selection = config["galaxy_selection"]
 
     # with single_redshift, SIMPLE gives every galaxy the redshift of the box
@@ -195,8 +248,9 @@ def line_weights(config):
     else:
         z = slice_redshifts(config, cosmo)
     K = line_factor(config, cosmo, z)
-    low_I, high_I = luminosity_limits(config, z, selection["intensity"])
-    low_g, high_g = luminosity_limits(config, z, selection["n_gal"])
+    # the thresholds along a new last axis; the same threshold for a galaxy in both maps
+    low_I, high_I = luminosity_limits(config, z[..., None], selection["intensity"], r)
+    low_g, high_g = luminosity_limits(config, z[..., None], selection["n_gal"], r)
     _, rho_L, rho_L2 = moments(low_I, high_I)
     n_bar = moments(low_g, high_g)[0]
     # the galaxies in both maps have L in both ranges (none for detected and undetected)
