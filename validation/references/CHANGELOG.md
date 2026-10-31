@@ -134,3 +134,11 @@ with, and why.
   byte-identical to the one lognormal_galaxies' compute_pk (bb7334c) writes
   for this config, so the C++ results are unchanged (all outputs
   bit-identical for seed 101).
+- 2026-10-31 realspace_limit_ngal: remade on SIMPLE 4289858 (SIMPLE #22,
+  merged as a064a48, whose later commits do not touch this config's path),
+  which makes the flux limit derived from limit_ngal exact: S_lim falls by
+  3.4e-4 to within 3e-8 of the exact value. The mean galaxies per slice rise
+  by 3.29e-4 and the mean intensity by 9.1e-5; N_gal, N_exp, box_size and k
+  are bit-identical. lognormal_galaxies bb7334c, simple-jax c09d0ff, seeds
+  101-150. Python 3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh
+  0.1.59 (pip).
