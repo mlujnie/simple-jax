@@ -19,11 +19,23 @@ MULTIPOLE_RTOL = 1e-5 of that scale in each bin, a margin of about 14, and
 relative to it because the quadrupoles and the noise can be 0 or cross zero.
 k, P_shot and S_bar are float64 and compared to RTOL = 1e-10; the mode counts
 exactly.
+
+The JAX port (simple_jax.pk_model) is compared to the same references with
+the same tolerances, its inputs computed from the config by the JAX modules
+alone (jax_inputs), so the test also checks the chain from the config to the
+model. Its signal agrees with SIMPLE's with a float64 window convolution, on
+the same inputs, to about 1e-14 (SIMPLE cda6b27, simple-jax 108311c; a
+comparison run outside this repository), so the 1e-5 here is SIMPLE's
+float32 rounding, not the port's accuracy.
 """
+import astropy.units as u
 import h5py
 import numpy as np
 import pytest
+from astropy.cosmology import Cosmology
+from astropy.table import Table
 
+from validation.intensity import evaluate
 from validation.make_model_reference import (SETUPS, model_config, model_reference_file,
                                              run_model)
 
@@ -57,6 +69,211 @@ def test_model_matches_reference(setup):
         for key in MULTIPOLES:
             assert np.all(np.abs(results[tracer][key] - expected[key]) <= MULTIPOLE_RTOL * scale), \
                 f"{tracer} {key}"
+
+
+def jax_inputs(config):
+    """The inputs of simple_jax.pk_model for config, computed by the JAX
+    modules: the k grid (k, mu, half-grid weights w, k_par, k_perp), P_lin on
+    it, the bias, the growth rate f (None: no RSD), the smoothing lengths
+    s_par, s_perp and s_perp_sky (Mpc/h, at the box's redshift), the slice
+    redshifts z, I(z) / <I> per slice, and the windows W_I and W_g."""
+    import jax.numpy as jnp
+    from simple_jax import cosmology, mean_intensity, noise, pk_model, power_spectrum, smoothing
+
+    astropy_cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
+    cosmo = cosmology.from_astropy(astropy_cosmo)
+    h, z_mid, N_mesh = astropy_cosmo.h, config["redshift"], config["N_mesh"]
+    box_size = evaluate(config["box_size"], astropy_cosmo).to_value(u.Mpc) * h  # Mpc/h
+    k, mu, w = power_spectrum.k_grid(N_mesh, box_size)
+    k_par, k_perp = smoothing.wavevectors(N_mesh, box_size)
+    k_table, P_table = np.loadtxt(config["input_pk_filename"], unpack=True)
+    if config["RSD"]:
+        raise NotImplementedError("the references have no RSD")
+
+    # the smoothing lengths at z_mid, in Mpc/h
+    lambda_0 = evaluate(config["lambda_restframe"]).to_value(u.AA)
+    H_mid = cosmology.hubble(z_mid, cosmo) / h  # km/s/(Mpc/h)
+    D_C_mid = cosmology.comoving_distance(z_mid, cosmo) * h  # Mpc/h, = (1 + z) D_A (flat)
+    s_par = config["do_spectral_smooth"] * smoothing.sigma_par_wavelength(
+        evaluate(config["dlambda"]).to_value(u.AA), lambda_0, H_mid)
+    s_perp = config["do_angular_smooth"] * smoothing.sigma_perp(
+        evaluate(config["sigma_beam"]).to_value(u.rad), z_mid, D_C_mid / (1 + z_mid))
+    s_perp_sky = D_C_mid * evaluate(config["footprint_radius"]).to_value(u.rad)
+
+    # the windows: the mask, times I(z) / <I> for the intensity
+    mask = np.ones(N_mesh)
+    if "obs_mask" in config:
+        with h5py.File(config["obs_mask"], "r") as f:
+            mask = f["mask"][()]
+    z = noise.slice_redshifts(z_mid, box_size[0], N_mesh[0], cosmo)
+    S_lim = None
+    if "min_flux" in config:  # a table of S_lim(z), constant beyond its ends
+        table = Table.read(config["min_flux"], format="ascii.ecsv")
+        S_lim = jnp.interp(z, jnp.asarray(table["redshift"]),
+                           jnp.asarray(table["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2)))
+    unit = evaluate(config["luminosity_unit"]).to_value(u.erg / u.s)
+    lf_table = Table.read(config["luminosity_function"], format="csv")
+    Lmin, Lmax = [evaluate(config[key]).to_value(u.erg / u.s) / unit for key in ("Lmin", "Lmax")]
+    lf = mean_intensity.luminosity_function_table(lf_table["L"], lf_table["dn/dL"], Lmin, Lmax, unit)
+    I = mean_intensity.mean_per_redshift(z, "intensity", config["galaxy_selection"]["intensity"],
+                                         lf, cosmo, S_lim, lambda_0)
+    return dict(k=k, mu=mu, w=w, k_par=k_par, k_perp=k_perp, bias=config["bias"], f=None,
+                P_lin=pk_model.interpolate(k, k_table, P_table), s_par=s_par, s_perp=s_perp,
+                s_perp_sky=s_perp_sky, z=z, I_over_mean=I / I.mean(),
+                W_I=mask * (I / I.mean())[:, None, None], W_g=mask)
+
+
+def jax_signal(config, inputs):
+    """The signal of simple_jax.pk_model for config with inputs (jax_inputs):
+    {tracer: {"model" (on the k grid), "k", "n_modes", "signal_P0", "signal_P2"}}."""
+    from simple_jax import pk_model, power_spectrum
+
+    i = inputs
+    P_m = pk_model.matter_power(i["P_lin"], i["mu"], i["bias"], i["f"])
+    D = pk_model.damping(i["k_par"], i["k_perp"], i["s_par"], i["s_perp"],
+                         config["do_spectral_tophat_smooth"])
+    results = {}
+    for tracer, on in config["run_pk"].items():
+        if not on:
+            continue
+        sky = tracer.startswith("sky_subtracted_")
+        T = D * pk_model.sky_subtraction_factor(i["k_perp"], i["s_perp_sky"]) if sky else D
+        base = tracer.replace("sky_subtracted_", "")
+        removed = pk_model.removed_modes(base, i["k"], i["k_perp"])
+        model = pk_model.signal(base, P_m, T, removed, i["W_I"], i["W_g"])
+        mean_k, P0, P2, n_modes = power_spectrum.bin_multipoles(
+            model, i["k"], i["mu"], i["w"], config["kmin"], config["kmax"], config["nkbin"])
+        results[tracer] = {"model": model, "k": mean_k, "n_modes": n_modes,
+                           "signal_P0": P0, "signal_P2": P2}
+    return results
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_jax_signal_matches_reference(setup):
+    pytest.importorskip("jax")  # skips the test without JAX
+    stored, _ = load_model_reference(setup)
+    config = model_config(setup)
+    results = jax_signal(config, jax_inputs(config))
+    assert sorted(results) == sorted(stored)
+    for tracer, expected in stored.items():
+        scale = np.abs(expected["signal_P0"]) + np.abs(expected["noise_P0"])
+        np.testing.assert_array_equal(results[tracer]["n_modes"], expected["n_modes"])
+        np.testing.assert_allclose(results[tracer]["k"], expected["k"], rtol=RTOL, atol=0)
+        for key in ["signal_P0", "signal_P2"]:
+            assert np.all(np.abs(results[tracer][key] - expected[key]) <= MULTIPOLE_RTOL * scale), \
+                f"{tracer} {key}"
+
+
+def test_jax_gradient():
+    # jax.grad of the intensity signal P0 in one bin (config 3, all galaxies)
+    # with respect to the bias and the smoothing lengths, against central
+    # finite differences with steps of 1e-4 of each value (truncation error
+    # about 1e-8 of the derivative)
+    jax = pytest.importorskip("jax")
+    config = model_config("realspace_paper_small_all")
+    inputs = jax_inputs(config)
+
+    def P0(params):
+        return jax_signal(config, dict(inputs, **params))["intensity"]["signal_P0"][10]
+
+    params = {"bias": 1.5, "s_par": float(inputs["s_par"]), "s_perp": float(inputs["s_perp"])}
+    grad = jax.grad(P0)(params)
+    for key, value in params.items():
+        step = 1e-4 * value
+        finite = (P0(dict(params, **{key: value + step}))
+                  - P0(dict(params, **{key: value - step}))) / (2 * step)
+        assert grad[key] == pytest.approx(float(finite), rel=1e-6), key
+
+
+def test_jax_interpolate():
+    # pk_model.interpolate against scipy's interp1d with extrapolation (as
+    # SIMPLE reads P_lin and f), inside and beyond an uneven table; the
+    # references do not reach beyond the P_lin table (k from 7.5e-5 to 1e4 h/Mpc)
+    pytest.importorskip("jax")
+    from scipy.interpolate import interp1d
+    from simple_jax import pk_model
+
+    x_table, y_table = np.array([0.1, 0.3, 0.4, 1.0]), np.array([2.0, -1.0, 5.0, 4.0])
+    x = np.array([0.0, 0.1, 0.2, 0.3, 0.35, 0.9, 1.0, 1.7])
+    np.testing.assert_allclose(pk_model.interpolate(x, x_table, y_table),
+                               interp1d(x_table, y_table, fill_value="extrapolate")(x),
+                               rtol=1e-14, atol=1e-14)
+
+
+def test_jax_kaiser():
+    # the RSD signal is (b + f mu^2)^2 P_lin, as SIMPLE's kaiser_pkmu; the
+    # references have no RSD (SIMPLE and JAX agree to 2e-15 with RSD, in the
+    # comparison outside this repository named in the module docstring)
+    pytest.importorskip("jax")
+    from simple_jax import pk_model
+
+    mu, f, P = np.linspace(0, 1, 5), np.linspace(0.9, 1.1, 5), np.linspace(1e3, 2e3, 5)
+    np.testing.assert_allclose(pk_model.matter_power(P, mu, 1.5, f), (1.5 + f * mu**2)**2 * P,
+                               rtol=1e-14)
+    np.testing.assert_allclose(pk_model.matter_power(P, mu, 1.5), 1.5**2 * P, rtol=1e-14)
+
+
+def test_jax_tophat_cross_keeps_the_sign():
+    # Without a mask the cross signal is P_m D. With a top-hat along the line
+    # of sight D = sinc(k_par s_par / 2) exp(-k_perp^2 s_perp^2 / 2) is
+    # negative where 2 pi < k_par s_par < 4 pi, and the port keeps that sign
+    # (SIMPLE uses |D| there; see the pk_model docstring). 8 cells of 1 Mpc/h
+    # along the LOS and s_par = 3 Mpc/h reach k_par s_par = 3 pi.
+    pytest.importorskip("jax")
+    from simple_jax import pk_model, power_spectrum, smoothing
+
+    N_mesh, box_size = (8, 4, 4), (8.0, 4.0, 4.0)
+    k, mu, _ = power_spectrum.k_grid(N_mesh, box_size)
+    k_par, k_perp = smoothing.wavevectors(N_mesh, box_size)
+    D = pk_model.damping(k_par, k_perp, 3.0, 0.5, tophat=True)
+    removed = pk_model.removed_modes("cross", k, k_perp)
+    P_m = pk_model.matter_power(1e3 / (1 + k), mu, 1.5)
+    model = pk_model.signal("cross", P_m, D, removed, np.ones(N_mesh), np.ones(N_mesh))
+    expected = np.where(removed, 0.0, P_m * D)
+    assert np.any(expected < 0)
+    np.testing.assert_allclose(model, expected, rtol=0, atol=1e-12 * np.max(np.abs(expected)))
+
+
+def test_jax_removed_modes():
+    # n_gal loses only k = 0, unless the flux limit is a mesh; the intensity
+    # and cross lose k_perp = 0
+    pytest.importorskip("jax")
+    from simple_jax import pk_model, power_spectrum, smoothing
+
+    k, _, _ = power_spectrum.k_grid((4, 4, 4), (4.0, 4.0, 4.0))
+    _, k_perp = smoothing.wavevectors((4, 4, 4), (4.0, 4.0, 4.0))
+    k_perp_0 = np.broadcast_to(k_perp == 0, k.shape)
+    np.testing.assert_array_equal(pk_model.removed_modes("n_gal", k, k_perp), k == 0)
+    for tracer, mesh in [("n_gal", True), ("intensity", False), ("cross", False)]:
+        removed = np.broadcast_to(pk_model.removed_modes(tracer, k, k_perp, mesh), k.shape)
+        np.testing.assert_array_equal(removed, k_perp_0)
+
+
+def test_jax_convolve_window():
+    # pk_model.convolve_window against the convolution written out on a small
+    # grid of N cells: P_W(k) = Re sum_q P(q) W~_1(k - q) W~_2(k - q)^*, with
+    # W~(k) = (1/N) sum_x W(x) e^{-ik.x}, for a random P with P(-q) = P(q) and
+    # random W_1 != W_2 (the references' windows cannot tell W_1 from W_2: the
+    # mask is the same in every slice and I(z) / <I> changes only along the
+    # LOS, so the mean of W_g(x + r) W_I(x) is that of W_g(x + r) W_g(x))
+    pytest.importorskip("jax")
+    from simple_jax import pk_model
+
+    shape = (4, 6, 5)  # non-cubic, odd last axis
+    rng = np.random.default_rng(1)
+    R = rng.normal(size=shape)
+    P = (R + np.roll(R[::-1, ::-1, ::-1], 1, axis=(0, 1, 2))) / 2  # P(-q) = P(q) on the FFT grid
+    W1, W2 = rng.uniform(size=shape), rng.uniform(size=shape)
+    W1_tilde, W2_tilde = np.fft.fftn(W1) / W1.size, np.fft.fftn(W2) / W2.size
+    expected = np.zeros(shape)
+    for q in np.ndindex(shape):  # W~(k - q) on the grid is W~ rolled by q
+        expected += P[q] * np.real(np.roll(W1_tilde * np.conj(W2_tilde), q, axis=(0, 1, 2)))
+    np.testing.assert_allclose(pk_model.convolve_window(P[:, :, :3], W1, W2), expected[:, :, :3],
+                               rtol=0, atol=1e-13 * np.max(np.abs(expected)))
+    # a P that depends only on k_perp may be passed without the k_par axis
+    P_perp = np.broadcast_to(P[:1], shape)
+    np.testing.assert_allclose(pk_model.convolve_window(P_perp[:1, :, :3], W1, W2),
+                               pk_model.convolve_window(P_perp[:, :, :3], W1, W2), rtol=1e-14)
 
 
 @pytest.mark.parametrize("setup", SETUPS)

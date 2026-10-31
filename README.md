@@ -108,6 +108,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       painting.py        the intensity and galaxy meshes painted from the catalog, as SIMPLE's paint_intensity_mesh and paint_galaxy_mesh
       noise.py           the pixel noise cube, as SIMPLE's get_intensity_noise_cube
       prepare.py         sky subtraction, noise, slice means and mask applied to the meshes, as SIMPLE's _get_prepared_intensity_mesh and _get_prepared_n_gal_mesh
+      pk_model.py        the power spectrum model, as SIMPLE's Power_Spectrum_Model (signal so far)
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
