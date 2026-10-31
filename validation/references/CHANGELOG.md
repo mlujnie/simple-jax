@@ -146,8 +146,8 @@ with, and why.
   9.3 % in bin 0 and by 0.3-2.6 % in bins 1-5. Cross P2 changes by up to
   5 % (at most 1.2 % of cross P0), and cross P0 by about +0.1 %. Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (uv).
-- 2026-10-31 realspace_limit_ngal: remade on SIMPLE 4289858 (SIMPLE #22,
-  merged as a064a48; a064a48 adds only 1396077, a comment and tests, and
+- 2026-10-31 realspace_limit_ngal: remade on SIMPLE 4289858 (was 19f81ce;
+  SIMPLE #22, merged as a064a48; a064a48 adds only 1396077, a comment and tests, and
   SIMPLE #21, which changes only the min_flux-mesh path this config does not
   take), which makes the flux limit derived from limit_ngal exact: S_lim falls
   by 3.4e-4 to within 3e-8 of the exact value. The mean galaxies per slice
