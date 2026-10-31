@@ -204,6 +204,8 @@ def run_injected(config, catalog, pipeline="reference"):
     """
     if pipeline == "reference":
         return run_reference_injected(config, catalog)
+    if pipeline == "jax":
+        return run_jax_injected(config, catalog)
     raise ValueError(f"pipeline {pipeline!r} is not available yet")
 
 
@@ -252,6 +254,17 @@ def run_reference_injected(config, catalog):
             results[tracer + "_P0"] = np.asarray(P0)
             results[tracer + "_P2"] = np.asarray(P2)
     return results
+
+
+def run_jax_injected(config, catalog):
+    """SIMPLE-JAX's pipeline (simple_jax.mock) on the given catalog, with the
+    given luminosities and noise."""
+    from simple_jax.mock import LognormalIntensityMock
+
+    assert not config["RSD"], "run_injected does real space only"
+    mock = LognormalIntensityMock(config)
+    results = mock.run(catalog["Position"], catalog["luminosity"], catalog["noise_mesh"])
+    return {key: np.asarray(value) for key, value in results.items()}
 
 
 if __name__ == "__main__":

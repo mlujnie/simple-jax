@@ -316,14 +316,16 @@ def pk_3d_model_multipoles(expected, tracer, tmp_path, noise):
 LIMIT_NGAL_MODEL = pytest.mark.xfail(strict=True, raises=(AssertionError, TypeError),
                                      reason="pk_3d_model ignores limit_ngal (won't fix)")
 
-# SIMPLE's model (5b792a5) cannot model a min_flux mesh (realspace_probabilistic):
-# it takes the mean density and intensity of each slice from the painted maps,
-# which the model does not have (np.mean(None, axis=(1, 2)) raises an
-# AxisError, an IndexError). model_shot_noise, which paints maps of a random
-# catalog, stops earlier, in apply_selection_function (its Position column has
-# no to_value). Strict, so that they fail if SIMPLE changes this.
-MESH_MODEL = pytest.mark.xfail(strict=True, raises=IndexError,
-                               reason="pk_3d_model cannot model a min_flux mesh")
+# With a min_flux mesh (realspace_probabilistic) SIMPLE's mock divides the
+# n_gal map by the measured slice means, which subtracts them before the mask,
+# but SIMPLE's model (18264e6, PR #20) adds the n_gal Poisson noise as a flat
+# P_shot after the window. So its n_gal noise is 2.7e-2 low in P0 at the
+# lowest k (and 1.4e-1 of P0 in P2); with the slice means subtracted before
+# the window it agrees to 3e-6. Open decision (SIMPLE): divide the mock's
+# n_gal by the expected n_bar instead, or model the slice means. Strict, so
+# that it fails if SIMPLE changes this.
+MESH_NGAL_NOISE = pytest.mark.xfail(strict=True, raises=AssertionError,
+                                    reason="pk_3d_model's n_gal noise ignores the measured slice means")
 
 
 @pytest.mark.fast
@@ -335,10 +337,10 @@ def test_signal_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # the slice. For the undetected intensity, which falls by a factor 3.3
     # across the box, this changes P by 6e-5; elsewhere by less than 3e-5.
     # The n_gal signal does not depend on the selection.
+    # For a min_flux mesh this needs SIMPLE #20 or later; before it, the model
+    # stopped with an AxisError.
     if expected["config"] == "realspace_limit_ngal" and tracer != "n_gal":
         request.applymarker(LIMIT_NGAL_MODEL)
-    if intensity.min_flux_is_mesh(load_config(expected["config"])):
-        request.applymarker(MESH_MODEL)
     P0, P2 = pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False)
     E0, E2 = expected[f"{tracer}_P0"], expected[f"{tracer}_P2"]
     tolerance = 1e-4 if expected["config"] == "realspace_paper_small_undetected" else 3e-5
@@ -354,10 +356,11 @@ def test_noise_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # window after the k_perp = 0 modes are removed, as in the estimator
     # (SIMPLE b059471, PR #11, or later). For a T_b map this needs SIMPLE #18
     # or later; before it, the intensity Poisson noise stopped with a TypeError.
+    # For a min_flux mesh it needs SIMPLE #20 or later.
     if expected["config"] == "realspace_limit_ngal":
         request.applymarker(LIMIT_NGAL_MODEL)
-    if intensity.min_flux_is_mesh(load_config(expected["config"])):
-        request.applymarker(MESH_MODEL)
+    if intensity.min_flux_is_mesh(load_config(expected["config"])) and tracer == "n_gal":
+        request.applymarker(MESH_NGAL_NOISE)
     P0, P2 = np.subtract(pk_3d_model_multipoles(expected, tracer, tmp_path, noise=True),
                          pk_3d_model_multipoles(expected, tracer, tmp_path, noise=False))
     E0, E2 = expected[f"noise_{tracer}_P0"], expected[f"noise_{tracer}_P2"]
