@@ -140,16 +140,19 @@ def run_reference_jax_generator(config, seed):
             "nmax": int(max(lim.N_mesh)),
             "N_gal": lim.N_gal,
             "seed": lim.seed_lognormal,  # as the JAX key; SIMPLE draws no seeds from it here
-            # the velocities need a growth rate table; SIMPLE's default one is
-            # made by lognormal_galaxies' compute_pk, which is not ported
-            "f_file": lim.f_growth_filename if os.path.exists(lim.f_growth_filename) else None,
-            # aH in km/s/(Mpc/h), as SIMPLE sets it for lognormal_galaxies
+            # the velocities need a growth rate table f(k); real space uses no velocities
+            "f_file": lim.f_growth_filename if lim.RSD else None,
+            # aH in km/s/(Mpc/h), as SIMPLE sets it for lognormal_galaxies. This
+            # is not a H(z) / h of the cosmology, which is 0.25% larger for
+            # config 1 (Om0 + Ode0 leaves out the radiation and the massive
+            # neutrinos); kept, so that both generators get the same inputs
             "aH": 100 * np.sqrt(cosmo.Om0 * (1 + z)**3 + cosmo.Ode0) / (1 + z),
             "catalog_file": lim.lognormal_bin_filename,
             "pkG_file": os.path.join(lim.out_dir, "inputs", lim.outfile_prefix + "_pkG.dat"),
         }
-        if inputs["f_file"] is None and lim.RSD:
-            raise ValueError("the JAX generator needs f_growth_filename in the config for RSD")
+        # SIMPLE's default f(k) table is made by lognormal_galaxies' compute_pk, which is not ported
+        if lim.RSD and not os.path.exists(lim.f_growth_filename):
+            raise ValueError("the JAX generator needs an existing f_growth_filename in the config for RSD")
         subprocess.run([os.environ["SIMPLE_JAX_PYTHON"], "-m", "validation.backends", json.dumps(inputs)],
                        check=True, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
