@@ -39,7 +39,7 @@ with SIMPLE in distribution, not galaxy by galaxy.
 The limit_ngal tests run on both. The derived flux limits give the target
 densities to 1e-6, with n(>L) from luminosity_moments, which integrates phi
 on its own grid (SIMPLE's flux limit is exact to about 3e-8 since SIMPLE
-#21). Each code also matches limit_ngal_numpy, a copy of SIMPLE's limit_ngal
+#22). Each code also matches limit_ngal_numpy, a copy of SIMPLE's limit_ngal
 algorithm in numpy, scipy and astropy, to 1e-10, which tests the port more
 tightly still. The JAX port takes the slice redshifts and the box's
 redshift range as inputs; the tests give it SIMPLE's (geometry).
@@ -312,7 +312,8 @@ def limit_ngal_numpy(n_lim):
     log_phi = interp1d(np.log10(LF_TABLE["L"][keep]), np.log10(LF_TABLE["dn/dL"][keep]),
                        fill_value="extrapolate")
     Lmin = LMIN / L_UNIT
-    Ls = np.logspace(np.log10(Lmin), np.log10(1e10 * Lmin), 100001)  # config 1: Lmax = 1e10 Lmin
+    # config 1's Lmax = inf, which SIMPLE's __init__ sets to 1e10 Lmin
+    Ls = np.logspace(np.log10(Lmin), np.log10(1e10 * Lmin), 100001)
     running = cumulative_trapezoid(10 ** log_phi(np.log10(Ls)), Ls, initial=0)
     log_Ls, n = np.log(Ls), running[-1] - running  # n(>L)
     z_mid, dz, z_slices = geometry()
@@ -343,9 +344,10 @@ def test_limit_ngal_matches_simple_algorithm(tmp_path, backend, target):
 def test_limit_ngal_number(tmp_path, backend):
     # The derived S_lim gives the target density on average over the 64 slice
     # redshifts. SIMPLE's n(>L) (a trapezoid rule on 100001 luminosities) is
-    # within 3e-8 of the exact integral for realspace_limit_ngal (measured,
-    # /mnt/project-files/limit-ngal-exact/), and n_above here is a finer
-    # integral of its own, so 1e-6 leaves room for both.
+    # within 3e-8 of the exact integral for realspace_limit_ngal (measured in
+    # SIMPLE #22 against n(>L) summed analytically over the power-law
+    # intervals of the log-log interpolated table), and n_above here is a
+    # finer integral of its own, so 1e-6 leaves room for both.
     n_lim, n_gal = N_LIM_NUMBER, 10**6
     if backend == "jax":
         S_lim = limit_ngal_jax(n_lim)
