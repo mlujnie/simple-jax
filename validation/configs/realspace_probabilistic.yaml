@@ -10,11 +10,11 @@
 #   is detected with probability p(r), which rises smoothly from 0 at r = 0.5
 #   through 1/2 at r = 1 to 1 at r = 2 (validation/paper_small.py).
 #
-# Detected galaxies are in both maps. With a min_flux mesh, SIMPLE takes the
-# mean density and intensity from the painted maps instead of the luminosity
-# function: it divides the n_gal map by the measured mean of each slice, and
-# the intensity map by the measured mean of the box. validation/intensity.py
-# derives the expected values without SIMPLE's code.
+# Detected galaxies are in both maps. SIMPLE divides the n_gal map by the
+# expected mean density of each slice, computed from the mesh and p(r) (since
+# SIMPLE #21; before it, by the measured slice means), but the intensity map
+# by the measured mean of the box. validation/intensity.py derives the
+# expected values without SIMPLE's code.
 #
 # File names starting with "inputs/" are relative to the validation folder.
 # seed_lognormal, out_dir and outfile_prefix are set by validation/backends.py.
