@@ -13,20 +13,20 @@ With k in h/Mpc and P in (Mpc/h)^3, compute_pk evaluates
     P(k, z) = A_s [2 k^2 (c/H0)^2 / (5 Om0)]^2 D(k, z)^2 T(k)^2
               (k h / k0)^(n_s - 1) 2 pi^2 / k^3,
 
-with k0 = 0.002/Mpc. This module uses k0 = 0.05/Mpc instead, the pivot at
-which Planck quotes A_s (Planck 2018 VI, A&A 641, A6, Sec. 2.1), so that a
-Planck ln(10^10 A_s) can be given as it is (Maja's decision, 2026-11-02).
-This is the one intended difference from compute_pk: for the same A_s,
-P here = P of compute_pk x (0.002 / 0.05)^(n_s - 1), 12.1 % higher for
-n_s = 0.9645. To reproduce SIMPLE, give A_s(0.05/Mpc) = A_s (0.05 /
-0.002)^(n_s - 1), where A_s is the amplitude given to SIMPLE.
-
-the linear P(k) of the comoving curvature perturbation R with dimensionless
+with k0 = 0.002/Mpc: the linear P(k) of the comoving curvature perturbation R with dimensionless
 spectrum A_s (k / k0)^(n_s - 1), through the Poisson equation in the matter
 era, delta = -(2/5) k^2 (c/H0)^2 / Om0 R T(k) D. compute_pk cites Komatsu et
 al. 2009 (ApJS 180, 330), Eq. 74 for it (not checked here: the paper was
 not readable from this environment). Running of n_s is ignored: compute_pk
 sets run = 0 after reading its arguments, and SIMPLE passes 0 anyway.
+
+This module uses k0 = 0.05/Mpc instead, the pivot at which Planck quotes
+A_s (Planck 2018 VI, A&A 641, A6, Sec. 2.1), so that a Planck
+ln(10^10 A_s) can be given as it is (Maja's decision, 2026-11-02). This is
+the one intended difference from compute_pk: for the same A_s, P here =
+P of compute_pk x (0.002 / 0.05)^(n_s - 1), 12.1 % higher for n_s =
+0.9645. To reproduce SIMPLE, give A_s(0.05/Mpc) = A_s (0.05 /
+0.002)^(n_s - 1), where A_s is the amplitude given to SIMPLE.
 
 The pieces (k_M = k h is the wavenumber in 1/Mpc, as the fitting formulae
 take it; omhh = Om0 h^2, f_b = Ob0 / Om0):
@@ -65,11 +65,22 @@ take it; omhh = Om0 h^2, f_b = Ob0 / Om0):
 Copied as compute_pk has them, although they differ from the exact values:
 c/H0 = 2998 Mpc/h (2997.92458 Mpc/h would make P 1.0e-4 lower), pi =
 3.14159 in 2 pi^2 (np.pi: P 1.7e-6 higher), T_CMB = 2.726 K (2.725 K in
-T_nw), N_nu = 3.046 and Omega_nu h^2 = m_nu / 93.1 eV. Om0 includes baryons
-and neutrinos. Omega_k0 = 1 - Om0 - Ode0, so with
-SIMPLE's arguments (astropy's Ode0, which leaves out photons and neutrinos)
-the growth sees Omega_k0 = 1.5e-3 for Planck18; compared with
-Ode0 = 1 - Om0 this moves P by 1.6e-3 and f by 7e-4 for config 1.
+T_nw), N_nu = 3.046 and Omega_nu h^2 = m_nu / 93.1 eV.
+
+Neutrinos, as in compute_pk and SIMPLE (three simplifications, each
+moving P by 1-2 % for config 1: Planck18 with m_nu = [0, 0, 0.06] eV,
+z = 2.2245; numbers from the reviewer of simple-jax #66, unconfirmed here):
+* compute_pk wants Om0 including massive neutrinos, but compute_pk_simple
+  passes astropy's Om0, as SIMPLE does, which leaves them out (astropy keeps
+  Onu0 = 1.44e-3 apart). So Omega_k0 = 1 - Om0 - Ode0 = 1.49e-3 in the
+  growth (the missing Omega_nu plus photons), and omhh and f_nu are computed
+  from a too small Om0. Adding m_nu / 93.1 eV / h^2 to Om0 moves P by
+  -0.7 % to +1.0 % (1e-3 < k < 1 h/Mpc) and f by 9e-4.
+* N_nu in EH99 is the number of degenerate massive species (EH99 Sec. 2);
+  compute_pk uses the effective number 3.046. N_nu = 1 (one massive
+  species) moves P by -1.7 % to +0.7 % and f by 1.0e-3.
+* alpha_nu: see below; with N_nu = 1 power.f and the printed EH99 Eq. 15
+  agree.
 Not copied: the single-precision Fortran constants of tf_fit.f and
 tf_fit_nu.f (e.g. 0.0746, exp(1.) and 2./3. in single precision; they move
 P by up to 5e-7, see the tests), dverk with tolerance 1e-8 and the spline
@@ -81,10 +92,11 @@ The equations were checked against the published papers (EH98, EH99) as
 far as their text could be read here (text extraction of the PDFs). Where
 the codes differ from the printed equations, the codes are followed:
 tf_fit.f has z_eq - 1 and 1 + z in R (EH98 Eqs. 2, 5), and power.f's
-alpha_nu divides by 1 - 0.193 sqrt(f_nu) + 0.169 f_nu, where the published
-EH99 Eq. 15 appears to have 1 - 0.193 sqrt(f_nu N_nu) + 0.169 f_nu N_nu^0.2
-(read from garbled extracted text, unconfirmed). The printed form would
-change P by up to 1.9 % for config 1 (m_nu = 0.06 eV). EH99 Eqs. 20 and 22
+alpha_nu divides by 1 - 0.193 sqrt(f_nu) + 0.169 f_nu, where EH99 Eq. 15
+has 1 - 0.193 sqrt(f_nu N_nu) + 0.169 f_nu N_nu^0.2 (arXiv version; the
+published one read from garbled text). The two agree for N_nu = 1; with
+compute_pk's N_nu = 3.046 the printed form would change P by up to 1.9 %
+for config 1. EH99 Eqs. 20 and 22
 as published (exponent 1.11, coefficient 1.2) agree with power.f; the arXiv
 version has 1.08 and 1.24.
 
@@ -100,7 +112,7 @@ PI = 3.14159  # compute_pk's pi in 2 pi^2
 K0 = 0.05  # 1/Mpc, pivot of A_s and n_s, as Planck (compute_pk: 0.002/Mpc)
 T_CMB = 2.726  # K, in T_EH98, T_EH99 and q of the growth (compute_pk)
 T_CMB_NW = 2.725  # K, in T_nw (eisensteinhu.f90)
-N_NU = 3.046  # effective number of neutrino species
+N_NU = 3.046  # compute_pk's N_nu (EH99 means the number of degenerate massive species; see above)
 EV_NU = 93.1  # eV; Omega_nu h^2 = m_nu / EV_NU
 K_TABLE = 1e-5 * np.exp(0.02 * np.arange(1037))  # h/Mpc; compute_pk's grid, 1e-5 to < 1e4
 
@@ -237,7 +249,8 @@ def compute_pk(om0, ode0, ob0, h0, w, ns, As, mnu, z, k=K_TABLE):
 def compute_pk_simple(cosmo, n_s, lnAs, z, k=K_TABLE):
     """compute_pk with the arguments SIMPLE passes (simple.py, run_lognormal_simulation):
     an astropy cosmology, n_s, ln(10^10 A_s) and the redshift. A_s is taken at 0.05/Mpc,
-    unlike SIMPLE, see the module docstring."""
+    unlike SIMPLE; Om0 is astropy's, without massive neutrinos, as SIMPLE passes it (see the
+    module docstring)."""
     mnu = float(np.sum(cosmo.m_nu.to_value("eV")))  # total neutrino mass
     return compute_pk(cosmo.Om0, cosmo.Ode0, cosmo.Ob0, cosmo.h, float(cosmo.w(z)), n_s,
                       np.exp(lnAs) * 1e-10, mnu, z, k)
