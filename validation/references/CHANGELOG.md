@@ -178,3 +178,8 @@ with, and why.
   P2 of _undetected), float32 rounding of this pmesh build. The file grew
   from 5.8 to 14.3 MB. Python 3.8.20, numpy 1.24.4, scipy 1.10.1, astropy
   5.2.2, pmesh 0.1.59 (pip).
+- 2026-11-02 pk_model_realspace_probabilistic: new model reference (setup
+  realspace_probabilistic of make_model_reference: min_flux a 3D mesh with
+  a detection probability), for the JAX port of the expected means per slice
+  of a min_flux mesh (step P5c). SIMPLE a064a48, simple-jax 4ab6e62. Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
