@@ -83,6 +83,12 @@ def test_steps_as_run_from_catalog(name):
             assert_close(P0, np.asarray(expected[tracer + "_P0"]), 1e-12, tracer)
             assert_close(P2, np.asarray(expected[tracer + "_P2"]), 1e-12, tracer)
         assert np.all(np.isfinite(P0)) and np.all(np.isfinite(P2)), tracer
+    # a P(k) of a map that was not painted is an error, not 0
+    lim.intensity_mesh = None
+    with pytest.raises(ValueError, match="paint_intensity_mesh"):
+        lim.Pk_multipoles("cross")
+    P0 = lim.Pk_multipoles("n_gal")[1]  # n_gal needs only its own map
+    assert np.all(np.isfinite(P0)) and np.any(P0 != 0)
 
 
 def test_run(tmp_path):

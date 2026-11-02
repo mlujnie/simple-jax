@@ -95,6 +95,7 @@ I_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.AA)
 I_NU_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.Hz)
 FLUX_UNIT = u.erg / u.s / u.cm**2
 TRACERS = ["intensity", "n_gal", "cross", "sky_subtracted_intensity", "sky_subtracted_cross"]
+GALAXY_TRACERS = ["n_gal", "cross", "sky_subtracted_cross"]  # the tracers with the n_gal map
 
 
 def evaluate(value, cosmo):
@@ -475,8 +476,16 @@ class LognormalIntensityMock:
         return {key: np.asarray(value) * unit[key] if key in unit else np.asarray(value)
                 for key, value in results.items()}
 
-    def meshes(self):
-        """The intensity, n_gal and noise meshes as numbers; zeros for a mesh not painted."""
+    def meshes(self, tracers):
+        """The intensity, n_gal and noise meshes as numbers, for the P(k) of
+        `tracers`: zeros for a mesh that none of them needs (and for no noise);
+        an error if one of them needs a mesh that was not painted."""
+        for mesh, needed, paint in [(self.intensity_mesh, any(t != "n_gal" for t in tracers),
+                                     "paint_intensity_mesh"),
+                                    (self.n_gal_mesh, any(t in GALAXY_TRACERS for t in tracers),
+                                     "paint_galaxy_mesh")]:
+            if needed and mesh is None:
+                raise ValueError(f"the P(k) of {', '.join(tracers)} need {paint}() first")
         return [np.zeros(self.N_mesh) if mesh is None else mesh.to_value(unit) for mesh, unit in
                 [(self.intensity_mesh, self.unit), (self.n_gal_mesh, u.Mpc**-3),
                  (self.noise_mesh, self.unit)]]
@@ -593,7 +602,7 @@ class LognormalIntensityMock:
         """k (h/Mpc), P0 and P2 ((Mpc/h)^3, of the maps divided by their mean)
         of the tracer from the meshes on the instance; with save also added to
         out_dir/pk/<rsd|realspace>/<outfile_prefix>_pk.h5."""
-        P = self.multipoles(*self.meshes(), tracers=[tracer])
+        P = self.multipoles(*self.meshes([tracer]), tracers=[tracer])
         if save:
             self.save_power_spectra(P)
         return tuple(np.asarray(P[key]) for key in ["k", tracer + "_P0", tracer + "_P2"])
@@ -670,7 +679,7 @@ class LognormalIntensityMock:
         if any(t != "n_gal" for t in self.tracers):  # the tracers with the intensity map
             self.paint_intensity_mesh(position)
             self.get_intensity_noise_cube()
-        if any(t in ["n_gal", "cross", "sky_subtracted_cross"] for t in self.tracers):
+        if any(t in GALAXY_TRACERS for t in self.tracers):
             self.paint_galaxy_mesh(position)
         if save_meshes:
             folder = os.path.join(self.out_dir, "lognormal")
@@ -679,7 +688,8 @@ class LognormalIntensityMock:
             filename = os.path.join(folder, "rsd" if self.RSD else "realspace",
                                     self.outfile_prefix + "_lim_instance.h5")
             self.save_to_file(filename, self.catalog_filename)
-        P = {key: np.asarray(value) for key, value in self.multipoles(*self.meshes()).items()}
+        P = self.multipoles(*self.meshes(self.tracers))
+        P = {key: np.asarray(value) for key, value in P.items()}
         if save_results:
             self.save_power_spectra(P)
         return P

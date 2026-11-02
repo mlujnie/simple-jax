@@ -374,8 +374,22 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   `luminosity_function` as a function, `min_flux`, `delta_redshift`,
   `redshift_mesh_axis`, `n_bar_gal_mesh`, `n_gal_detected`, logging
   (`verbose`).
-* **`from_file`** takes only `filename` and `catalog_filename` (SIMPLE
-  also `only_params` and `only_meshes`).
+* **Arguments.** `from_file` takes only `filename` and `catalog_filename`
+  (SIMPLE also `only_params` and `only_meshes`); `assign_flux` has no
+  `luminosity` argument (SIMPLE: the catalog column to use); and
+  `paint_intensity_mesh` takes only `position` (SIMPLE also `redshift`,
+  `tracer` and `luminosity`, with which its `paint_galaxy_mesh` paints the
+  n_gal map).
+* **No steps run on their own.** SIMPLE's `assign_redshift_along_axis`,
+  `assign_luminosity` and `assign_single_redshift` run the generator if
+  there is no catalog, and `get_intensity_noise_cube` paints the intensity
+  mesh if there is none. Here each step does only its own work: a missing
+  catalog column raises a KeyError, and `Pk_multipoles` (and so `run`)
+  raises a ValueError if a mesh the tracer needs was not painted.
+* **`Mpch`** is a unit (`u.Unit(u.Mpc / h)`, a scaled Mpc), so that a
+  float32 position keeps its exact value in a quantity. In SIMPLE it is
+  what `u.Mpc / h` gives, a unit in the astropy of Python 3.8 and a
+  quantity in a recent astropy.
 
 Planned: `output_matter` and `output_velocity`, every generator file as
 HDF5 in SIMPLE's `out_dir` layout, and a partial-run example (step P11b);
