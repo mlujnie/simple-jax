@@ -13,16 +13,21 @@ code on Zenodo (http://doi.org/10.5281/zenodo.8319528).
 
 ## Validation
 
-The tests in `validation/` run on the current SIMPLE code (the reference) now,
-and on SIMPLE-JAX later. Two switches choose the code:
+The tests in `validation/` run on the current SIMPLE code (the reference) and
+on SIMPLE-JAX. Two switches choose the code:
 
 * `--pipeline`: the code from the galaxy catalog to the power spectra.
-  `reference` is the current SIMPLE code.
+  `reference` is the current SIMPLE code; `jax` is SIMPLE-JAX
+  (`simple_jax/mock.py`), with the luminosities and the noise drawn with
+  `jax.random`.
 * `--generator`: the code that makes the lognormal galaxy catalog.
   `cpp` is lognormal_galaxies (C++), called by SIMPLE; `jax` is its JAX port.
   With `--pipeline reference --generator jax`, SIMPLE (Python 3.8) runs on
   catalogs of the JAX generator, which runs in the Python named by the
-  environment variable `SIMPLE_JAX_PYTHON` (see below).
+  environment variable `SIMPLE_JAX_PYTHON` (see below). With
+  `--pipeline jax` (in the recent Python), the JAX generator runs in the same
+  Python, and `--generator cpp` runs SIMPLE's call of lognormal_galaxies in
+  the Python named by `SIMPLE_PYTHON`.
 
 The tests come in three tiers, chosen with pytest markers:
 
@@ -87,10 +92,18 @@ that a compiled package was built against an older numpy; they are harmless.
     pytest -m statistical
     pytest -m statistical --pipeline reference --generator cpp   # the same, explicit
     SIMPLE_JAX_PYTHON=/path/to/jax-env/bin/python pytest -m statistical --generator jax
+    pytest -m statistical --pipeline jax --generator jax           # in the JAX environment
+    SIMPLE_PYTHON=/path/to/simple-env/bin/python pytest -m statistical --pipeline jax
 
-The last line runs SIMPLE (in its Python 3.8 environment) on catalogs of the
+The third line runs SIMPLE (in its Python 3.8 environment) on catalogs of the
 JAX generator. `SIMPLE_JAX_PYTHON` is the Python of the second environment
-above, the one with `pip install -e ".[jax]"` of this same folder. The JAX
+above, the one with `pip install -e ".[jax]"` of this same folder. The next
+two lines run SIMPLE-JAX in that environment, on catalogs of the JAX
+generator or of lognormal_galaxies, which SIMPLE (in its Python 3.8
+environment, `SIMPLE_PYTHON`) makes. The JAX pipeline does not translate
+`limit_ngal`, a `selection_function` or a `min_flux` mesh yet, so the tests of
+`realspace_limit_ngal` and `realspace_probabilistic` stop with
+NotImplementedError there. The JAX
 generator has no port of lognormal_galaxies' `compute_pk`, so a config with
 RSD needs the growth rate table f(k) as `f_growth_filename`; `generator_only`
 and `rsd_full` have one.
@@ -127,6 +140,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       noise.py           the pixel noise cube, as SIMPLE's get_intensity_noise_cube
       prepare.py         sky subtraction, noise, slice means and mask applied to the meshes, as SIMPLE's _get_prepared_intensity_mesh and _get_prepared_n_gal_mesh
       pk_model.py        the power spectrum model, as SIMPLE's Power_Spectrum_Model (signal so far)
+      mock.py            the pipeline from a galaxy catalog to the power spectra, as SIMPLE's LognormalIntensityMock.run
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)

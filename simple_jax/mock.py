@@ -1,14 +1,20 @@
 """The JAX pipeline from a galaxy catalog to the power spectra, as SIMPLE
 18264e6's LognormalIntensityMock.run (simple/simple.py) after the lognormal
-catalog is made, in real space. It chains the simple_jax modules:
+catalog is made (RSD as SIMPLE a064a48). It chains the simple_jax modules:
 
     1. catalog stage (catalog): each galaxy's redshift z along the line of
        sight (z_mid for all with single_redshift), luminosity L (drawn, or
-       given), flux and cell
+       given), flux and cell. With RSD, also its RSD position
+       x + v_x (1 + z) / H(z) along the line of sight x (RSD_Position, not
+       wrapped), its cell (RSD_indices, wrapped into the periodic box) and
+       its observed redshift (1 + z)(1 + v_x / c) - 1 (RSD_redshift, which
+       nothing else uses, as in SIMPLE)
     2. selection (selection): detected if the flux is above the flux limit
        S_lim(z), for S_lim a table of z or a number
     3. meshes (painting, smoothing): the intensity of the selected galaxies,
-       smoothed, and their number density n_gal. The intensity is I_lambda
+       smoothed, and their number density n_gal, painted in the galaxies'
+       cells, the RSD cells with RSD. The redshift of the intensity weight
+       and of the flux limit stays the real-space z, as in SIMPLE. The intensity is I_lambda
        (lambda_restframe given), I_nu (nu_restframe given) or the brightness
        temperature T_b (brightness_temperature: True), see painting
     4. means (noise.slice_redshifts, mean_intensity): the expected mean
@@ -28,7 +34,7 @@ density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
 weight with L = rho_L and V_cell = 1 Mpc^3, as in SIMPLE's
 intensity_per_luminosity_density.
 
-Not translated yet (raise NotImplementedError): RSD, limit_ngal, a
+Not translated yet (raise NotImplementedError): limit_ngal, a
 probabilistic selection_function and a min_flux mesh. Of the input forms
 SIMPLE takes, only those of the validation configs are read: the cosmology,
 luminosity function, mask, flux limit S_lim(z) and pixel noise sigma from
@@ -36,7 +42,7 @@ files (ECSV, CSV, HDF5, ECSV and an HDF5 mesh), the flux limit also as a
 number, the mask, flux limit and noise optional, and kmin, kmax and nkbin given.
 
 Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3,
-luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in 1/Mpc^3, and the
+velocities in km/s, luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in 1/Mpc^3, and the
 intensity (and the noise) in self.unit: erg/s/cm^2/arcsec^2/AA (I_UNIT) for
 I_lambda, erg/s/cm^2/arcsec^2/Hz (I_NU_UNIT) for I_nu, or uK for T_b.
 """
@@ -87,8 +93,6 @@ class LognormalIntensityMock:
         for key in NOT_TRANSLATED:
             if d.get(key) is not None:
                 raise NotImplementedError(f"{key} is not translated to JAX yet")
-        if d.get("RSD"):
-            raise NotImplementedError("RSD: True is not translated to JAX yet")
 
         # cosmology from an ECSV file
         astropy_cosmo = Cosmology.read(d["cosmology"], format="ascii.ecsv")
@@ -99,6 +103,7 @@ class LognormalIntensityMock:
         # the box: z_mid, side lengths in Mpc/h, cells, mask
         self.z_mid = float(d["redshift"])
         self.single_redshift = bool(d.get("single_redshift"))
+        self.RSD = bool(d.get("RSD"))  # redshift-space distortions along x
         self.box_size = tuple(float(b) for b in u.Quantity(d["box_size"]).to_value(Mpch))
         self.N_mesh = tuple(int(n) for n in d["N_mesh"])
         self.V_cell = float(painting.cell_volume(self.N_mesh, self.box_size, astropy_cosmo.h))
@@ -203,9 +208,10 @@ class LognormalIntensityMock:
             return painting.intensity_lambda(L, z, self.lambda_0, V_cell, self.cosmo)
         return painting.intensity_nu(L, z, self.nu_0, V_cell, self.cosmo)
 
-    def catalog(self, position, luminosity):
-        """Steps 1-2 for galaxies at `position` (N, 3) with `luminosity` (N,):
-        their redshift, flux, cell and detection."""
+    def catalog(self, position, luminosity, velocity=None):
+        """Steps 1-2 for galaxies at `position` (N, 3) with `luminosity` (N,)
+        and, with RSD, `velocity` (N, 3): their redshift, flux, cell and
+        detection, and with RSD their RSD position, redshift and cell."""
         position = jnp.asarray(position, dtype=float)
         if self.single_redshift:  # as SIMPLE's assign_single_redshift
             z = jnp.full(len(position), self.z_mid)
@@ -215,8 +221,20 @@ class LognormalIntensityMock:
         flux = catalog.flux(luminosity, z, self.cosmo)
         S_lim = self.flux_limit(z)
         detected = jnp.ones(len(z), bool) if S_lim is None else selection.detected(flux, S_lim)
-        return {"cosmo_redshift": z, "flux": flux, "detected": detected,
-                "realspace_indices": catalog.cell_indices(position, self.N_mesh, self.box_size)}
+        results = {"cosmo_redshift": z, "flux": flux, "detected": detected,
+                   "realspace_indices": catalog.cell_indices(position, self.N_mesh, self.box_size)}
+        if self.RSD:  # move each galaxy along x by its velocity; z, flux and detection stay
+            x_RSD, z_RSD = catalog.rsd(position[:, 0], jnp.asarray(velocity, dtype=float)[:, 0],
+                                       z, self.cosmo)
+            results["RSD_Position"] = position.at[:, 0].set(x_RSD)
+            results["RSD_redshift"] = z_RSD
+            results["RSD_indices"] = catalog.cell_indices(results["RSD_Position"], self.N_mesh,
+                                                          self.box_size)
+        return results
+
+    def indices(self, cat):
+        """The cells the maps are painted in: the RSD cells with RSD, else the real-space ones."""
+        return cat["RSD_indices"] if self.RSD else cat["realspace_indices"]
 
     def selected(self, cat, tracer):
         """1 for the galaxies in the tracer's map (galaxy_selection), else 0."""
@@ -227,10 +245,10 @@ class LognormalIntensityMock:
     def meshes(self, cat, luminosity):
         """Step 3: the smoothed intensity mesh (self.unit) and the n_gal mesh (1/Mpc^3)."""
         I = self.intensity(luminosity, cat["cosmo_redshift"], self.V_cell)
-        I = paint_and_smooth(cat["realspace_indices"], self.selected(cat, "intensity") * I,
+        I = paint_and_smooth(self.indices(cat), self.selected(cat, "intensity") * I,
                              self.N_mesh, self.box_size, self.s_par, self.s_perp, self.tophat)
         n_gal = jnp.broadcast_to(self.selected(cat, "n_gal") / self.V_cell, (len(luminosity),))
-        return I, painting.paint(cat["realspace_indices"], n_gal, self.N_mesh)
+        return I, painting.paint(self.indices(cat), n_gal, self.N_mesh)
 
     def means(self):
         """Step 4: I_mean in self.unit, the mean over the slices of the expected
@@ -261,18 +279,21 @@ class LognormalIntensityMock:
                                          self.lf["Lmin"], self.lf["Lmax"])
         return catalog.draw_luminosity(key, n_gal, *cells) * self.lf["unit"]
 
-    def run(self, position, luminosity=None, noise_mesh=None, seed=None):
-        """All steps for galaxies at `position` (N, 3). The luminosities (erg/s)
-        and the noise mesh (self.unit) are drawn with `seed` unless given.
+    def run(self, position, luminosity=None, noise_mesh=None, seed=None, velocity=None):
+        """All steps for galaxies at `position` (N, 3), moving with `velocity`
+        (N, 3; needed with RSD only). The luminosities (erg/s) and the noise
+        mesh (self.unit) are drawn with `seed` unless given.
         Returns a dictionary of JAX arrays: the catalog() entries,
         intensity_mesh (self.unit, smoothed, without noise), n_gal_mesh
         (1/Mpc^3), mean_intensity (self.unit), k and <tracer>_P0, _P2."""
         if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None):
             raise ValueError("run needs a seed to draw the luminosities or the noise")
+        if self.RSD and velocity is None:
+            raise ValueError("run needs the velocities with RSD")
         if luminosity is None:
             luminosity = self.luminosities(seed, len(position))
         luminosity = jnp.asarray(luminosity, dtype=float)
-        results = self.catalog(position, luminosity)
+        results = self.catalog(position, luminosity, velocity)
         I, n_gal = self.meshes(results, luminosity)
         I_mean, n_bar = self.means()
         noise_I = self.noise_cube(seed, I_mean) if noise_mesh is None else noise_mesh / I_mean

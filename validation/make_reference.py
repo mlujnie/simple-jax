@@ -60,6 +60,10 @@ INJECTION_BRANCHES = {
         "nu_restframe": NU_0, "dnu": DNU, "brightness_temperature": True},
     "detected_brightness_temperature": {"brightness_temperature": True, "sigma_noise": None},
     "detected_sky_subtracted": {"run_pk": dict.fromkeys(backends.TRACERS + backends.SKY_TRACERS, True)},
+    # the maps painted at the RSD positions (the catalog's velocities move the
+    # galaxies by 2.9 Mpc/h rms along x, so 29% change cell), wrapped into
+    # the box at its ends (85 galaxies)
+    "detected_rsd": {"RSD": True},
 }
 INJECTION_N_GAL = 20000
 INJECTION_SEED = 1000  # outside the seed lists of seeds.py (1-150)

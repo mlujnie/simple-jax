@@ -183,3 +183,16 @@ with, and why.
   a detection probability), for the JAX port of the expected means per slice
   of a min_flux mesh (step P5c). SIMPLE a064a48, simple-jax 4ab6e62. Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-11-02 injection: remade with SIMPLE a064a48, simple-jax 0a7e054,
+  adding the variant `detected_rsd` of realspace_paper_small_detected
+  (make_reference.INJECTION_BRANCHES: RSD True; the stored velocities, 300
+  km/s rms per axis, move the galaxies by 2.9 Mpc/h rms along x, so 29% of
+  them change cell and 85 are moved out of the box and wrapped) for the JAX
+  RSD of step P8b. The group also stores RSD_Position, RSD_redshift and
+  RSD_indices. The catalog, the noise mesh and the nine earlier groups are
+  bit-identical. backends.run_reference_injected now computes the factor
+  1 + v_x / c in float64, as SIMPLE's load_lognormal_catalog_cpp does (in
+  float32 it moved RSD_redshift by up to 2.1e-7); no earlier group uses it.
+  The file grew from 14.3 to 16.3 MB. lognormal_galaxies bb7334c (not used
+  here). Python 3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh
+  0.1.59 (pip).

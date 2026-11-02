@@ -7,9 +7,9 @@ with each config 3 setting (realspace_paper_small_all, _detected, _undetected)
 and with the variants of _detected in make_reference.INJECTION_BRANCHES, which
 reach the branches config 3 does not: single_redshift, a flux limit given as a
 number, an I_nu map and a brightness temperature map (line given by its
-frequency or its wavelength), and the sky-subtracted tracers. Stored are each
-galaxy's redshift, flux, detection and cell, the intensity and n_gal meshes,
-and P(k). Nothing is drawn at random, so a pipeline must reproduce these to
+frequency or its wavelength), the sky-subtracted tracers, and RSD. Stored are
+each galaxy's redshift, flux, detection and cell (and with RSD its RSD
+position, redshift and cell), the intensity and n_gal meshes, and P(k). Nothing is drawn at random, so a pipeline must reproduce these to
 rounding error, without statistics.
 
 The galaxies are placed uniformly, and there are 0.56% as many as config 3
@@ -42,8 +42,8 @@ float32 (as lognormal_galaxies writes them), and numpy 1.x adds the float64
 minimum_distance to them in float32. SIMPLE (5b792a5, numpy 1.24) with the
 positions cast to float64 differs from the stored z by 5.6e-7 (2.3e-7 of the
 largest z), and the JAX pipeline, which sums in float64, agrees with that
-SIMPLE run to 8e-15 in z. The JAX z and flux are therefore compared galaxy
-by galaxy to 2e-6, about 4 times their largest difference (z 2.3e-7, flux
+SIMPLE run to 8e-15 in z. The JAX z, RSD redshift and flux are therefore
+compared galaxy by galaxy to 2e-6, about 4 times their largest difference (z 2.3e-7, flux
 5.5e-7 of the galaxy's value); the copy of the interpolations is tested to
 1e-12 in test_catalog.py. The JAX mean
 intensity is compared to 1e-7, as in test_mask_mesh.py: SIMPLE finds the
@@ -64,13 +64,14 @@ from validation import backends
 from validation.configs import load_config
 from validation.ensemble import reference_file
 from validation.intensity import evaluate
-from validation.make_reference import INJECTION_BRANCHES, INJECTION_CONFIGS, injection_config
+from validation.make_reference import DETECTED, INJECTION_BRANCHES, INJECTION_CONFIGS, injection_config
 
 pytestmark = pytest.mark.fast
 
 MESH_RTOL = 1e-5
 FLOAT64_RTOL = 1e-10
-JAX_RTOL = {"cosmo_redshift": 2e-6, "flux": 2e-6, "mean_intensity": 1e-7}  # see above
+JAX_RTOL = {"cosmo_redshift": 2e-6, "RSD_redshift": 2e-6, "flux": 2e-6,
+            "mean_intensity": 1e-7, "RSD_Position_shift": 2e-6}  # see above
 FLOAT32_KEYS = ["intensity_mesh", "n_gal_mesh"] + [
     tracer + "_P" + ell for tracer in backends.TRACERS + backends.SKY_TRACERS for ell in "02"]
 
@@ -105,6 +106,9 @@ def test_pipeline_matches_reference(pipeline, config_name):
     for key, expected in stored[config_name].items():
         if pipeline == "jax" and key in JAX_RTOL:  # value by value
             np.testing.assert_allclose(results[key], expected, rtol=JAX_RTOL[key], err_msg=key)
+        elif pipeline == "jax" and key == "RSD_Position":  # the RSD shift, galaxy by galaxy
+            np.testing.assert_allclose(results[key] - catalog["Position"],
+                                       expected - catalog["Position"], rtol=JAX_RTOL[key + "_shift"])
         else:
             assert_close(results[key], expected, MESH_RTOL if key in FLOAT32_KEYS else FLOAT64_RTOL, key)
 
@@ -139,6 +143,37 @@ def test_reference_is_consistent():
         for key in ["cosmo_redshift", "flux", "detected", "realspace_indices", "n_gal_mesh",
                     "n_gal_P0", "n_gal_P2"]:
             np.testing.assert_array_equal(other[key], all_[key])
+
+
+def test_reference_rsd_is_consistent():
+    # Checks of the stored RSD variant that do not need SIMPLE: each galaxy
+    # moves along x by v_x (1 + z) / H(z), with H in km/s/(Mpc/h) and z its
+    # stored real-space redshift; its RSD cell is that of the moved position,
+    # wrapped into the box; the n_gal map counts the detected galaxies in
+    # their RSD cells; and the catalog stage is that of real space
+    catalog, results = load_injection()
+    rsd, real = results["detected_rsd"], results[DETECTED]
+    config = load_config(DETECTED)
+    cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
+    # (v_x in float64: numpy 1.x would divide the float32 velocities by c in float32)
+    z, v_x = rsd["cosmo_redshift"], catalog["Velocity"][:, 0].astype(np.float64)
+    H = cosmo.H(z).to_value(u.km / u.s / u.Mpc) / cosmo.h
+    shift = rsd["RSD_Position"] - catalog["Position"]
+    np.testing.assert_allclose(shift[:, 0], v_x * (1 + z) / H, rtol=1e-12, atol=1e-10)
+    np.testing.assert_allclose(shift[:, 1:], 0.0, atol=1e-10)
+    np.testing.assert_allclose(rsd["RSD_redshift"], (1 + z) * (1 + v_x / const.c.to_value("km/s")) - 1,
+                               rtol=1e-12)
+    n = config["N_mesh"][0]
+    cell = 512 / n  # Mpc/h, config 3's box over the number of cells
+    np.testing.assert_array_equal(rsd["RSD_indices"], np.floor(rsd["RSD_Position"] / cell) % n)
+    outside = np.any((rsd["RSD_Position"] < 0) | (rsd["RSD_Position"] >= 512), axis=1)
+    assert outside.sum() > 50  # (85 galaxies, 0.4%, are moved out of the box and wrapped)
+    i, j, k = rsd["RSD_indices"][rsd["detected"]].T
+    counts = np.zeros((n, n, n))
+    np.add.at(counts, (i, j, k), 1)
+    np.testing.assert_allclose(rsd["n_gal_mesh"], counts / (cell / cosmo.h) ** 3, rtol=1e-6)
+    for key in ["cosmo_redshift", "flux", "detected", "realspace_indices"]:
+        np.testing.assert_array_equal(rsd[key], real[key])
 
 
 def test_jax_draws():
@@ -236,7 +271,7 @@ def test_jax_refuses_what_is_not_translated():
     # ignoring it, and on a noise sigma in another unit than the map, as SIMPLE does
     mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
     detected = load_config(INJECTION_CONFIGS[1])
-    for changes in [{"RSD": True}, {"limit_ngal": "1e-3 / u.Mpc**3"},
+    for changes in [{"limit_ngal": "1e-3 / u.Mpc**3"},
                     {"selection_function": "inputs/selection_function.csv"},
                     {"min_flux": load_config("realspace_probabilistic")["min_flux"]}]:
         with pytest.raises(NotImplementedError):

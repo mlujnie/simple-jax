@@ -152,12 +152,21 @@ def test_output_format():
     """The JAX writer gives the C++ file byte by byte: the C++ catalog, read
     and written again, is unchanged. The header holds the grid's box D n_i
     (not the input lengths) and N as a 64-bit integer, then N rows of six
-    float32; SIMPLE's reader dtypes read a JAX file back unchanged."""
+    float32; SIMPLE's reader dtypes read a JAX file back unchanged, and
+    lc.read (which the JAX pipeline uses on C++ catalogs) reads the C++ file
+    as they do."""
     ref = reference("odd")
     data = ref["catalog_bin"].tobytes()
     box, N, rows = read(data)
     assert np.array_equal(box, ref["box"]) and len(data) == 32 + 24 * N
     assert written(box, rows[:, :3], rows[:, 3:]) == data
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "catalog.bin")
+        with open(path, "wb") as f:
+            f.write(data)
+        box_read, x_read, v_read = lc.read(path)
+    assert np.array_equal(box_read, box)
+    assert np.array_equal(x_read, rows[:, :3]) and np.array_equal(v_read, rows[:, 3:])
     x, v = lc.galaxies(3, ref["delta_g"], ref["velocity"], 4000, box[0] / ref["shape"][0])
     box_jax, N_jax, rows_jax = read(written(box, x, v))
     assert np.array_equal(box_jax, box) and N_jax == len(x)

@@ -93,3 +93,12 @@ def write(filename, box, x, v):
         f.write(np.asarray(box, np.float64).tobytes())
         f.write(np.uint64(len(x)).tobytes())
         f.write(np.hstack([x, v]).astype(np.float32).tobytes())
+
+
+def read(filename):
+    """The box lengths (3,), positions (N, 3) and velocities (N, 3) of a C++
+    binary catalog (the format of write), as SIMPLE's transform_bin_to_h5 reads it."""
+    box = np.fromfile(filename, dtype=np.float64, count=3)
+    N = int(np.fromfile(filename, dtype=np.uint64, count=1, offset=24)[0])  # after 3 float64
+    rows = np.fromfile(filename, dtype=np.float32, count=6 * N, offset=32).reshape(N, 6)
+    return box, rows[:, :3], rows[:, 3:]
