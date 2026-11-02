@@ -72,6 +72,18 @@ def read_quantity(dataset):
     """A dataset with a unit attribute as a quantity."""
     return u.Quantity(dataset[()], dataset.attrs["unit"])
 
+def save_datasets(filename, datasets):
+    """Write {name: (array, unit string)} to an HDF5 file in SIMPLE's layout, one
+    dataset per quantity with its unit in attrs["unit"], as the generator's files
+    (LognormalIntensityMock.run_lognormal_simulation). A unit with h is in
+    astropy's littleh, as in simple_jax.linear_power.save_tables, so read it
+    inside `with u.add_enabled_units(astropy.cosmology.units)`."""
+    with h5py.File(filename, "w") as f:
+        for key, (value, unit) in datasets.items():
+            f[key] = np.asarray(value)
+            f[key].attrs["unit"] = unit
+
+
 def units(mock):
     """The units of the results' meshes and catalog columns in the files:
     those of simple_jax.mock, with Mpc/h as the quantity in Mpc that a recent

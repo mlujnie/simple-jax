@@ -22,13 +22,12 @@ caller builds them). The model is binned with
 simple_jax.power_spectrum.bin_multipoles. The noise is added to the model
 on the k grid; the noise functions below say how each part is computed.
 
-One deviation from SIMPLE: for the cross power with top-hat smoothing along
-the line of sight, SIMPLE's get_cross_model and get_cross_noise use
-|D| = sqrt(D_sq_par D_sq_perp) up to SIMPLE 5b792a5 (being fixed in SIMPLE),
-although SIMPLE smooths the map with the signed sinc(k_par s_par / 2). Here
-D keeps its sign, as the smoothed map has it. The two differ only where
-k_par s_par > 2 pi, which is beyond the Nyquist frequency unless s_par is
-more than two cells.
+For the cross power with top-hat smoothing along the line of sight, D keeps
+its sign, the signed sinc(k_par s_par / 2) that the smoothed map has. SIMPLE
+does the same since SIMPLE #19 (d9c291c, in a064a48); up to SIMPLE 5b792a5
+its get_cross_model and get_cross_noise used |D| = sqrt(D_sq_par D_sq_perp),
+which differs only where k_par s_par > 2 pi, beyond the Nyquist frequency
+unless s_par is more than two cells.
 
 Not translated: model_shot_noise (random, do_model_shot_noise), D_cic (not
 used by any of SIMPLE's models), the output file and the units. For a pixel

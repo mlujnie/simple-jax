@@ -24,6 +24,7 @@ lim.run(save_meshes=True)  # catalog, meshes and P(k), saved under lim.out_dir
 
 # or step by step, as in SIMPLE's tutorial notebook
 lim.run_lognormal_simulation()  # the JAX generator, from seed_lognormal
+# (output_matter=True, output_velocity=True also keep and save its grids)
 lim.assign_redshift_along_axis()
 lim.assign_luminosity()
 lim.assign_flux()
@@ -36,8 +37,11 @@ k, P0, P2 = lim.Pk_multipoles(tracer="intensity", save=True)
 ```
 
 The results are kept on the instance as numpy arrays and astropy quantities
-(`lim.cat`, `lim.intensity_mesh`, ...). How it differs from SIMPLE is listed
-in [docs/differences_from_simple.md](docs/differences_from_simple.md).
+(`lim.cat`, `lim.intensity_mesh`, ...), and every file is HDF5 in SIMPLE's
+`out_dir` layout. Any part of the run can be done alone, as in
+[examples/partial_run.py](examples/partial_run.py) (only the catalog and the
+intensity mesh). How it differs from SIMPLE is listed in
+[docs/differences_from_simple.md](docs/differences_from_simple.md).
 
 ## Validation
 
@@ -172,13 +176,15 @@ They are only remade on purpose (`--overwrite`), with a line in
       linear_power.py    the linear P(k) and growth rate f(k) from the cosmology, as lognormal_galaxies' compute_pk
       mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
       lognormal_field.py  the Gaussian modes, the lognormal density field and the velocities, as lognormal_galaxies
-      lognormal_catalog.py  the galaxy catalog (Poisson counts per cell, positions within the cells), as lognormal_galaxies; generate() runs the whole generator
+      lognormal_catalog.py  the galaxy catalog (Poisson counts per cell, positions within the cells), as lognormal_galaxies; generate() runs the whole generator, from_tables() also gives its matter and velocity grids
       painting.py        the intensity and galaxy meshes painted from the catalog, as SIMPLE's paint_intensity_mesh and paint_galaxy_mesh
       noise.py           the pixel noise cube, as SIMPLE's get_intensity_noise_cube
       prepare.py         sky subtraction, noise, slice means and mask applied to the meshes, as SIMPLE's _get_prepared_intensity_mesh and _get_prepared_n_gal_mesh
       pk_model.py        the power spectrum model, as SIMPLE's Power_Spectrum_Model (signal so far)
       mock.py            LognormalIntensityMock, used as SIMPLE's class of that name: the step methods, run() and the pure, jitted pipeline from a catalog to the power spectra
       files.py           save and load the mock, its meshes, catalog and P(k) in SIMPLE's file formats
+    examples/
+      partial_run.py  only the catalog with velocities and luminosities, and the intensity mesh
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)

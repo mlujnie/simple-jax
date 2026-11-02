@@ -264,8 +264,7 @@ class and the step after it):
   the cosmology by name (`Planck18`) or as a dict; `voxel_length` instead
   of `N_mesh`; default `kmin`, `kmax` and `nkbin`;
 * the power spectrum model as SIMPLE's `Power_Spectrum_Model` class, and
-  its `model_shot_noise` (`do_model_shot_noise`);
-* `output_matter` and `output_velocity` of the generator (to be kept).
+  its `model_shot_noise` (`do_model_shot_noise`).
 
 ## Dropped options
 
@@ -336,11 +335,32 @@ YAML file name and has SIMPLE's step methods, `run`, `Pk_multipoles`,
 `box_size`, ...), as numpy arrays and astropy quantities (simple-jax #70,
 step P11a). It differs from SIMPLE a064a48's class in these ways:
 
-* **Generator.** Only the JAX generator: `run_lognormal_simulation` makes
-  the catalog in `cat` (no binary file). `run_lognormal_simulation_cpp`
-  warns (FutureWarning) and runs it; `load_lognormal_catalog_cpp` warns and
-  does nothing; `lognormal_bin_filename` is None. The galaxies' Gaussian
-  P_G table is kept in `pkG`, not written to `inputs/<prefix>_pkG.dat`.
+* **Generator.** Only the JAX generator:
+  `run_lognormal_simulation(output_velocity=False, output_matter=False)`
+  makes the catalog in `cat`. `run_lognormal_simulation_cpp` (SIMPLE's
+  arguments; `output_galidx` is ignored, as SIMPLE does not pass it on to
+  lognormal_galaxies) warns (FutureWarning) and runs it;
+  `load_lognormal_catalog_cpp` warns and does nothing;
+  `lognormal_bin_filename` is None.
+* **Generator files.** All HDF5, one dataset per quantity with its unit in
+  `attrs["unit"]` (h as astropy's `littleh`), under the names that
+  lognormal_galaxies' files have in SIMPLE, ending in `.h5`:
+  `inputs/<prefix>_Rh_xi.h5` (r, xi), `_pkG.h5` and `_mpkG.h5` (k, P_G of
+  the galaxies and of the matter; the galaxies' table is also kept in
+  `pkG`), and on the generator's grid, with `output_matter`,
+  `lognormal/<prefix>_density_lognormal_rlz0.h5` (`L_box`, `matter_mesh`:
+  the lognormal matter density delta_m) and, with `output_velocity`,
+  `_velocity_lognormal_rlz0.h5` (`L_box`, `velocity_mesh`: shape
+  (n_0, n_1, n_2, 3), km/s). lognormal_galaxies writes these as text tables
+  and binary grids (three float64 lengths, three int cell numbers, then one
+  or three float64 values per cell; gen_Poisson_mock_LogNormal.cpp bb7334c
+  L537-565 and L645-680), which SIMPLE does not read back. The two grids are
+  also kept in `matter_mesh` and `velocity_mesh` (None unless asked for).
+  The catalog is not written by the generator: SIMPLE turns
+  lognormal_galaxies' binary catalog into `lognormal/<prefix>_lognormal_rlz0.h5`
+  (Position, Velocity, L_box, N_gal) in every run; here
+  `run(save_meshes=True)` writes that file, as SIMPLE's `run` then does
+  too, and `save_galaxy_catalog` any columns.
 * **Input tables.** Without `input_pk_filename` or `f_growth_filename`,
   P(k) and f(k) come from `simple_jax.linear_power`
   (A_s at 0.05/Mpc, entry 5) and are written to
@@ -368,10 +388,38 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   erg/s (SIMPLE: in `luminosity_unit`); `box` holds the box lengths in
   Mpc/h as numbers next to the quantity `box_size`; an infinite `Lmax`
   stays infinite (SIMPLE sets it to 1e10 `Lmin`; the luminosity draws and
-  integrals are the same, see `simple_jax.mean_intensity`). Not there yet:
-  `luminosity_function` as a function, `min_flux`, `delta_redshift`,
-  `redshift_mesh_axis`, `n_bar_gal_mesh`, `n_gal_detected`, logging
-  (`verbose`).
+  integrals are the same, see `simple_jax.mean_intensity`).
+* **Not in the class.** These methods and attributes of SIMPLE a064a48's
+  `LognormalIntensityMock` and `BasicBoxCalculator` are not there; where
+  simple-jax computes the same, it is named in brackets:
+  * the box: `redshift_mesh_axis` (`slice_redshifts()`), `mean_redshift`,
+    `delta_redshift`, `minimum_distance`,
+    `get_comoving_distance_per_delta_z`, `voxel_length`, `voxel_volume`
+    (`V_cell`, a number in Mpc^3), `k_Nyquist`, `get_kspec` and
+    `get_mesh_positions` (`simple_jax.power_spectrum` and
+    `simple_jax.smoothing.wavevectors` make the k grids it needs);
+  * the inputs: `luminosity_function` and `log10_luminosity_function` as
+    functions (the table in `lf`), `input_power_spectrum` and
+    `_input_power_spectrum` (the table is read from `input_pk_filename`),
+    `min_flux` (`S_lim`, `S_lim_table` or `S_lim_mesh`, in erg/s/cm^2),
+    `min_flux_is_mesh` (`S_lim_mesh is not None`), `sigma_par` and
+    `sigma_perp` (`s_par`, `s_perp`, numbers in Mpc/h), `copy_info` and
+    `_convert_input_dictionary` (the evaluated inputs are in `input_dict`),
+    logging (`verbose`);
+  * the means: `n_bar_gal_mesh`, `n_gal_detected`,
+    `intensity_per_luminosity_density` (`intensity(L, z, 1.0)`),
+    `luminosity_function_times_L`, `mean_selected_luminosity_moment`,
+    `mean_intensity_per_redshift`, `mean_intensity_per_redshift_mesh` and
+    `mean_ngal_per_redshift_mesh` (`means()`, `mesh_n_bar()` and
+    `simple_jax.mean_intensity`);
+  * the maps and P(k): `get_sky_background`, `_get_prepared_intensity_mesh`
+    and `_get_prepared_n_gal_mesh` (`simple_jax.prepare`), `bin_scipy` and
+    `prepare_k_values` (`simple_jax.power_spectrum`).
+
+  So a script that uses one of them, such as SIMPLE's tutorial notebook
+  (`redshift_mesh_axis`, `delta_redshift`, `min_flux`,
+  `luminosity_function`, `mean_intensity_per_redshift_mesh`,
+  `mean_ngal_per_redshift_mesh`), stops there with an AttributeError.
 * **Arguments.** `from_file` takes only `filename` and `catalog_filename`
   (SIMPLE also `only_params` and `only_meshes`); `assign_flux` has no
   `luminosity` argument (SIMPLE: the catalog column to use); and
@@ -389,7 +437,6 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   what `u.Mpc / h` gives, a unit in the astropy of Python 3.8 and a
   quantity in a recent astropy.
 
-Planned: `output_matter` and `output_velocity`, every generator file as
-HDF5 in SIMPLE's `out_dir` layout, and a partial-run example (step P11b);
-SIMPLE's other input forms and defaults (P14b); `Power_Spectrum_Model`
-(P13).
+A partial run (only the catalog with velocities and luminosities, and the
+intensity mesh) is shown in `examples/partial_run.py`. Planned: SIMPLE's
+other input forms and defaults (P14b); `Power_Spectrum_Model` (P13).

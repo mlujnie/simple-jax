@@ -52,7 +52,9 @@ step methods at the end of the class). It has two layers:
   steps and keeps the result on the instance, as SIMPLE's attributes, in CPU
   memory (numpy arrays and astropy quantities): self.cat (a dictionary of
   the catalog columns), self.intensity_mesh, self.noise_mesh, self.n_gal_mesh.
-  The generator is the JAX one (simple_jax.lognormal_catalog.generate).
+  The generator is the JAX one (simple_jax.lognormal_catalog), and the
+  files are written in SIMPLE's out_dir layout (inputs/, lognormal/,
+  lognormal/<rsd|realspace>/, pk/<rsd|realspace>/), all as HDF5.
 
 The mean intensity I(z) of a slice is the intensity that the luminosity
 density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
@@ -86,8 +88,9 @@ import numpy as np
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
-from simple_jax import (catalog, cosmology, linear_power, lognormal_catalog, mean_intensity, noise,
-                        painting, power_spectrum, prepare, selection, smoothing, tools)
+from simple_jax import (catalog, cosmology, gaussian_power, linear_power, lognormal_catalog,
+                        mean_intensity, noise, painting, power_spectrum, prepare, selection,
+                        smoothing, tools)
 
 jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
@@ -155,6 +158,7 @@ class LognormalIntensityMock:
         self.z_mid = self.redshift = float(d["redshift"])
         self.single_redshift = bool(d.get("single_redshift"))
         self.RSD = bool(d.get("RSD"))  # redshift-space distortions along x
+        self.space = "rsd" if self.RSD else "realspace"  # the output subfolder
         self.box = tuple(float(b) for b in u.Quantity(d["box_size"]).to_value(Mpch))
         self.box_size = self.box * Mpch
         self.N_mesh = tuple(int(n) for n in d["N_mesh"])
@@ -275,6 +279,7 @@ class LognormalIntensityMock:
 
         # the results of SIMPLE's step methods, kept on the instance (see the module docstring)
         self.cat, self.intensity_mesh, self.noise_mesh, self.n_gal_mesh = {}, None, None, None
+        self.matter_mesh, self.velocity_mesh = None, None  # the generator's grids, on request
 
     def slice_redshifts(self):
         """The redshift of each slice along the line of sight (SIMPLE's
@@ -521,30 +526,65 @@ class LognormalIntensityMock:
         I = 0.0 if self.intensity_mesh is None else self.intensity_mesh.to_value(self.unit)
         return float(self.means(jnp.asarray(I))[0]) * self.unit
 
-    def run_lognormal_simulation(self):
+    def run_lognormal_simulation(self, output_velocity=False, output_matter=False):
         """The lognormal catalog of the JAX generator for seed_lognormal, with
         N_gal galaxies expected: self.cat = {Position (Mpc/h), Velocity (km/s)}.
         The velocities are computed in every run, as SIMPLE's lognormal_galaxies
         does (Maja, 2026-11-03), though only RSD uses them. Without
-        input_pk_filename or f_growth_filename, P(k) and f(k) are computed from the cosmology with n_s and lnAs
-        (simple_jax.linear_power; A_s at 0.05/Mpc, not SIMPLE's 0.002/Mpc) and
-        saved to out_dir/inputs/<outfile_prefix>_pk.h5."""
+        input_pk_filename or f_growth_filename, P(k) and f(k) are computed
+        from the cosmology with n_s and lnAs (simple_jax.linear_power; A_s at
+        0.05/Mpc, not SIMPLE's 0.002/Mpc) and saved to
+        out_dir/inputs/<outfile_prefix>_pk.h5.
+        As lognormal_galaxies for SIMPLE, it writes the generator's tables to
+        out_dir/inputs/ (<outfile_prefix>_Rh_xi.h5, _pkG.h5 and _mpkG.h5; the
+        galaxies' P_G is also kept in self.pkG), and on the generator's grid
+        (cubic cells, max(N_mesh) along the longest side) with output_matter
+        the lognormal matter density delta_m and with output_velocity the
+        velocity field (n_0, n_1, n_2, 3) in km/s, kept in self.matter_mesh and
+        self.velocity_mesh and written to out_dir/lognormal/<outfile_prefix>_
+        density_lognormal_rlz0.h5 and _velocity_lognormal_rlz0.h5 (SIMPLE's
+        file names, as HDF5; see simple_jax.files.save_datasets)."""
+        from simple_jax import files  # here, since files imports this module
+
         pk_file, f_file = self.input_pk_filename, self.f_growth_filename
         if pk_file is None or f_file is None:
             k, P, f = linear_power.compute_pk_simple(self.astropy_cosmo, self.n_s, self.lnAs, self.z_mid)
-            folder = os.path.join(self.out_dir, "inputs")
-            os.makedirs(folder, exist_ok=True)
-            linear_power.save_tables(os.path.join(folder, self.outfile_prefix + "_pk.h5"), k, P, f)
+            linear_power.save_tables(self.output_filename("inputs", "_pk.h5"), k, P, f)
         pk = (k, P) if pk_file is None else np.loadtxt(pk_file, unpack=True)[:2]
         f_table = (k, f) if f_file is None else np.loadtxt(f_file, unpack=True)[:2]
         # aH in km/s/(Mpc/h) as SIMPLE gives it to lognormal_galaxies (see
         # validation.backends.lognormal_aH: Om0 + Ode0 only, kept on purpose)
         z, Om0, Ode0 = self.z_mid, self.astropy_cosmo.Om0, self.astropy_cosmo.Ode0
         aH = 100 * np.sqrt(Om0 * (1 + z)**3 + Ode0) / (1 + z)
-        # the galaxies' Gaussian P_G(k) table is kept in self.pkG
-        _, x, v, self.pkG = lognormal_catalog.generate(*pk, self.bias, list(self.box), max(self.N_mesh),
-                                                       self.N_gal, self.seed_lognormal, f_table, aH)
+        # the Gaussian tables, written as lognormal_galaxies writes them (h is astropy's littleh)
+        (r, xi), self.pkG, mpkG = tables = gaussian_power.gaussian_power_tables(*pk, self.bias)
+        files.save_datasets(self.output_filename("inputs", "_Rh_xi.h5"),
+                            {"r": (r, "Mpc / littleh"), "xi": (xi, "")})
+        for ending, (k_G, P_G) in [("_pkG.h5", self.pkG), ("_mpkG.h5", mpkG)]:
+            files.save_datasets(self.output_filename("inputs", ending),
+                                {"k": (k_G, "littleh / Mpc"), "P_G": (P_G, "Mpc3 / littleh3")})
+        # the catalog, and the matter density and velocity grids only on request
+        # (each grid is as large as one or three meshes)
+        box, x, v, grids = lognormal_catalog.from_tables(tables, list(self.box), max(self.N_mesh),
+                                                         self.N_gal, self.seed_lognormal, f_table, aH,
+                                                         matter=output_matter)
         self.cat = self.quantities({"Position": x, "Velocity": v})
+        self.matter_mesh, self.velocity_mesh = None, None
+        if output_matter:
+            self.matter_mesh = np.asarray(grids["matter"])
+            files.save_datasets(self.output_filename("lognormal", "_density_lognormal_rlz0.h5"),
+                                {"L_box": (box, "Mpc / littleh"), "matter_mesh": (self.matter_mesh, "")})
+        if output_velocity:
+            self.velocity_mesh = np.asarray(grids["velocity"]) * u.km / u.s
+            files.save_datasets(self.output_filename("lognormal", "_velocity_lognormal_rlz0.h5"),
+                                {"L_box": (box, "Mpc / littleh"),
+                                 "velocity_mesh": (self.velocity_mesh.value, "km / s")})
+
+    def output_filename(self, folder, ending):
+        """out_dir/<folder>/<outfile_prefix><ending>, SIMPLE's file layout, with the
+        folder made if needed."""
+        os.makedirs(os.path.join(self.out_dir, folder), exist_ok=True)
+        return os.path.join(self.out_dir, folder, self.outfile_prefix + ending)
 
     def assign_redshift_along_axis(self, single=False):
         """Each galaxy's cosmo_redshift from its distance along the line of
@@ -614,10 +654,8 @@ class LognormalIntensityMock:
         out_dir/pk/<rsd|realspace>/<outfile_prefix>_pk.h5."""
         from simple_jax import files  # here, since files imports this module
 
-        folder = os.path.join(self.out_dir, "pk", "rsd" if self.RSD else "realspace")
-        os.makedirs(folder, exist_ok=True)
         files.save_power_spectra(self, dict(P, mean_intensity=self.mean_intensity.to_value(self.unit)),
-                                 os.path.join(folder, self.outfile_prefix + "_pk.h5"))
+                                 self.output_filename(os.path.join("pk", self.space), "_pk.h5"))
 
     def save_to_file(self, filename, catalog_filename=None):
         """Save the inputs and the meshes in SIMPLE's file format, and the
@@ -684,12 +722,9 @@ class LognormalIntensityMock:
         if any(t in GALAXY_TRACERS for t in self.tracers):
             self.paint_galaxy_mesh(position)
         if save_meshes:
-            folder = os.path.join(self.out_dir, "lognormal")
-            os.makedirs(os.path.join(folder, "rsd" if self.RSD else "realspace"), exist_ok=True)
-            self.catalog_filename = os.path.join(folder, self.outfile_prefix + "_lognormal_rlz0.h5")
-            filename = os.path.join(folder, "rsd" if self.RSD else "realspace",
-                                    self.outfile_prefix + "_lim_instance.h5")
-            self.save_to_file(filename, self.catalog_filename)
+            self.catalog_filename = self.output_filename("lognormal", "_lognormal_rlz0.h5")
+            self.save_to_file(self.output_filename(os.path.join("lognormal", self.space), "_lim_instance.h5"),
+                              self.catalog_filename)
         P = self.multipoles(*self.meshes(self.tracers))
         P = {key: np.asarray(value) for key, value in P.items()}
         if save_results:
@@ -699,11 +734,12 @@ class LognormalIntensityMock:
     # SIMPLE's methods for its C++ generator, kept so that old scripts run
     lognormal_bin_filename = None  # no binary catalog is written
 
-    def run_lognormal_simulation_cpp(self, *args, **kwargs):
-        """Deprecated: runs run_lognormal_simulation (the JAX generator)."""
+    def run_lognormal_simulation_cpp(self, output_velocity=0, output_matter=0, output_galidx=1):
+        """Deprecated: runs run_lognormal_simulation (the JAX generator). output_galidx
+        is ignored, as in SIMPLE (which does not pass it on to lognormal_galaxies)."""
         warnings.warn("run_lognormal_simulation_cpp is deprecated: simple-jax has no C++ generator, "
                       "so this runs run_lognormal_simulation.", FutureWarning)
-        self.run_lognormal_simulation()
+        self.run_lognormal_simulation(bool(output_velocity), bool(output_matter))
 
     def load_lognormal_catalog_cpp(self, *args, **kwargs):
         """Deprecated: does nothing, since run_lognormal_simulation keeps the catalog in self.cat."""
