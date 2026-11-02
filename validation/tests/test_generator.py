@@ -1,6 +1,7 @@
 """Tests of the whole lognormal generator: the catalog P(k) of the generator
-chosen with --generator, and the JAX generator fed into the current SIMPLE
-("backend mixing", validation/backends.py).
+chosen with --generator, the JAX generator fed into the current SIMPLE and
+either generator fed into the JAX pipeline ("backend mixing",
+validation/backends.py).
 
 Catalog P(k), real space: the real-space configs of test_realspace.py test
 the catalog's P(k) against the grid-lognormal expectation + 1/n_bar, for any
@@ -25,8 +26,11 @@ realization, with a mean difference consistent with 0 over 20 seeds
 (/mnt/project-files/velocities/review/nyquist_pk.py, reviewer of simple-jax #39).
 
 The fast tests check the JAX generator chain (backends.jax_catalog) and the
-jitted positions, and, with SIMPLE and SIMPLE_JAX_PYTHON, one realization of
-the JAX generator inside SIMPLE against the C++ P_G table and n_bar V.
+jitted positions; with SIMPLE and SIMPLE_JAX_PYTHON, one realization of
+the JAX generator inside SIMPLE against the C++ P_G table and n_bar V; and,
+with JAX, one realization of rsd_full through the JAX pipeline from a seed
+(the C++ generator only with SIMPLE_PYTHON, a Python with SIMPLE), against
+what does not depend on the seed in SIMPLE's stored ensemble.
 """
 import os
 
@@ -118,3 +122,27 @@ def test_jax_generator_in_simple():
     # SIMPLE's catalog has N_gal ~ Poisson(n_bar V), and every galaxy is in the map
     assert abs(result["N_gal"] - result["N_exp"]) < 5 * np.sqrt(result["N_exp"])
     assert result["n_gal_per_slice"].sum() == result["N_gal"]
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("generator", backends.GENERATORS)
+def test_jax_pipeline_from_a_seed(generator):
+    # one realization of rsd_full through the JAX pipeline (simple_jax.mock),
+    # with the catalog of either generator
+    pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
+    if generator == "cpp" and "SIMPLE_PYTHON" not in os.environ:
+        pytest.skip("set SIMPLE_PYTHON to a Python with SIMPLE for the C++ generator")
+    result = backends.run(load_config("rsd_full"), 1, "jax", generator)
+    reference = load_reference("rsd_full")
+    assert sorted(result) == sorted(reference)  # the results of SIMPLE's run()
+    # n_bar V (on 10^5 luminosities, as SIMPLE), the mean intensity (see
+    # test_injection.py for 1e-7) and the bins' mean |k| (float32 in SIMPLE)
+    # do not depend on the seed
+    np.testing.assert_allclose(result["N_exp"], reference["N_exp"][0], rtol=1e-12)
+    np.testing.assert_allclose(result["mean_intensity"], reference["mean_intensity"][0], rtol=1e-7)
+    np.testing.assert_allclose(result["k"], reference["k"][0], rtol=1e-6)
+    assert abs(result["N_gal"] - result["N_exp"]) < 5 * np.sqrt(result["N_exp"])
+    # the C++ code gets the same inputs from SIMPLE as for the reference, so
+    # its P_G table is the stored one
+    if generator == "cpp":
+        np.testing.assert_allclose(result["P_G"], reference["P_G"], rtol=1e-12)
