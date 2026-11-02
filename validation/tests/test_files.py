@@ -5,49 +5,51 @@ The runs are injection runs of test_injection.py (references/injection.h5):
 a fixed catalog of 20,000 galaxies with fixed luminosities and noise, so
 nothing is drawn except the detections with a detection probability (seed 7).
 
-* test_round_trip (JAX): what simple_jax.files writes comes back: the meshes,
-  the mask, the catalog and the P(k) exactly (positions to 1e-15: their
-  unit Mpc/h is read as a number times Mpc, see simple_jax.files), every
-  input of the mock exactly, and so the P(k) of the loaded meshes too (to 1e-12, rounding in
-  the FFT).
+* test_round_trip (JAX, runs in CI): what simple_jax.files writes comes
+  back: the meshes, the mask, the catalog and the P(k) exactly (positions
+  to 1e-15: Mpc/h is the quantity 1.478 Mpc in astropy, see
+  simple_jax.files), every input of the mock exactly, and so the P(k) of the
+  loaded meshes too (to 1e-12, rounding in the FFT). Since saving and
+  loading share their units, it also checks the written units and values against
+  SIMPLE's (a unit wrong in both directions would come back right), the
+  flux limit written as min_flux, and the P(k) file's unit attribute.
 * test_simple_reads_jax_file and test_jax_reads_simple_file: SIMPLE loads a
   file of simple_jax.files, and simple_jax.files loads a file of SIMPLE's
   save_to_file. SIMPLE runs in the Python named by SIMPLE_PYTHON
   (validation/simple_files.py); without it these are skipped, as in CI.
-  The P(k) of the loaded meshes are compared with the stored SIMPLE P(k) of
-  the run, to MESH_RTOL of test_injection.py: JAX's meshes differ from
-  SIMPLE's by float32 rounding, and SIMPLE writes its units with 6 digits
-  (test_save_load.py: P(k) 5.4e-6 off after its own round trip).
+  SIMPLE's P(k) of the loaded JAX meshes are compared with the JAX run's
+  P(k) of the same meshes, and the JAX P(k) of SIMPLE's loaded meshes with
+  the stored SIMPLE P(k), to MESH_RTOL of test_injection.py: the two codes'
+  FFTs and meshes differ by float32 rounding, and SIMPLE writes its units
+  with 6 digits (test_save_load.py: P(k) 5.4e-6 off after its own round trip).
 """
 import os
 import subprocess
 
 import astropy.units as u
+import h5py
 import numpy as np
 import pytest
 
 from validation import backends
-from validation.configs import load_config
-from validation.make_reference import injection_config
+from validation.simple_files import PROBABILISTIC, SCALAR_NOISE, run_config
 from validation.tests.test_injection import MESH_RTOL, assert_close, load_injection
 
 pytestmark = pytest.mark.fast
 
-# runs that between them write every form of input that simple_jax.files saves:
-# config 3 (mask, flux-limit table, smoothing, sigma_noise mesh), a min_flux mesh
-# with RSD (velocities), T_b of a line given by nu_restframe, limit_ngal, min_flux
-# as a number, and a min_flux mesh with a detection probability (selection_function)
+# injection runs that between them write every form of input that
+# simple_jax.files saves: config 3 (mask, flux-limit table, smoothing,
+# sigma_noise mesh), a min_flux mesh with RSD (velocities), T_b of a line given
+# by nu_restframe, limit_ngal, min_flux as a number; and (not stored, see
+# validation/simple_files.py) a min_flux mesh with a selection_function and
+# sigma_noise as a number
 RUNS = ["realspace_paper_small_all", "detected_min_flux_mesh_rsd",
         "detected_brightness_temperature_nu", "detected_limit_ngal", "detected_min_flux_number"]
-PROBABILISTIC = "detected_min_flux_mesh_probabilistic"
-
-
-def run_config(name):
-    """The config of a run in RUNS or PROBABILISTIC."""
-    if name == PROBABILISTIC:
-        selection_function = load_config("realspace_probabilistic")["selection_function"]
-        return dict(injection_config("detected_min_flux_mesh"), selection_function=selection_function)
-    return injection_config(name)
+NEW_RUNS = [PROBABILISTIC, SCALAR_NOISE]
+# the units of SIMPLE's files (simple/simple.py, a064a48), written down here
+# independently of simple_jax.files; Position in Mpc (SIMPLE: Mpc/h as a scaled unit)
+SIMPLE_UNITS = {"n_gal_mesh": u.Mpc**-3, "Position": u.Mpc, "RSD_Position": u.Mpc,
+                "Velocity": u.km / u.s, "luminosity": u.erg / u.s, "flux": u.erg / u.s / u.cm**2}
 
 
 def jax_run(name):
@@ -62,7 +64,7 @@ def jax_run(name):
     return lim, {key: np.asarray(value) for key, value in results.items()}
 
 
-@pytest.mark.parametrize("name", RUNS + [PROBABILISTIC])
+@pytest.mark.parametrize("name", RUNS + NEW_RUNS)
 def test_round_trip(name, tmp_path):
     files = pytest.importorskip("simple_jax.files")
     lim, results = jax_run(name)
@@ -82,6 +84,26 @@ def test_round_trip(name, tmp_path):
     for key in positions:
         np.testing.assert_allclose(loaded[key], results[key], rtol=1e-15, err_msg=key)
 
+    # the units written, as SIMPLE's; the flux limit (also from limit_ngal) and sigma
+    # as text if they are one number, since SIMPLE cannot read a dataset with one value
+    map_unit = {key: backends.intensity_unit(run_config(name))
+                for key in ["intensity_mesh", "noise_mesh", "mean_intensity"]}
+    with h5py.File(tmp_path / "mock.h5", "r") as f, h5py.File(tmp_path / "catalog.h5", "r") as g:
+        for key, unit in dict(SIMPLE_UNITS, **map_unit).items():
+            for h in [f, g]:
+                if key in h:
+                    # the unit, and the values in it: the results' units are those of
+                    # simple_jax.mock, positions in Mpc/h, so 1/h times them in Mpc
+                    assert u.Unit(h[key].attrs["unit"]) == unit, key
+                    factor = 1 / lim.astropy_cosmo.h if "Position" in key else 1
+                    np.testing.assert_allclose(h[key][()], results[key] * factor, rtol=1e-15, err_msg=key)
+        if lim.S_lim is not None:
+            np.testing.assert_allclose(u.Quantity(f.attrs["min_flux"]).to_value(files.FLUX_UNIT),
+                                       lim.S_lim, rtol=1e-15)
+        if lim.sigma_noise is not None and np.size(lim.sigma_noise) == 1:
+            sigma = u.Quantity(f.attrs["sigma_noise"])
+            np.testing.assert_allclose(sigma.to_value(lim.unit), lim.sigma_noise, rtol=1e-15)
+
     # every input of the mock: numbers, arrays (mask, meshes, tables) and the cosmology
     for key, value in vars(lim).items():
         if key not in ["input_dict", "astropy_cosmo"]:  # the inputs as given; the cosmology below
@@ -92,6 +114,17 @@ def test_round_trip(name, tmp_path):
     P = new.multipoles(loaded["intensity_mesh"], loaded["n_gal_mesh"], loaded.get("noise_mesh", 0.0))
     saved = files.read_power_spectra(tmp_path / "pk.h5")
     assert sorted(saved) == sorted(lim.tracers)
+    # the unit attribute, as SIMPLE's Pk_multipoles: (Mpc/h)^3 times I^2, I or 1
+    I = results["mean_intensity"] * lim.unit
+    Mpch3 = (u.Mpc / lim.astropy_cosmo.h)**3
+    with h5py.File(tmp_path / "pk.h5", "r") as f:
+        for tracer in lim.tracers:
+            expected = Mpch3 * {"intensity": I**2, "sky_subtracted_intensity": I**2, "cross": I,
+                                "sky_subtracted_cross": I, "n_gal": 1}[tracer]
+            for key in ["monopole", "quadrupole"]:
+                written = u.Quantity(f[tracer][key].attrs["unit"])
+                np.testing.assert_allclose(written.to_value(expected.unit), expected.value,
+                                           rtol=1e-12, err_msg=tracer)
     for tracer in lim.tracers:
         for (key, saved_value) in zip(["k", tracer + "_P0", tracer + "_P2"], saved[tracer]):
             np.testing.assert_array_equal(saved_value, results[key], key)
@@ -106,23 +139,23 @@ def simple_python(*args):
                    check=True, cwd=backends.REPOSITORY_DIR)
 
 
-@pytest.mark.parametrize("name", RUNS)
+@pytest.mark.parametrize("name", RUNS + NEW_RUNS)
 def test_simple_reads_jax_file(name, tmp_path):
     files = pytest.importorskip("simple_jax.files")
     lim, results = jax_run(name)
     files.save_to_file(lim, results, tmp_path / "mock.h5", catalog_filename=tmp_path / "catalog.h5")
     simple_python("load", name, tmp_path / "mock.h5", tmp_path / "catalog.h5", tmp_path / "out.npz")
     simple = dict(np.load(tmp_path / "out.npz"))
-    stored = load_injection()[1][name]
 
-    # SIMPLE gets the config's inputs, the same means and the stored P(k)
+    # SIMPLE gets the config's inputs (selection_function too), the same means
+    # and the same P(k) of the same meshes as the JAX run
     assert list(simple.pop("differ")) == []
-    np.testing.assert_allclose(simple.pop("mean_intensity"), stored["mean_intensity"], rtol=1e-7)
+    np.testing.assert_allclose(simple.pop("mean_intensity"), results["mean_intensity"], rtol=1e-7)
     n_bar = np.asarray(lim.means(results["intensity_mesh"])[1])
     np.testing.assert_allclose(simple.pop("n_gal_per_slice"), n_bar, rtol=1e-7)
-    assert sorted(simple) == sorted(key for key in stored if key == "k" or key[-3:] in ["_P0", "_P2"])
+    assert sorted(simple) == sorted(key for key in results if key == "k" or key[-3:] in ["_P0", "_P2"])
     for key in simple:
-        assert_close(simple[key], stored[key], MESH_RTOL, key)
+        assert_close(simple[key], results[key], MESH_RTOL, key)
 
 
 @pytest.mark.parametrize("name", RUNS)

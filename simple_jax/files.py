@@ -39,8 +39,9 @@ Differences from SIMPLE's save_to_file, so that a loaded mock is the same mock:
 * selection_function (the detection probability p(flux / min_flux) of a
   min_flux mesh) is written as its file name. SIMPLE a064a48 does not write
   it, so its from_file loses p, and with it the expected n_gal per slice
-  that the n_gal map is divided by (4% lower on the injected catalog of
-  test_files.py, measured in the PR);
+  that the n_gal map is divided by (0.960-0.963 of its value per slice for
+  SIMPLE a064a48 on the injected catalog of validation/tests/test_files.py
+  with realspace_probabilistic's min_flux mesh and selection_function);
 * the flux limit derived from limit_ngal is written as min_flux (a number),
   where SIMPLE writes it as a table <filename>_min_flux.ecsv; SIMPLE derives
   it only when it selects the galaxies, so from limit_ngal alone a loaded
@@ -104,8 +105,12 @@ def save_to_file(mock, results, filename, catalog_filename=None):
                 f["obs_mask"] = mock.mask
             elif key == "min_flux" and mock.S_lim_mesh is not None:
                 write_quantity(f, key, mock.S_lim_mesh * FLUX_UNIT)
-            elif key == "sigma_noise":
-                write_quantity(f, key, mock.sigma_noise * mock.unit)
+            elif key == "sigma_noise":  # a mesh as a dataset, a number as text, as SIMPLE
+                sigma = mock.sigma_noise * mock.unit
+                if np.size(sigma) > 1:
+                    write_quantity(f, key, sigma)
+                else:  # SIMPLE's from_file cannot read a dataset with one value
+                    f.attrs[key] = str(sigma)
             elif isinstance(value, dict):  # galaxy_selection, run_pk
                 f.create_group(key).attrs.update(value)
             elif isinstance(value, u.Quantity) and value.size > 1:
@@ -130,7 +135,8 @@ def from_file(filename, catalog_filename=None):
     """Load a file of save_to_file or of SIMPLE's save_to_file: returns the
     mock (simple_jax.mock.LognormalIntensityMock) and a dictionary of the
     meshes and mean_intensity (and the catalog columns of catalog_filename)
-    in the units of simple_jax.mock."""
+    in the units of simple_jax.mock. Only load files you trust: text
+    attributes are evaluated with eval, as in SIMPLE."""
     with h5py.File(filename, "r") as f:
         d = dict(f.attrs)  # the parameters with one value
         for key, item in f.items():
