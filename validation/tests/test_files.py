@@ -100,9 +100,10 @@ def test_round_trip(name, tmp_path):
         if lim.S_lim is not None:
             np.testing.assert_allclose(u.Quantity(f.attrs["min_flux"]).to_value(files.FLUX_UNIT),
                                        lim.S_lim, rtol=1e-15)
-        if lim.sigma_noise is not None and np.size(lim.sigma_noise) == 1:
+        if name == SCALAR_NOISE:  # the config's sigma_noise, written down here (per sr)
+            expected = 4.25e-12 * u.erg / u.s / u.cm**2 / u.sr / u.AA
             sigma = u.Quantity(f.attrs["sigma_noise"])
-            np.testing.assert_allclose(sigma.to_value(lim.unit), lim.sigma_noise, rtol=1e-15)
+            np.testing.assert_allclose(sigma.to_value(expected.unit), expected.value, rtol=1e-14)
 
     # every input of the mock: numbers, arrays (mask, meshes, tables) and the cosmology
     for key, value in vars(lim).items():

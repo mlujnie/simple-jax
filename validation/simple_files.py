@@ -25,7 +25,8 @@ from validation.tests.test_injection import load_injection
 
 # two runs of test_files.py beyond the injection configs: a min_flux mesh with
 # a detection probability (selection_function), and config 3 with the noise
-# sigma given as a number (the noise mesh itself is still the stored one)
+# sigma given as a number, per sr where the maps are per arcsec^2 (the noise
+# mesh itself is still the stored one)
 PROBABILISTIC = "detected_min_flux_mesh_probabilistic"
 SCALAR_NOISE = "realspace_paper_small_all_scalar_noise"
 
@@ -37,7 +38,7 @@ def run_config(name):
         return dict(injection_config("detected_min_flux_mesh"), selection_function=selection_function)
     if name == SCALAR_NOISE:
         return dict(injection_config("realspace_paper_small_all"),
-                    sigma_noise="1e-22 * u.erg / u.s / u.cm**2 / u.arcsec**2 / u.AA")
+                    sigma_noise="4.25e-12 * u.erg / u.s / u.cm**2 / u.sr / u.AA")
     return injection_config(name)
 
 
