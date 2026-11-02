@@ -351,7 +351,8 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   (A_s at 0.05/Mpc, entry 5) and are written to
   `out_dir/inputs/<prefix>_pk.h5` (HDF5, datasets k, P, f with units).
   SIMPLE writes text files `_pk.txt` and `_fnu.txt` and stores those paths
-  in `input_pk_filename` and `f_growth_filename`; here they stay None.
+  in `input_pk_filename` and `f_growth_filename`; here they stay None, and
+  the file holds both tables even when only one of them is used.
 * **RSD columns only with RSD.** `RSD_Position`, `RSD_redshift` and
   `RSD_indices` are made only with RSD (SIMPLE's
   `assign_redshift_along_axis` always makes the first two), there is no
@@ -367,7 +368,9 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   cached property); `noise_mesh` is None without `sigma_noise` (SIMPLE: a
   mesh of zeros, which here would take memory); `cat["luminosity"]` is in
   erg/s (SIMPLE: in `luminosity_unit`); `box` holds the box lengths in
-  Mpc/h as numbers next to the quantity `box_size`. Not there yet:
+  Mpc/h as numbers next to the quantity `box_size`; an infinite `Lmax`
+  stays infinite (SIMPLE sets it to 1e10 `Lmin`; the luminosity draws and
+  integrals are the same, see `simple_jax.mean_intensity`). Not there yet:
   `luminosity_function` as a function, `min_flux`, `delta_redshift`,
   `redshift_mesh_axis`, `n_bar_gal_mesh`, `n_gal_detected`, logging
   (`verbose`).

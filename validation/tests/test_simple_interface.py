@@ -10,8 +10,9 @@ SIMPLE's step methods, run(), its files, from_file and the deprecated names
   exactly, and its P(k) to 1e-12 of the largest |P| (the noise mesh is kept
   in self.unit, so it is divided by I_mean once more: rounding).
 * test_run: run() of rsd_full from seed_lognormal = 1 (generator, catalog
-  steps, drawn noise) gives the P(k) of backends.run_jax, which calls the
-  pure steps on the generator's catalog, to 1e-12; it writes SIMPLE's files
+  steps, drawn noise) makes the catalog of backends.jax_catalog with the
+  config's inputs exactly and gives the P(k) of backends.run_jax, which
+  calls the pure steps on that catalog, to 1e-12; it writes SIMPLE's files
   in out_dir's layout, and from_file of them gives the catalog, the meshes
   and the same P(k). (Painting the loaded catalog again is not exact: its
   positions come back 1e-16 off, see simple_jax.files, which moves a galaxy
@@ -93,6 +94,13 @@ def test_run(tmp_path):
     P = lim.run(save_meshes=True)
     expected = backends.run(config, 1, "jax", "jax")
     assert len(lim.cat["Position"]) == expected["N_gal"] and lim.N_gal == int(expected["N_exp"])
+    # the class gives the generator SIMPLE's inputs: the same catalog as backends.jax_catalog
+    # with the config's files, the box, N_gal, the seed and SIMPLE's aH
+    _, x, v, _ = backends.jax_catalog(config["input_pk_filename"], config["bias"], [512.0] * 3, 64,
+                                      int(expected["N_exp"]), 1, config["f_growth_filename"],
+                                      backends.lognormal_aH(lim.astropy_cosmo, lim.z_mid))
+    np.testing.assert_array_equal(lim.cat["Position"].to_value(lim.Mpch), x)
+    np.testing.assert_array_equal(lim.cat["Velocity"].to_value(u.km / u.s), v)
     np.testing.assert_array_equal(P["k"], expected["k"])
     for key in [tracer + P for tracer in lim.tracers for P in ["_P0", "_P2"]]:
         assert_close(P[key], expected[key], 1e-12, key)
@@ -156,6 +164,7 @@ def test_yaml_and_defaults(tmp_path):
     lim = mock.LognormalIntensityMock(config)
     assert (lim.out_dir, lim.outfile_prefix) == ("./data", "example")
     assert 0 <= lim.seed_lognormal < 2**32 - 1 and lim.input_dict["seed_lognormal"] == lim.seed_lognormal
+    assert mock.LognormalIntensityMock(dict(config, outfile_prefix="m")).input_dict["outfile_prefix"] == "m"
     assert lim.box_size.unit == lim.Mpch
     np.testing.assert_allclose(lim.box_size.to_value(u.Mpc), 512 / lim.astropy_cosmo.h, rtol=1e-15)
 

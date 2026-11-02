@@ -121,16 +121,15 @@ class LognormalIntensityMock:
             input_dict = tools.yaml_file_to_dictionary(input_dict)
         d = dict(input_dict)
 
-        # SIMPLE's defaults for the output files and the seed (taken before the strings are
-        # evaluated, so that a prefix is never read as a unit); the seed is drawn as in
-        # SIMPLE if not given, and kept in the inputs, so that save_to_file writes it
+        # SIMPLE's defaults for the output files and the seed, all kept in the inputs so
+        # that save_to_file writes them (the file names as given, never evaluated as a
+        # unit); the seed is drawn as in SIMPLE if not given
         self.out_dir = d.get("out_dir", "./data")
         self.outfile_prefix = d.get("outfile_prefix", "example")
         self.seed_lognormal = d.get("seed_lognormal")
         if self.seed_lognormal is None:
             self.seed_lognormal = np.random.randint(2**32 - 1)
-        d.update(out_dir=self.out_dir, outfile_prefix=self.outfile_prefix,
-                 seed_lognormal=self.seed_lognormal)
+        d["seed_lognormal"] = self.seed_lognormal
 
         # cosmology from an ECSV file, or an astropy cosmology (as from_file in simple_jax.files gives)
         astropy_cosmo = d["cosmology"]
@@ -138,6 +137,7 @@ class LognormalIntensityMock:
             astropy_cosmo = Cosmology.read(astropy_cosmo, format="ascii.ecsv")
         self.astropy_cosmo, self.cosmo = astropy_cosmo, cosmology.from_astropy(astropy_cosmo)
         d = {key: evaluate(value, astropy_cosmo) for key, value in d.items()}
+        d.update(out_dir=self.out_dir, outfile_prefix=self.outfile_prefix)  # as given, not evaluated
         self.input_dict = d  # the evaluated inputs, which simple_jax.files saves
         # Mpc/h as a unit (a quantity in a recent astropy), so that positions keep their values
         self.Mpch = Mpch = u.Unit(u.Mpc / astropy_cosmo.h)
@@ -632,7 +632,7 @@ class LognormalIntensityMock:
         mock.cat = results
         return mock
 
-    def save_galaxy_catalog(self, cat=None, keys=("Position", "Velocity"), filename="{}_galaxies.h5",
+    def save_galaxy_catalog(self, cat=None, keys=("Position", "Velocity"), filename="{}_catalog.h5",
                             galaxy_selection="detected"):
         """Save the columns `keys` of the catalog (self.cat if cat is None) of
         all, the detected or the undetected galaxies, as SIMPLE; a {} in the

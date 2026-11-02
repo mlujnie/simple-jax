@@ -192,6 +192,11 @@ def run_jax(config, seed, generator):
     # luminosities) and N_gal (rounded down), which the generator is given
     N_exp = (mock.n_bar_gal * mock.box_volume).to_value(1)
     if generator == "jax":  # the class's generator (simple_jax.lognormal_catalog.generate)
+        # the validation gives the generator the configs' tables: without them the class
+        # would compute P(k) and f(k) from the cosmology instead, which no config means
+        for key in ["input_pk_filename"] + (["f_growth_filename"] if mock.RSD else []):
+            if not os.path.exists(config.get(key) or ""):
+                raise ValueError(f"the JAX generator needs an existing {key} in the config")
         mock.run_lognormal_simulation()
         position, velocity = (mock.cat[key].value for key in ["Position", "Velocity"])
         k_G, P_G = mock.pkG
