@@ -1,0 +1,220 @@
+"""Save and load the JAX pipeline's inputs and results in SIMPLE's file
+formats (SIMPLE a064a48, simple/simple.py), so that SIMPLE reads what
+simple-jax writes and the other way round:
+
+* save_to_file / from_file: the input parameters, the meshes and the mask in
+  one HDF5 file, as LognormalIntensityMock.save_to_file / from_file,
+* save_galaxy_catalog / read_galaxy_catalog: the catalog columns, as
+  SIMPLE's save_galaxy_catalog / read_galaxy_catalog,
+* save_power_spectra / read_power_spectra: k and P0, P2 of each tracer, as
+  Pk_multipoles(save=True) writes them.
+
+SIMPLE's mock file has
+* as attributes: the parameters with one value, numbers and file names as
+  they are, quantities as text ("1e+41 erg / s");
+* as datasets with a "unit" attribute: the quantities with more values
+  (box_size, the meshes, a min_flux or sigma_noise mesh, mean_intensity);
+  the mask "obs_mask" without a unit;
+* as groups: the cosmology "astropy_cosmo" (one dataset per parameter of
+  astropy's table of it, with its unit and description, and the class in
+  the group's attributes), the luminosity function "luminosity_function"
+  (datasets "luminosity", in luminosity_unit, and "luminosity_function",
+  dn/dL in Mpc^-3 per luminosity_unit), and the dictionaries
+  "galaxy_selection" and "run_pk" (as attributes).
+
+SIMPLE writes every attribute of its instance; here only the input
+parameters are written, which is all SIMPLE's from_file reads, since it
+makes a new instance from them. Units are written as text, str(unit). In
+the astropy of SIMPLE's Python 3.8, Mpc/h is a unit with a scale, written
+with 6 significant digits ("1.47798 Mpc"), so in SIMPLE's own files the
+positions come back 1e-6 off (validation/tests/test_save_load.py). In a
+recent astropy, as next to the JAX code, Mpc/h is the quantity
+1.4779781259237363 Mpc, so positions are written in Mpc and come back to
+the last digit (multiplied by 1/h and divided back: 3e-16).
+
+Differences from SIMPLE's save_to_file, so that a loaded mock is the same mock:
+* the luminosity function is written as the table it was given (L and
+  dn/dL), not evaluated on 10,000 luminosities between Lmin and 1e10 Lmin;
+  both are interpolated in log L and log dn/dL when read;
+* selection_function (the detection probability p(flux / min_flux) of a
+  min_flux mesh) is written as its file name. SIMPLE a064a48 does not write
+  it, so its from_file loses p, and with it the expected n_gal per slice
+  that the n_gal map is divided by (0.960-0.963 of its value per slice for
+  SIMPLE a064a48 on the injected catalog of validation/tests/test_files.py
+  with realspace_probabilistic's min_flux mesh and selection_function);
+* the flux limit derived from limit_ngal is written as min_flux (a number),
+  where SIMPLE writes it as a table <filename>_min_flux.ecsv; SIMPLE derives
+  it only when it selects the galaxies, so from limit_ngal alone a loaded
+  SIMPLE mock would have no flux limit.
+
+Units in the results dictionary are those of simple_jax.mock.
+"""
+import astropy.units as u
+import h5py
+import numpy as np
+from astropy.cosmology import Cosmology
+from astropy.table import Table
+
+from simple_jax.mock import FLUX_UNIT, LognormalIntensityMock
+
+MESHES = ["intensity_mesh", "noise_mesh", "n_gal_mesh"]
+CATALOG_KEYS = ["Position", "RSD_Position", "Velocity", "cosmo_redshift", "RSD_redshift",
+                "luminosity", "detected", "flux", "realspace_indices", "RSD_indices"]
+
+
+def write_quantity(f, key, quantity):
+    """A quantity as a dataset with its unit (SIMPLE's form for more than one value)."""
+    f[key] = quantity.value
+    f[key].attrs["unit"] = str(quantity.unit)
+
+
+def read_quantity(dataset):
+    """A dataset with a unit attribute as a quantity."""
+    return u.Quantity(dataset[()], dataset.attrs["unit"])
+
+def units(mock):
+    """The units of the results' meshes and catalog columns (see simple_jax.mock)."""
+    Mpch = u.Mpc / mock.astropy_cosmo.h
+    return {"intensity_mesh": mock.unit, "noise_mesh": mock.unit, "mean_intensity": mock.unit,
+            "n_gal_mesh": u.Mpc**-3, "Position": Mpch, "RSD_Position": Mpch,
+            "Velocity": u.km / u.s, "luminosity": u.erg / u.s, "flux": FLUX_UNIT}
+
+
+def save_to_file(mock, results, filename, catalog_filename=None):
+    """Save the mock's inputs and the meshes of `results` (what mock.run
+    returns) in SIMPLE's format, and the catalog to catalog_filename if given."""
+    unit = units(mock)
+    with h5py.File(filename, "w") as f:
+        for key, value in mock.input_dict.items():
+            if value is None:
+                continue
+            elif key == "cosmology":  # astropy's table of the cosmology, as SIMPLE
+                group = f.create_group("astropy_cosmo")
+                table = Table(mock.astropy_cosmo)
+                for name in table.colnames:
+                    if table[name].dtype.kind in "OSU":  # the name: not needed to make it
+                        continue
+                    group[name] = np.asarray(table[name][0], dtype=float)
+                    group[name].attrs["unit"] = str(table[name].unit)
+                    group[name].attrs["description"] = str(table[name].description)
+                group.attrs.update(table.meta)
+            elif key == "luminosity_function":  # the table, L in luminosity_unit
+                f["luminosity_function/luminosity"] = np.asarray(mock.lf["L"])
+                f["luminosity_function/luminosity_function"] = np.asarray(mock.lf["phi"])
+            elif key == "obs_mask":
+                f["obs_mask"] = mock.mask
+            elif key == "min_flux" and mock.S_lim_mesh is not None:
+                write_quantity(f, key, mock.S_lim_mesh * FLUX_UNIT)
+            elif key == "sigma_noise":  # a mesh as a dataset, a number as text, as SIMPLE
+                sigma = mock.sigma_noise * mock.unit
+                if np.size(sigma) > 1:
+                    write_quantity(f, key, sigma)
+                else:  # SIMPLE's from_file cannot read a dataset with one value
+                    f.attrs[key] = str(sigma)
+            elif isinstance(value, dict):  # galaxy_selection, run_pk
+                f.create_group(key).attrs.update(value)
+            elif isinstance(value, u.Quantity) and value.size > 1:
+                write_quantity(f, key, value)
+            elif isinstance(value, u.Quantity):
+                f.attrs[key] = str(value)
+            else:  # numbers, booleans, file names
+                f.attrs[key] = value
+        if mock.input_dict.get("min_flux") is None and mock.S_lim is not None:
+            # the flux limit derived from limit_ngal, as SIMPLE's save_to_file writes its
+            # table: SIMPLE derives it only when it selects the galaxies, so it needs it
+            f.attrs["min_flux"] = str(mock.S_lim * FLUX_UNIT)
+        write_quantity(f, "mean_intensity", results["mean_intensity"] * unit["mean_intensity"])
+        for key in MESHES:  # the noise mesh only if there is noise; SIMPLE also reads none
+            if np.ndim(results[key]) == 3:
+                write_quantity(f, key, np.asarray(results[key]) * unit[key])
+    if catalog_filename is not None:
+        save_galaxy_catalog(mock, results, catalog_filename)
+
+
+def from_file(filename, catalog_filename=None):
+    """Load a file of save_to_file or of SIMPLE's save_to_file: returns the
+    mock (simple_jax.mock.LognormalIntensityMock) and a dictionary of the
+    meshes and mean_intensity (and the catalog columns of catalog_filename)
+    in the units of simple_jax.mock. Only load files you trust: text
+    attributes are evaluated with eval, as in SIMPLE."""
+    with h5py.File(filename, "r") as f:
+        d = dict(f.attrs)  # the parameters with one value
+        for key, item in f.items():
+            if key == "astropy_cosmo":
+                table = Table()
+                for name, dataset in item.items():
+                    if dataset.attrs.get("unit") is None:  # SIMPLE's text entries (the name)
+                        continue
+                    value = np.asarray(dataset[()])[None]  # one row
+                    table[name] = value if dataset.attrs["unit"] == "None" else \
+                        u.Quantity(value, dataset.attrs["unit"])
+                table.meta.update(item.attrs)
+                d["cosmology"] = Cosmology.from_format(table, format="astropy.table")
+            elif key == "luminosity_function":
+                d[key] = Table({"L": item["luminosity"][:],
+                                "dn/dL": item["luminosity_function"][:]})
+            elif key in ["galaxy_selection", "run_pk"]:
+                d[key] = dict(item.attrs)
+            elif key == "obs_mask":
+                d[key] = item[()]
+            elif key not in MESHES + ["mean_intensity"] and "unit" in item.attrs:
+                d[key] = read_quantity(item)  # box_size, a min_flux or sigma_noise mesh
+        mock = LognormalIntensityMock(d)
+        unit = units(mock)
+        results = {key: read_quantity(f[key]).to_value(unit[key])
+                   for key in MESHES + ["mean_intensity"] if key in f}
+    if catalog_filename is not None:
+        results.update(read_galaxy_catalog(mock, catalog_filename))
+    return mock, results
+
+
+def save_galaxy_catalog(mock, catalog, filename, galaxy_selection="all"):
+    """Save the catalog columns of `catalog` (what mock.run returns) that
+    SIMPLE's save_to_file saves, of all, the detected or the undetected galaxies."""
+    detected = np.asarray(catalog["detected"])
+    keep = {"all": np.ones(len(detected), bool), "detected": detected,
+            "undetected": ~detected}[galaxy_selection]
+    unit = units(mock)
+    with h5py.File(filename, "w") as f:
+        for key in CATALOG_KEYS:
+            if key not in catalog:
+                continue
+            value = np.asarray(catalog[key])[keep]
+            if key in unit:
+                write_quantity(f, key, value.astype(float) * unit[key])
+            else:  # redshifts, detection and cell indices: no unit
+                f[key] = value
+
+
+def read_galaxy_catalog(mock, filename):
+    """The catalog columns of a file of save_galaxy_catalog or SIMPLE's, in the units of simple_jax.mock."""
+    unit = units(mock)
+    with h5py.File(filename, "r") as f:
+        return {key: read_quantity(f[key]).to_value(unit.get(key, u.one)) if "unit" in f[key].attrs
+                else f[key][()] for key in f if key in CATALOG_KEYS}
+
+
+def save_power_spectra(mock, results, filename):
+    """Add k (mean_k), P0 (monopole) and P2 (quadrupole) of each tracer to the
+    file, as SIMPLE's Pk_multipoles(save=True). The P(k) are those of the
+    maps divided by their mean, in (Mpc/h)^3; the "unit" attribute is, as in
+    SIMPLE, (Mpc/h)^3 times the square of the mean intensity (intensity),
+    1 (n_gal), or the mean intensity (cross)."""
+    Mpch3 = (u.Mpc / mock.astropy_cosmo.h)**3
+    I_mean = float(results["mean_intensity"]) * mock.unit
+    with h5py.File(filename, "a") as f:
+        for tracer in mock.tracers:
+            if tracer in f:  # SIMPLE overwrites a tracer that is in the file
+                del f[tracer]
+            scale = I_mean**2 if tracer.endswith("intensity") else I_mean if "cross" in tracer else 1
+            f[f"{tracer}/mean_k"] = np.asarray(results["k"])
+            for key, P in [("monopole", "_P0"), ("quadrupole", "_P2")]:
+                f[f"{tracer}/{key}"] = np.asarray(results[tracer + P])
+                f[f"{tracer}/{key}"].attrs["unit"] = str(Mpch3 * scale)
+
+
+def read_power_spectra(filename):
+    """k, P0 and P2 of each tracer in a file of save_power_spectra or SIMPLE's Pk_multipoles."""
+    with h5py.File(filename, "r") as f:
+        return {tracer: tuple(f[tracer][key][()] for key in ["mean_k", "monopole", "quadrupole"])
+                for tracer in f}

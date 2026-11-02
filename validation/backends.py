@@ -374,7 +374,8 @@ def run_jax_injected(config, catalog):
     noise_mesh = catalog["noise_mesh"] if config.get("sigma_noise") is not None else None
     results = mock.run(catalog["Position"], catalog["luminosity"], noise_mesh,
                        velocity=catalog["Velocity"])
-    return {key: np.asarray(value) for key, value in results.items()}
+    inputs = ["Position", "Velocity", "luminosity", "noise_mesh"]  # given, not results
+    return {key: np.asarray(value) for key, value in results.items() if key not in inputs}
 
 
 if __name__ == "__main__" and sys.argv[1] == "cpp":
