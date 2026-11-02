@@ -212,7 +212,7 @@ def compare(dir_a, dir_b):
     |mean d| in units of the error of a 50-seed test, std(b) / sqrt(50): it
     says how much a difference could move the tests against the expectation."""
     print(f"{'config':33s} {'output':20s} {'Hotelling p':>11s} {'per-bin p':>9s} "
-          f"{'bias':>7s} {'offset':>8s}")
+          f"{'bias':>8s} {'offset':>8s}")
     for name in CONFIGS:
         a, b = all_lists(dir_a, name), all_lists(dir_b, name)
         if not np.array_equal(a["N_gal"], b["N_gal"]):
@@ -224,13 +224,13 @@ def compare(dir_a, dir_b):
             varies = np.std(d, axis=0) > 0  # bins with a random difference
             offset = np.max(np.abs(d[0, ~varies] / Y[0, ~varies]), initial=0)
             if not varies.any():
-                print(f"{name:33s} {key:20s} {'-':>11s} {'-':>9s} {'-':>7s} {offset:8.1e}")
+                print(f"{name:33s} {key:20s} {'-':>11s} {'-':>9s} {'-':>8s} {offset:8.1e}")
                 continue
             d = d[:, varies]
             zero = np.zeros(d.shape[1])
             bias = np.max(np.abs(d.mean(axis=0)) / (np.std(Y[:, varies], axis=0, ddof=1) / np.sqrt(50)))
             print(f"{name:33s} {key:20s} {stats.hotelling(d, zero)[1]:11.4f} "
-                  f"{stats.per_bin(d, zero)[1]:9.4f} {bias:7.3f} {offset:8.1e}")
+                  f"{stats.per_bin(d, zero)[1]:9.4f} {bias:8.1e} {offset:8.1e}")
 
 
 if __name__ == "__main__":
