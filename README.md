@@ -162,7 +162,7 @@ They are only remade on purpose (`--overwrite`), with a line in
                     config 1; not SIMPLE's tests/input/example_fnu.txt, which differs)
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
                     (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
-                    fixed injected catalog) and
+                    fixed injected catalog, with config 3 and variants of it) and
                     the generator's fields, velocities, catalogs and tables
       generator/    makes references/generator_fields.h5 and generator_catalog.h5
                     from lognormal_galaxies (make_field_reference.py and

@@ -36,13 +36,18 @@ import numpy as np
 PIPELINES = ["reference"]
 GENERATORS = ["cpp", "jax"]
 TRACERS = ["intensity", "n_gal", "cross"]
+SKY_TRACERS = ["sky_subtracted_intensity", "sky_subtracted_cross"]
 I_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.AA)  # specific intensity I_lambda
+I_NU_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.Hz)  # specific intensity I_nu
 
 
 def intensity_unit(config):
     """The unit of a config's intensity results: uK if the map is a brightness
-    temperature (brightness_temperature: True), otherwise I_UNIT."""
-    return u.uK if config.get("brightness_temperature") else I_UNIT
+    temperature (brightness_temperature: True), I_NU_UNIT if the line is
+    given by nu_restframe only (an I_nu map), otherwise I_UNIT."""
+    if config.get("brightness_temperature"):
+        return u.uK
+    return I_UNIT if config.get("lambda_restframe") is not None else I_NU_UNIT
 
 
 def run(config, seed, pipeline="reference", generator="cpp"):
@@ -194,13 +199,17 @@ def run_injected(config, catalog, pipeline="reference"):
     Position      galaxy positions in Mpc/h, shape (N, 3); x is the line of sight
     Velocity      galaxy velocities in km/s, shape (N, 3)
     luminosity    line luminosities in erg/s, shape (N,)
-    noise_mesh    the noise added to the intensity map, in I_UNIT, shape N_mesh
+    noise_mesh    the noise added to the intensity map, in I_UNIT (an I_lambda,
+                  as sigma_noise_64.h5), shape N_mesh; used only if the config
+                  has sigma_noise (an I_nu or T_b map with it stops with a
+                  UnitConversionError, as SIMPLE's run() and the JAX mock do)
 
     Returns a dictionary of numpy arrays: the catalog stage per galaxy
     (cosmo_redshift, flux in erg/s/cm^2, detected, realspace_indices), the
-    meshes (intensity_mesh in I_UNIT, after smoothing and without noise;
-    n_gal_mesh in 1/Mpc^3), mean_intensity in I_UNIT, and k, <tracer>_P0 and
-    <tracer>_P2 as in run(). Only real space (RSD: False) for now.
+    meshes (intensity_mesh in intensity_unit(config), after smoothing and
+    without noise; n_gal_mesh in 1/Mpc^3), mean_intensity in
+    intensity_unit(config), and k, <tracer>_P0 and <tracer>_P2 as in run(),
+    also for the sky-subtracted tracers. Only real space (RSD: False) for now.
     """
     if pipeline == "reference":
         return run_reference_injected(config, catalog)
@@ -233,9 +242,12 @@ def run_reference_injected(config, catalog):
     lim.assign_flux()
     lim.get_galaxy_indices("Position", "realspace_indices")
     lim.apply_selection_function()
-    # the meshes; the given noise replaces get_intensity_noise_cube()
+    # the meshes; the given noise replaces get_intensity_noise_cube() (None
+    # without sigma_noise, as SIMPLE's noise_mesh before run() draws it)
+    unit = intensity_unit(config)
     lim.paint_intensity_mesh(position="Position")
-    lim.noise_mesh = (catalog["noise_mesh"] * I_UNIT).to(lim.mean_intensity)
+    if config.get("sigma_noise") is not None:
+        lim.noise_mesh = (catalog["noise_mesh"] * I_UNIT).to(lim.mean_intensity)
     lim.paint_galaxy_mesh(position="Position")
 
     results = {
@@ -243,11 +255,11 @@ def run_reference_injected(config, catalog):
         "flux": lim.cat["flux"].to_value(u.erg / u.s / u.cm**2),
         "detected": np.asarray(lim.cat["detected"]),
         "realspace_indices": np.asarray(lim.cat["realspace_indices"]),
-        "intensity_mesh": lim.intensity_mesh.to_value(I_UNIT),
+        "intensity_mesh": lim.intensity_mesh.to_value(unit),
         "n_gal_mesh": lim.n_gal_mesh.to_value(u.Mpc**-3),
-        "mean_intensity": lim.mean_intensity.to_value(I_UNIT),
+        "mean_intensity": lim.mean_intensity.to_value(unit),
     }
-    for tracer in TRACERS:
+    for tracer in TRACERS + SKY_TRACERS:
         if lim.run_pk[tracer]:
             k, P0, P2 = lim.Pk_multipoles(tracer=tracer)
             results["k"] = np.asarray(k)
@@ -263,7 +275,8 @@ def run_jax_injected(config, catalog):
 
     assert not config["RSD"], "run_injected does real space only"
     mock = LognormalIntensityMock(config)
-    results = mock.run(catalog["Position"], catalog["luminosity"], catalog["noise_mesh"])
+    noise_mesh = catalog["noise_mesh"] if config.get("sigma_noise") is not None else None
+    results = mock.run(catalog["Position"], catalog["luminosity"], noise_mesh)
     return {key: np.asarray(value) for key, value in results.items()}
 
 
