@@ -104,9 +104,10 @@ environment, `SIMPLE_PYTHON`) makes. The JAX pipeline runs every config;
 it draws the detections of `realspace_probabilistic` with `jax.random`, so
 they differ from SIMPLE's galaxy by galaxy, and only the statistics compare.
 The JAX
-generator has no port of lognormal_galaxies' `compute_pk`, so a config with
-RSD needs the growth rate table f(k) as `f_growth_filename`; `generator_only`
-and `rsd_full` have one.
+generator does not yet make f(k) from the cosmology (`simple_jax.linear_power`
+ports lognormal_galaxies' `compute_pk`, but the generator does not call it
+yet), so a config with RSD needs the growth rate table f(k) as
+`f_growth_filename`; `generator_only` and `rsd_full` have one.
 
 A statistical test runs 50 realizations (the seeds in `validation/seeds.py`)
 and compares them with the expectation or with the stored reference ensemble.
@@ -133,6 +134,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       selection.py       flux-limit selection, as SIMPLE's apply_selection_function
       smoothing.py       Gaussian, top-hat and sky top-hat smoothing of a mesh, as SIMPLE's filters
       gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
+      linear_power.py    the linear P(k) and growth rate f(k) from the cosmology, as lognormal_galaxies' compute_pk
       mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
       lognormal_field.py  the Gaussian modes, the lognormal density field and the velocities, as lognormal_galaxies
       lognormal_catalog.py  the galaxy catalog (Poisson counts per cell, positions within the cells), as lognormal_galaxies
@@ -173,7 +175,9 @@ They are only remade on purpose (`--overwrite`), with a line in
                     the mask, the smooth flux limit, the noise mesh, the min_flux mesh and
                     selection-function table of realspace_probabilistic, and
                     example_fnu.txt (the f(k) of lognormal_galaxies' compute_pk for
-                    config 1; not SIMPLE's tests/input/example_fnu.txt, which differs)
+                    config 1; not SIMPLE's tests/input/example_fnu.txt, which differs),
+                    and compute_pk_mnu0.2_z1.3.txt (compute_pk's own sample P(k),
+                    copied from lognormal_galaxies)
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
                     (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
                     fixed injected catalog, with config 3 and variants of it) and
