@@ -1,8 +1,8 @@
 """Make the stored references of SIMPLE's power spectrum model (pk_3d_model.py).
 
-    python -m validation.make_model_reference [--overwrite]
+    python -m validation.make_model_reference [setup ...] [--overwrite]
 
-For each setup in SETUPS, this runs get_models() of SIMPLE's
+For each setup in SETUPS (or the ones given), this runs get_models() of SIMPLE's
 Power_Spectrum_Model and writes validation/references/pk_model_<setup>.h5
 with, for each tracer in the setup's run_pk,
 
@@ -58,6 +58,10 @@ SETUPS = {
         "galaxy_selection": {"intensity": "detected", "n_gal": "all"},
         "run_pk": {"intensity": True, "n_gal": True, "cross": True,
                    "sky_subtracted_intensity": True, "sky_subtracted_cross": True}}),
+    # config 3 _detected with min_flux as a 3D mesh and a detection
+    # probability p(flux / min_flux): the expected n_bar, I and Poisson noise
+    # of each slice from the mesh and p (SIMPLE #20 and #21)
+    "realspace_probabilistic": ("realspace_probabilistic", {}),
 }
 
 
@@ -138,9 +142,10 @@ def make_model_reference(setup, versions, overwrite=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("setups", nargs="*", default=list(SETUPS), help="setups to make (default: all)")
     parser.add_argument("--overwrite", action="store_true", help="replace existing references")
     args = parser.parse_args()
     versions = code_versions()
     versions.pop("lognormal_galaxies_commit")  # the model does not run the generator
-    for setup in SETUPS:
+    for setup in args.setups:
         make_model_reference(setup, versions, args.overwrite)
