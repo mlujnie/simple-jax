@@ -141,6 +141,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       prepare.py         sky subtraction, noise, slice means and mask applied to the meshes, as SIMPLE's _get_prepared_intensity_mesh and _get_prepared_n_gal_mesh
       pk_model.py        the power spectrum model, as SIMPLE's Power_Spectrum_Model (signal so far)
       mock.py            the pipeline from a galaxy catalog to the power spectra, as SIMPLE's LognormalIntensityMock.run
+      files.py           save and load the mock, its meshes, catalog and P(k) in SIMPLE's file formats
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
