@@ -51,6 +51,7 @@ import itertools
 import os
 
 import numpy as np
+from scipy import stats as scipy_stats
 
 from validation import backends, seeds, stats
 from validation.configs import load_config
@@ -203,6 +204,20 @@ def all_lists(out_dir, config_name):
     return {key: np.concatenate([e[key] for e in ensembles]) for key in ensembles[0].files}
 
 
+def equal_scatter(X, Y):
+    """p-value of the test that the paired outputs X and Y (N x p) have the
+    same variance in every bin (Pitman-Morgan test: var X = var Y if and only
+    if X + Y and X - Y are uncorrelated, so the correlation r of each bin is
+    tested with t = r sqrt(N - 2) / sqrt(1 - r^2), Student's t with N - 2
+    degrees of freedom, exact for Gaussian pairs; Pitman 1939, Biometrika 31,
+    9; Morgan 1939, Biometrika 31, 13). Combined over the bins as in
+    stats.per_bin (Sidak)."""
+    r = np.array([np.corrcoef(x + y, x - y)[0, 1] for x, y in zip(X.T, Y.T)])
+    N = len(X)
+    p_worst = 2 * scipy_stats.t.sf(np.max(np.abs(r) * np.sqrt((N - 2) / (1 - r**2))), N - 2)
+    return -np.expm1(len(r) * np.log1p(-p_worst))
+
+
 def compare(dir_a, dir_b):
     """Paired comparison of two runs with the same generator and seeds, e.g.
     the JAX pipeline (dir_a) and SIMPLE (dir_b): for every config and output,
@@ -213,12 +228,14 @@ def compare(dir_a, dir_b):
     tests and reported as an offset relative to b. "bias" is the largest
     |mean d| in units of the error of a 50-seed test, std(b) / sqrt(50): it
     says how much a difference could move the tests against the expectation.
+    "scatter p" tests that a and b have the same variance in each of these
+    bins (equal_scatter), which the tests of the mean do not check.
     A difference from float32 rounding alone (e.g. n_gal P0 of two pipelines
     that paint the same galaxies) varies a little between realizations, so
     the tests resolve it: p = 0 with a tiny bias (~1e-5) means rounding, not
     a bias of either code."""
     print(f"{'config':33s} {'output':20s} {'Hotelling p':>11s} {'per-bin p':>9s} "
-          f"{'bias':>8s} {'offset':>8s}")
+          f"{'bias':>8s} {'offset':>8s} {'scatter p':>9s}")
     for name in CONFIGS:
         a, b = all_lists(dir_a, name), all_lists(dir_b, name)
         if not np.array_equal(a["N_gal"], b["N_gal"]):
@@ -238,7 +255,8 @@ def compare(dir_a, dir_b):
             n_list = len(seeds.CALIBRATION[0])  # seeds of one test
             bias = np.max(np.abs(d.mean(axis=0)) / (np.std(Y[:, varies], axis=0, ddof=1) / np.sqrt(n_list)))
             print(f"{name:33s} {key:20s} {stats.hotelling(d, zero)[1]:11.4f} "
-                  f"{stats.per_bin(d, zero)[1]:9.4f} {bias:8.1e} {offset:8.1e}")
+                  f"{stats.per_bin(d, zero)[1]:9.4f} {bias:8.1e} {offset:8.1e} "
+                  f"{equal_scatter(X[:, varies], Y[:, varies]):9.4f}")
 
 
 if __name__ == "__main__":
