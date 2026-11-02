@@ -7,7 +7,8 @@ with each config 3 setting (realspace_paper_small_all, _detected, _undetected)
 and with the variants of _detected in make_reference.INJECTION_BRANCHES, which
 reach the branches config 3 does not: single_redshift, a flux limit given as a
 number, an I_nu map and a brightness temperature map (line given by its
-frequency or its wavelength), the sky-subtracted tracers, and RSD. Stored are
+frequency or its wavelength), the sky-subtracted tracers, RSD, limit_ngal,
+and a flux-limit mesh (also with RSD). Stored are
 each galaxy's redshift, flux, detection and cell (and with RSD its RSD
 position, redshift and cell), the intensity and n_gal meshes, and P(k). Nothing is drawn at random, so a pipeline must reproduce these to
 rounding error, without statistics.
@@ -266,16 +267,22 @@ def test_jax_branch_config_reading():
     np.testing.assert_array_equal(lim.flux_limit(np.array([2.0, 2.5])), [5e-18, 5e-18])
 
 
-def test_jax_refuses_what_is_not_translated():
-    # The JAX mock stops on what it does not translate yet, instead of
-    # ignoring it, and on a noise sigma in another unit than the map, as SIMPLE does
+def test_jax_refuses_what_is_not_translated(tmp_path):
+    # The JAX mock stops on what it does not translate, instead of ignoring
+    # it (limit_ngal as a table of z, a flux-limit mesh given as an array),
+    # on a flux-limit mesh of another shape than N_mesh (as SIMPLE asserts),
+    # and on a noise sigma in another unit than the map, as SIMPLE does
     mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
     detected = load_config(INJECTION_CONFIGS[1])
-    for changes in [{"limit_ngal": "1e-3 / u.Mpc**3"},
-                    {"selection_function": "inputs/selection_function.csv"},
-                    {"min_flux": load_config("realspace_probabilistic")["min_flux"]}]:
+    for changes in [{"min_flux": None, "limit_ngal": detected["min_flux"]},  # any file
+                    {"min_flux": np.full((64, 64, 64), 5e-18) * u.erg / u.s / u.cm**2}]:
         with pytest.raises(NotImplementedError):
             mock.LognormalIntensityMock(dict(detected, **changes))
+    with h5py.File(tmp_path / "min_flux.h5", "w") as f:
+        f["min_flux"] = np.full((64, 64, 32), 5e-18)
+        f["min_flux"].attrs["unit"] = "erg / (s cm2)"
+    with pytest.raises(ValueError, match="min_flux"):
+        mock.LognormalIntensityMock(dict(detected, min_flux=str(tmp_path / "min_flux.h5")))
     with pytest.raises(u.UnitConversionError):  # sigma_noise is an I_lambda, the map a T_b
         mock.LognormalIntensityMock(dict(detected, brightness_temperature=True))
 
@@ -287,3 +294,99 @@ def test_reference_refuses_noise_in_another_unit():
     catalog, _ = load_injection()
     with pytest.raises(u.UnitConversionError):
         backends.run_injected(dict(load_config(INJECTION_CONFIGS[1]), brightness_temperature=True), catalog)
+
+
+def test_jax_selection_reading():
+    # What the JAX mock reads and derives for the selections of
+    # realspace_limit_ngal and realspace_probabilistic, against
+    # validation/intensity.py, which does not use the JAX code:
+    # - limit_ngal: one S_lim with mean n(>4 pi D_L^2 S_lim) = limit_ngal.
+    #   intensity.flux_limit averages over the box, SIMPLE and the JAX mock
+    #   over the slice centres, which moves S_lim by about 3e-6
+    # - min_flux mesh: S_lim per cell from the HDF5 file, and the expected
+    #   n_bar of each slice from the mesh and p(r). intensity.line_weights
+    #   averages over 32 points per slice, the mock (as SIMPLE) takes the
+    #   slice centre: they differ by 3.7e-6 (3.6e-8 if line_weights also
+    #   takes the slice centres)
+    # - selection_function is read only with a mesh, as SIMPLE uses it only then
+    mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
+    from validation import intensity
+    config = load_config("realspace_limit_ngal")
+    cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
+    lim = mock.LognormalIntensityMock(config)
+    np.testing.assert_allclose(lim.S_lim, intensity.flux_limit(config, cosmo)(2.0), rtol=1e-5)
+    assert lim.S_lim_table is None and lim.S_lim_mesh is None
+    # min_flux wins over limit_ngal, as in SIMPLE
+    lim = mock.LognormalIntensityMock(dict(config, min_flux="5e-18 * u.erg / u.s / u.cm**2"))
+    assert lim.S_lim == 5e-18
+
+    config = load_config("realspace_probabilistic")
+    lim = mock.LognormalIntensityMock(config)
+    with h5py.File(config["min_flux"], "r") as f:
+        assert f["min_flux"].attrs["unit"] == "erg / (s cm2)"
+        np.testing.assert_array_equal(lim.S_lim_mesh, f["min_flux"][:])
+    table = Table.read(config["selection_function"], format="csv")
+    np.testing.assert_array_equal(lim.p_table, (table["flux_ratio"], table["p"]))
+    n_bar = lim.mesh_n_bar(lim.slice_redshifts()) * cosmo.h**-3  # (Mpc/h)^-3 = h^-3 Mpc^-3, as line_weights
+    np.testing.assert_allclose(n_bar, intensity.line_weights(config)["n_bar"], rtol=1e-5)
+    without_mesh = dict(load_config(INJECTION_CONFIGS[1]), selection_function=config["selection_function"])
+    assert mock.LognormalIntensityMock(without_mesh).p_table is None
+
+
+def test_jax_mesh_n_bar_shortcut():
+    # A flux-limit mesh that is the same in every cell of a slice gives the
+    # same expected n_bar with one cell per slice (the mock's shortcut) as
+    # with all cells; a mesh that differs across a slice is averaged over its cells
+    mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
+    from simple_jax import mean_intensity
+    lim = mock.LognormalIntensityMock(load_config("realspace_probabilistic"))
+    z = np.array([2.1, 2.2, 2.3])
+    lim.S_lim_mesh = np.array([3e-18, 5e-18, 8e-18])[:, None, None] * np.ones((3, 4, 5))
+    full = np.asarray(mean_intensity.mesh_mean_per_slice(z, lim.S_lim_mesh, "n_gal", "detected", lim.lf,
+                                                         lim.cosmo, *lim.thresholds))
+    np.testing.assert_allclose(lim.mesh_n_bar(z), full, rtol=1e-12)
+    lim.S_lim_mesh[1, 0, 0] = 1e-17  # one cell of the second slice changes, and only its n_bar
+    changed = np.asarray(lim.mesh_n_bar(z))
+    np.testing.assert_allclose(changed[[0, 2]], full[[0, 2]], rtol=1e-12)
+    one_cell = mean_intensity.mesh_mean_per_slice(z[1:2], np.full((1, 1, 1), 1e-17), "n_gal",
+                                                  "detected", lim.lf, lim.cosmo, *lim.thresholds)
+    np.testing.assert_allclose(changed[1], (19 * full[1] + one_cell[0]) / 20, rtol=1e-12)
+
+
+def test_jax_probabilistic_detection():
+    # With realspace_probabilistic's mesh and detection probability p(r) on
+    # the injected catalog, the JAX mock detects a galaxy with flux r S_lim
+    # (S_lim of its cell; its RSD cell with RSD) with probability p(r),
+    # drawn from the seed: the same detections for the same seed, others for
+    # another, and as many as sum p(r) within 4 standard deviations, also in
+    # bins of p. SIMPLE draws with numpy's global generator, so the draws
+    # cannot be compared galaxy by galaxy; the statistical tests compare the
+    # P(k) (test_realspace.py on realspace_probabilistic, --pipeline jax).
+    mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
+    import jax
+    from simple_jax import catalog as catalog_stage, selection
+    with h5py.File(reference_file("injection"), "r") as f:
+        catalog = {key: f["catalog"][key][()] for key in f["catalog"]}
+    config = dict(load_config(INJECTION_CONFIGS[1]), **{
+        key: load_config("realspace_probabilistic")[key] for key in ("min_flux", "selection_function")})
+    for rsd in (False, True):
+        lim = mock.LognormalIntensityMock(dict(config, RSD=rsd))
+        cat = lim.catalog(catalog["Position"], catalog["luminosity"], catalog["Velocity"], seed=7)
+        i, j, k = np.asarray(lim.indices(cat)).T
+        p = np.interp(np.asarray(cat["flux"]) / lim.S_lim_mesh[i, j, k], *lim.p_table, left=0, right=1)
+        detected = np.asarray(cat["detected"])
+        # drawn with the selection key, fold_in(key(seed), SELECTION_STAGE)
+        key = jax.random.fold_in(jax.random.key(7), catalog_stage.SELECTION_STAGE)
+        np.testing.assert_array_equal(detected, selection.detected_probabilistic(
+            key, cat["flux"] / lim.S_lim_mesh[i, j, k], *lim.p_table))
+        for in_bin in [p < 1 / 3, (p >= 1 / 3) & (p < 2 / 3), p >= 2 / 3, p >= 0]:
+            expected, variance = p[in_bin].sum(), (p * (1 - p))[in_bin].sum()
+            assert variance > 50  # a few hundred galaxies with 0 < p < 1 in each bin
+            assert abs(detected[in_bin].sum() - expected) < 4 * np.sqrt(variance)
+        assert np.all(detected[p == 0] == 0) and np.all(detected[p == 1] == 1)
+        again = lim.catalog(catalog["Position"], catalog["luminosity"], catalog["Velocity"], seed=7)
+        np.testing.assert_array_equal(again["detected"], detected)
+        other = lim.catalog(catalog["Position"], catalog["luminosity"], catalog["Velocity"], seed=8)
+        assert np.any(np.asarray(other["detected"]) != detected)
+    with pytest.raises(ValueError, match="seed"):  # the detections are drawn
+        lim.run(catalog["Position"], catalog["luminosity"], catalog["noise_mesh"], velocity=catalog["Velocity"])

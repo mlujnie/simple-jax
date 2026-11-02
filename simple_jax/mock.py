@@ -1,6 +1,7 @@
 """The JAX pipeline from a galaxy catalog to the power spectra, as SIMPLE
 18264e6's LognormalIntensityMock.run (simple/simple.py) after the lognormal
-catalog is made (RSD as SIMPLE a064a48). It chains the simple_jax modules:
+catalog is made (RSD, limit_ngal and the min_flux mesh as SIMPLE a064a48).
+It chains the simple_jax modules:
 
     1. catalog stage (catalog): each galaxy's redshift z along the line of
        sight (z_mid for all with single_redshift), luminosity L (drawn, or
@@ -10,7 +11,15 @@ catalog is made (RSD as SIMPLE a064a48). It chains the simple_jax modules:
        its observed redshift (1 + z)(1 + v_x / c) - 1 (RSD_redshift, which
        nothing else uses, as in SIMPLE)
     2. selection (selection): detected if the flux is above the flux limit
-       S_lim(z), for S_lim a table of z or a number
+       S_lim: a table of S_lim(z), a number, or a 3D mesh with one S_lim per
+       cell (the galaxy's cell, its RSD cell with RSD, as in SIMPLE). With a
+       mesh and a selection_function table p(r), a galaxy is detected with
+       probability p(flux / S_lim), drawn with jax.random from the seed
+       (stage catalog.SELECTION_STAGE); SIMPLE ignores selection_function
+       without a mesh, and so does this. Without min_flux, limit_ngal (a
+       target density of detected galaxies, a number) gives one S_lim for
+       the box: selection.flux_limit_for_mean_density over the slice
+       redshifts, as SIMPLE does
     3. meshes (painting, smoothing): the intensity of the selected galaxies,
        smoothed, and their number density n_gal, painted in the galaxies'
        cells, the RSD cells with RSD. The redshift of the intensity weight
@@ -19,7 +28,10 @@ catalog is made (RSD as SIMPLE a064a48). It chains the simple_jax modules:
        temperature T_b (brightness_temperature: True), see painting
     4. means (noise.slice_redshifts, mean_intensity): the expected mean
        intensity I_mean and the expected n_bar(z) of each slice (all at z_mid
-       with single_redshift)
+       with single_redshift). With a min_flux mesh, n_bar(z) is the expected
+       mean of each slice from the mesh and p(r) (mesh_mean_per_slice, as
+       SIMPLE since #21), but I_mean is the measured mean of the intensity
+       mesh, as SIMPLE's mean_intensity (use_mesh_means=True)
     5. noise (noise): the pixel noise, drawn or given
     6. power spectra (prepare, power_spectrum): the prepared maps and P0, P2
        of each tracer in run_pk, the sky-subtracted ones with the sky
@@ -34,12 +46,12 @@ density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
 weight with L = rho_L and V_cell = 1 Mpc^3, as in SIMPLE's
 intensity_per_luminosity_density.
 
-Not translated yet (raise NotImplementedError): limit_ngal, a
-probabilistic selection_function and a min_flux mesh. Of the input forms
-SIMPLE takes, only those of the validation configs are read: the cosmology,
-luminosity function, mask, flux limit S_lim(z) and pixel noise sigma from
-files (ECSV, CSV, HDF5, ECSV and an HDF5 mesh), the flux limit also as a
-number, the mask, flux limit and noise optional, and kmin, kmax and nkbin given.
+Of the input forms SIMPLE takes, only those of the validation configs are
+read: the cosmology, luminosity function, mask, flux limit S_lim(z) or
+S_lim mesh, selection_function and pixel noise sigma from files (ECSV, CSV,
+HDF5, ECSV or HDF5, CSV and HDF5), the flux limit also as a number,
+limit_ngal as a number (not as a table of z: NotImplementedError), the
+mask, flux limit and noise optional, and kmin, kmax and nkbin given.
 
 Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3,
 velocities in km/s, luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in 1/Mpc^3, and the
@@ -65,7 +77,6 @@ import jax.numpy as jnp  # noqa: E402
 I_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.AA)
 I_NU_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.Hz)
 FLUX_UNIT = u.erg / u.s / u.cm**2
-NOT_TRANSLATED = ["limit_ngal", "selection_function"]
 TRACERS = ["intensity", "n_gal", "cross", "sky_subtracted_intensity", "sky_subtracted_cross"]
 
 
@@ -90,9 +101,6 @@ class LognormalIntensityMock:
 
     def __init__(self, input_dict):
         d = dict(input_dict)
-        for key in NOT_TRANSLATED:
-            if d.get(key) is not None:
-                raise NotImplementedError(f"{key} is not translated to JAX yet")
 
         # cosmology from an ECSV file
         astropy_cosmo = Cosmology.read(d["cosmology"], format="ascii.ecsv")
@@ -123,23 +131,44 @@ class LognormalIntensityMock:
             table["L"], table["dn/dL"], Lmin, Lmax, L_unit.to_value(u.erg / u.s))
 
         # flux limit: None, a number in erg/s/cm^2 (a flux, as SIMPLE needs),
-        # or an ECSV table of S_lim(z) in erg/s/cm^2, sorted by z as SIMPLE's
-        # interp1d sorts it. Beyond the table S_lim is that at its smallest or
-        # largest z; SIMPLE takes the first or last row, which differs only for
-        # an unsorted table (no config has one)
-        self.S_lim, self.S_lim_table = None, None
-        if isinstance(d.get("min_flux"), str):
-            if h5py.is_hdf5(d["min_flux"]):
-                raise NotImplementedError("min_flux as a mesh is not translated to JAX yet")
+        # an ECSV table of S_lim(z) in erg/s/cm^2, sorted by z as SIMPLE's
+        # interp1d sorts it, or an HDF5 mesh of S_lim per cell. Beyond the
+        # table S_lim is that at its smallest or largest z; SIMPLE takes the
+        # first or last row, which differs only for an unsorted table (no
+        # config has one)
+        self.S_lim, self.S_lim_table, self.S_lim_mesh = None, None, None
+        if isinstance(d.get("min_flux"), str) and h5py.is_hdf5(d["min_flux"]):
+            with h5py.File(d["min_flux"], "r") as f:
+                S_lim = f["min_flux"][:] * u.Unit(f["min_flux"].attrs["unit"])
+            self.S_lim_mesh = S_lim.to_value(FLUX_UNIT)
+            if self.S_lim_mesh.shape != self.N_mesh:  # as SIMPLE asserts
+                raise ValueError(f"min_flux has shape {self.S_lim_mesh.shape}, not N_mesh = {self.N_mesh}")
+        elif isinstance(d.get("min_flux"), str):
             table = Table.read(d["min_flux"], format="ascii.ecsv")
             order = np.argsort(table["redshift"])
             self.S_lim_table = (table["redshift"].data[order],
                                 table["min_flux"].quantity[order].to_value(FLUX_UNIT))
         elif d.get("min_flux") is not None:
             if np.size(d["min_flux"]) > 1:
-                raise NotImplementedError("min_flux as a mesh is not translated to JAX yet")
+                raise NotImplementedError("min_flux as an array: give the mesh as an HDF5 file")
             self.S_lim = float(u.Quantity(d["min_flux"]).to_value(FLUX_UNIT))
+        elif d.get("limit_ngal") is not None:  # SIMPLE uses min_flux if both are given
+            if isinstance(d["limit_ngal"], str):
+                raise NotImplementedError("limit_ngal as a table of redshift is not translated to JAX")
+            n_lim = u.Quantity(d["limit_ngal"]).to_value(u.Mpc**-3)
+            self.S_lim = float(selection.flux_limit_for_mean_density(n_lim, self.slice_redshifts(),
+                                                                     self.lf, self.cosmo))
         self.galaxy_selection = d["galaxy_selection"]
+
+        # detection probability p(r) of a galaxy with flux r S_lim, used only
+        # with a mesh (as in SIMPLE): the CSV table, sorted by r, and its
+        # thresholds r_g with weights w_g for the expected means
+        self.p_table, self.thresholds = None, (jnp.ones(1), jnp.ones(1))
+        if d.get("selection_function") is not None and self.S_lim_mesh is not None:
+            table = Table.read(d["selection_function"], format="csv")
+            order = np.argsort(table["flux_ratio"])
+            self.p_table = (table["flux_ratio"].data[order], table["p"].data[order])
+            self.thresholds = mean_intensity.detection_thresholds(*self.p_table)
 
         # the line, by its rest wavelength lambda_0 (AA) or, if that is not
         # given, its rest frequency nu_0 (Hz), and the map: I_lambda (lambda_0
@@ -190,6 +219,13 @@ class LognormalIntensityMock:
                                 for key in ("kmin", "kmax")]
         self.nkbin = int(d["nkbin"])
 
+    def slice_redshifts(self):
+        """The redshift of each slice along the line of sight (SIMPLE's
+        redshift_mesh_axis): z_mid in every slice with single_redshift."""
+        if self.single_redshift:
+            return jnp.full(self.N_mesh[0], self.z_mid)
+        return noise.slice_redshifts(self.z_mid, self.box_size[0], self.N_mesh[0], self.cosmo)
+
     def flux_limit(self, z):
         """S_lim at redshifts z in erg/s/cm^2: the number, or the table's,
         constant beyond its ends; None without a flux limit."""
@@ -208,29 +244,44 @@ class LognormalIntensityMock:
             return painting.intensity_lambda(L, z, self.lambda_0, V_cell, self.cosmo)
         return painting.intensity_nu(L, z, self.nu_0, V_cell, self.cosmo)
 
-    def catalog(self, position, luminosity, velocity=None):
+    def catalog(self, position, luminosity, velocity=None, seed=None):
         """Steps 1-2 for galaxies at `position` (N, 3) with `luminosity` (N,)
         and, with RSD, `velocity` (N, 3): their redshift, flux, cell and
-        detection, and with RSD their RSD position, redshift and cell."""
+        detection, and with RSD their RSD position, redshift and cell. The
+        seed is needed only for a detection probability (selection_function)."""
         position = jnp.asarray(position, dtype=float)
         if self.single_redshift:  # as SIMPLE's assign_single_redshift
             z = jnp.full(len(position), self.z_mid)
         else:
             z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box_size[0],
                                               self.N_mesh[0], self.cosmo)
-        flux = catalog.flux(luminosity, z, self.cosmo)
-        S_lim = self.flux_limit(z)
-        detected = jnp.ones(len(z), bool) if S_lim is None else selection.detected(flux, S_lim)
-        results = {"cosmo_redshift": z, "flux": flux, "detected": detected,
+        results = {"cosmo_redshift": z, "flux": catalog.flux(luminosity, z, self.cosmo),
                    "realspace_indices": catalog.cell_indices(position, self.N_mesh, self.box_size)}
-        if self.RSD:  # move each galaxy along x by its velocity; z, flux and detection stay
+        if self.RSD:  # move each galaxy along x by its velocity; z and flux stay
             x_RSD, z_RSD = catalog.rsd(position[:, 0], jnp.asarray(velocity, dtype=float)[:, 0],
                                        z, self.cosmo)
             results["RSD_Position"] = position.at[:, 0].set(x_RSD)
             results["RSD_redshift"] = z_RSD
             results["RSD_indices"] = catalog.cell_indices(results["RSD_Position"], self.N_mesh,
                                                           self.box_size)
+        results["detected"] = self.detect(results, seed)
         return results
+
+    def detect(self, cat, seed=None):
+        """Step 2: whether each galaxy of the catalog is detected (see the
+        module docstring). A mesh's S_lim is that of the cell the galaxy is
+        painted in, its RSD cell with RSD, as in SIMPLE."""
+        flux = cat["flux"]
+        if self.S_lim_mesh is None:
+            S_lim = self.flux_limit(cat["cosmo_redshift"])  # S_lim at the real-space z
+            return jnp.ones(len(flux), bool) if S_lim is None else selection.detected(flux, S_lim)
+        S_lim = selection.flux_limit_in_cell(self.S_lim_mesh, self.indices(cat))
+        if self.p_table is None:
+            return selection.detected(flux, S_lim)
+        if seed is None:
+            raise ValueError("a detection probability (selection_function) needs a seed")
+        key = jax.random.fold_in(jax.random.key(seed), catalog.SELECTION_STAGE)
+        return selection.detected_probabilistic(key, flux / S_lim, *self.p_table)
 
     def indices(self, cat):
         """The cells the maps are painted in: the RSD cells with RSD, else the real-space ones."""
@@ -250,13 +301,13 @@ class LognormalIntensityMock:
         n_gal = jnp.broadcast_to(self.selected(cat, "n_gal") / self.V_cell, (len(luminosity),))
         return I, painting.paint(self.indices(cat), n_gal, self.N_mesh)
 
-    def means(self):
+    def means(self, I):
         """Step 4: I_mean in self.unit, the mean over the slices of the expected
-        intensity, and the expected n_bar (1/Mpc^3) of each slice."""
-        if self.single_redshift:  # as SIMPLE's redshift_mesh_axis
-            z = jnp.full(self.N_mesh[0], self.z_mid)
-        else:
-            z = noise.slice_redshifts(self.z_mid, self.box_size[0], self.N_mesh[0], self.cosmo)
+        intensity (with a min_flux mesh the mean of the intensity mesh I), and
+        the expected n_bar (1/Mpc^3) of each slice."""
+        z = self.slice_redshifts()
+        if self.S_lim_mesh is not None:
+            return jnp.mean(I), self.mesh_n_bar(z)
         S_lim = self.flux_limit(z)
         rho_L = mean_intensity.luminosity_density(z, self.galaxy_selection["intensity"],
                                                   self.lf, self.cosmo, S_lim)  # erg/s/Mpc^3
@@ -264,6 +315,16 @@ class LognormalIntensityMock:
         n_bar = mean_intensity.mean_per_redshift(z, "n_gal", self.galaxy_selection["n_gal"],
                                                  self.lf, self.cosmo, S_lim)
         return jnp.mean(I), n_bar
+
+    def mesh_n_bar(self, z):
+        """The expected n_bar (1/Mpc^3) of each slice, at the slice redshifts z,
+        for the min_flux mesh and p(r): the mean over the slice's cells (one
+        cell if they are all the same, which gives the same and is faster)."""
+        S_lim = self.S_lim_mesh
+        if np.all(S_lim == S_lim[:, :1, :1]):
+            S_lim = S_lim[:, :1, :1]
+        return mean_intensity.mesh_mean_per_slice(z, S_lim, "n_gal", self.galaxy_selection["n_gal"],
+                                                  self.lf, self.cosmo, *self.thresholds)
 
     def noise_cube(self, seed, I_mean):
         """Step 5: the drawn noise cube in units of I_mean (I_mean in self.unit);
@@ -282,20 +343,22 @@ class LognormalIntensityMock:
     def run(self, position, luminosity=None, noise_mesh=None, seed=None, velocity=None):
         """All steps for galaxies at `position` (N, 3), moving with `velocity`
         (N, 3; needed with RSD only). The luminosities (erg/s) and the noise
-        mesh (self.unit) are drawn with `seed` unless given.
+        mesh (self.unit) are drawn with `seed` unless given, and so are the
+        detections with a detection probability.
         Returns a dictionary of JAX arrays: the catalog() entries,
         intensity_mesh (self.unit, smoothed, without noise), n_gal_mesh
         (1/Mpc^3), mean_intensity (self.unit), k and <tracer>_P0, _P2."""
-        if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None):
-            raise ValueError("run needs a seed to draw the luminosities or the noise")
+        if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None
+                             or self.p_table is not None):
+            raise ValueError("run needs a seed to draw the luminosities, the noise or the detections")
         if self.RSD and velocity is None:
             raise ValueError("run needs the velocities with RSD")
         if luminosity is None:
             luminosity = self.luminosities(seed, len(position))
         luminosity = jnp.asarray(luminosity, dtype=float)
-        results = self.catalog(position, luminosity, velocity)
+        results = self.catalog(position, luminosity, velocity, seed)
         I, n_gal = self.meshes(results, luminosity)
-        I_mean, n_bar = self.means()
+        I_mean, n_bar = self.means(I)
         noise_I = self.noise_cube(seed, I_mean) if noise_mesh is None else noise_mesh / I_mean
         results.update(intensity_mesh=I, n_gal_mesh=n_gal, mean_intensity=I_mean)
         results.update(power_spectra(I, n_gal, noise_I, I_mean, n_bar, self.mask, self.box_size,

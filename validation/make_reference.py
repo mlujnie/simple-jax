@@ -46,6 +46,7 @@ INJECTION_CONFIGS = ["realspace_paper_small_all", "realspace_paper_small_detecte
 DETECTED = "realspace_paper_small_detected"
 NU_0 = "2.4660677486488925e15 * u.Hz"  # Lyman alpha, c / 1215.67 AA
 DNU = "1055.48 * u.GHz"  # dlambda = 5.41 AA at the box's redshift, as a frequency width
+MIN_FLUX_MESH = "inputs/min_flux_mesh_64.h5"  # relative to the validation folder, as in the configs
 INJECTION_BRANCHES = {
     "detected_single_redshift": {"single_redshift": True},
     # about S_lim of the table at the box's redshift (4.997e-18), in every slice
@@ -64,6 +65,14 @@ INJECTION_BRANCHES = {
     # galaxies by 2.9 Mpc/h rms along x, so 29% change cell), wrapped into
     # the box at its ends (85 galaxies)
     "detected_rsd": {"RSD": True},
+    # a target density of detected galaxies instead of the flux-limit table
+    # (realspace_limit_ngal's), so one flux limit for the box
+    "detected_limit_ngal": {"min_flux": None, "limit_ngal": "4e-3 / u.Mpc**3"},
+    # realspace_probabilistic's flux-limit mesh (the same in every cell of a
+    # slice) without its detection probability, so a hard limit per cell; and
+    # with RSD, where SIMPLE takes the limit of the galaxy's RSD cell
+    "detected_min_flux_mesh": {"min_flux": MIN_FLUX_MESH},
+    "detected_min_flux_mesh_rsd": {"min_flux": MIN_FLUX_MESH, "RSD": True},
 }
 INJECTION_N_GAL = 20000
 INJECTION_SEED = 1000  # outside the seed lists of seeds.py (1-150)
@@ -74,7 +83,9 @@ def injection_config(name):
     if name in INJECTION_CONFIGS:
         return load_config(name)
     config = dict(load_config(DETECTED), **INJECTION_BRANCHES[name])
-    return {key: value for key, value in config.items() if value is not None}
+    # a file name starting with "inputs/" is relative to the validation folder, as in load_config
+    return {key: os.path.join(VALIDATION_DIR, value) if str(value).startswith("inputs/") else value
+            for key, value in config.items() if value is not None}
 
 
 def git_commit(path):

@@ -151,8 +151,10 @@ def intensity_shot_noise_per_slice(I_over_mean, rho_L, rho_L2):
     second moments of the luminosity function, int L^m phi dL, of the
     galaxies in the map) in Mpc^-3 times a luminosity unit to the m.
     SIMPLE computes X(z)^2 rho_L2 / <I>^2, where I(z) = X(z) rho_L; this is
-    the same as (I(z) / <I>)^2 rho_L2 / rho_L^2, which needs no line factor X."""
-    return I_over_mean**2 * rho_L2 / rho_L**2
+    the same as (I(z) / <I>)^2 rho_L2 / rho_L^2, which needs no line factor X.
+    A slice without galaxies in the map (rho_L = rho_L2 = I = 0) gives 0, as
+    in SIMPLE, not 0/0: rho_L = 0 is replaced by 1 in the denominator."""
+    return I_over_mean**2 * rho_L2 / jnp.where(rho_L > 0, rho_L, 1.0)**2
 
 
 def common_selection(selection_I, selection_g):
