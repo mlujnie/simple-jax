@@ -61,8 +61,8 @@ INJECTION_BRANCHES = {
     "detected_brightness_temperature": {"brightness_temperature": True, "sigma_noise": None},
     "detected_sky_subtracted": {"run_pk": dict.fromkeys(backends.TRACERS + backends.SKY_TRACERS, True)},
     # the maps painted at the RSD positions (the catalog's velocities move the
-    # galaxies by about 2.8 Mpc/h rms along x, a third of a cell), wrapped
-    # into the box at its ends
+    # galaxies by 2.9 Mpc/h rms along x, so 29% change cell), wrapped into
+    # the box at its ends (85 galaxies)
     "detected_rsd": {"RSD": True},
 }
 INJECTION_N_GAL = 20000

@@ -95,7 +95,7 @@ that a compiled package was built against an older numpy; they are harmless.
     pytest -m statistical --pipeline jax --generator jax           # in the JAX environment
     SIMPLE_PYTHON=/path/to/simple-env/bin/python pytest -m statistical --pipeline jax
 
-The last line runs SIMPLE (in its Python 3.8 environment) on catalogs of the
+The third line runs SIMPLE (in its Python 3.8 environment) on catalogs of the
 JAX generator. `SIMPLE_JAX_PYTHON` is the Python of the second environment
 above, the one with `pip install -e ".[jax]"` of this same folder. The next
 two lines run SIMPLE-JAX in that environment, on catalogs of the JAX
