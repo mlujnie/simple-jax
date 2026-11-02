@@ -10,7 +10,12 @@ over [Lmin, Lmax] (all galaxies), [L_lim, Lmax] (detected) or [Lmin, L_lim]
 (undetected), L_lim = 4 pi D_L(z)^2 min_flux(z), by the trapezoid rule on
 10^4 luminosities spaced evenly in log L (10^5 for n_bar of all galaxies),
 with phi the table interpolated linearly in log L and log phi. When min_flux
-is a 3D mesh, both return the mean of the painted mesh in each slice.
+is a 3D mesh, both return the mean of the painted mesh in each slice
+(slice_means), or, with use_mesh_means=False in SIMPLE (the model, and the
+mock's n_gal map since SIMPLE #21), the expected mean of each slice: the
+integrals for each cell's limit, with the detection probability p(r) of a
+galaxy whose flux is r times that limit, averaged over the cells
+(mesh_numpy_copy, a copy of SIMPLE a064a48's mean_selected_luminosity_moment).
 
 SIMPLE needs Python 3.8 and JAX a recent Python, so the two never run
 together. Each is compared instead with numpy_copy, a copy of SIMPLE fb42ed3's
@@ -26,7 +31,7 @@ import numpy as np
 import pytest
 from astropy.cosmology import Cosmology
 from astropy.table import Table
-from scipy.integrate import trapezoid
+from scipy.integrate import cumulative_trapezoid, trapezoid
 from scipy.interpolate import interp1d
 
 from validation.backends import I_UNIT
@@ -160,6 +165,128 @@ def test_slice_means_for_a_flux_limit_mesh(code):
         np.testing.assert_allclose(result, expected[tracer], rtol=1e-12)
 
 
+def mesh_inputs():
+    """A min_flux mesh at the slice redshifts Z, 3 x 2 cells per slice, in
+    erg/s/cm^2, and realspace_probabilistic's detection probability table.
+    Slice 0 is the same in every cell, slice 1 has two equal rows (SIMPLE
+    integrates each distinct limit once), and slice 2 has a cell whose limit
+    is below Lmin even at r = 0.5 (all galaxies detected) and one above Lmax
+    (none detected); the other limits are spread around config 3's flux limit."""
+    S = 10 ** np.random.default_rng(2).uniform(-17.5, -16.5, size=(len(Z), 3, 2))
+    S[0], S[1, 1], S[2, 0] = 1e-17, S[1, 0], [1e-19, 1e-5]
+    table = Table.read(load_config("realspace_probabilistic")["selection_function"], format="csv")
+    return S, table
+
+
+def mesh_numpy_copy(L_lim, selection, moment):
+    """SIMPLE a064a48's mean_selected_luminosity_moment of each slice for the
+    cells' luminosity limits L_lim (shape (len(Z), 3, 2), in config 3's
+    luminosity unit), in Mpc^-3 times that unit to the moment."""
+    _, _, L_table, phi_table, Lmin, Lmax, _, _ = inputs("config 3")
+    log_phi = interp1d(np.log10(L_table), np.log10(phi_table), fill_value="extrapolate")
+    Lmax = Lmax if np.isfinite(Lmax) else 1e10 * Lmin
+    Ls = np.logspace(np.log10(Lmin), np.log10(Lmax), 100001)
+    running = cumulative_trapezoid(10 ** log_phi(np.log10(Ls)) * Ls**moment, Ls, initial=0)
+    table = mesh_inputs()[1]
+    r = np.linspace(table["flux_ratio"][0], table["flux_ratio"][-1], 3001)
+    p = interp1d(table["flux_ratio"], table["p"])(r)
+    r_g, w_g = np.r_[r[0], (r[1:] + r[:-1]) / 2, r[-1]], np.r_[p[0], np.diff(p), 1 - p[-1]]
+    detected = np.array([np.mean([w_g @ (running[-1] - np.interp(np.log(r_g * L), np.log(Ls), running))
+                                  for L in L_slice.ravel()]) for L_slice in L_lim])
+    return detected if selection == "detected" else running[-1] - detected
+
+
+def mesh_luminosity_limits():
+    """4 pi D_L(Z)^2 S_lim of each cell of mesh_inputs, in config 3's luminosity unit."""
+    _, unit, _, _, _, _, cosmo, _ = inputs("config 3")
+    D_L = cosmo.luminosity_distance(Z).to_value(u.cm)[:, None, None]
+    return 4 * np.pi * D_L**2 * mesh_inputs()[0] / unit
+
+
+def mesh_mean_numpy_copy(tracer, selection):
+    """SIMPLE's expected n_bar (Mpc^-3) or I (I_UNIT) of each slice for mesh_inputs."""
+    if selection == "all":  # the mesh does not matter
+        return numpy_copy("config 3", tracer, "all")
+    config, unit, _, _, _, _, cosmo, _ = inputs("config 3")
+    if tracer == "n_gal":
+        return mesh_numpy_copy(mesh_luminosity_limits(), selection, 0)
+    rho_L = mesh_numpy_copy(mesh_luminosity_limits(), selection, 1) * unit * u.erg / u.s / u.Mpc**3
+    lambda_0 = evaluate(config["lambda_restframe"])
+    return (const.c * rho_L / (4 * np.pi * u.sr * lambda_0 * cosmo.H(Z) * (1 + Z)**2)).to_value(I_UNIT)
+
+
+def mesh_mock():
+    """config 3 _detected in SIMPLE with mesh_inputs (N_mesh = its shape)."""
+    simple = pytest.importorskip("simple.simple")
+    S, _ = mesh_inputs()
+    config = load_config("realspace_paper_small_detected")
+    del config["obs_mask"], config["sigma_noise"]  # 64^3 meshes; not used here
+    config = dict(config, seed_lognormal=1,
+                  N_mesh=list(S.shape), min_flux=S * u.erg / u.s / u.cm**2,
+                  selection_function=load_config("realspace_probabilistic")["selection_function"])
+    return simple.LognormalIntensityMock(config)
+
+
+def jax_mesh_inputs():
+    """simple_jax.mean_intensity, the luminosity function, cosmology and
+    detection thresholds of mesh_inputs; skips without JAX."""
+    mean_intensity = pytest.importorskip("simple_jax.mean_intensity")
+    from simple_jax.cosmology import from_astropy
+    _, unit, L_table, phi_table, Lmin, Lmax, cosmo, _ = inputs("config 3")
+    lf = mean_intensity.luminosity_function_table(L_table, phi_table, Lmin, Lmax, unit)
+    table = mesh_inputs()[1]
+    r_g, w_g = mean_intensity.detection_thresholds(table["flux_ratio"], table["p"])
+    return mean_intensity, lf, from_astropy(cosmo), r_g, w_g
+
+
+@pytest.mark.parametrize("selection", SELECTIONS)
+@pytest.mark.parametrize("tracer", TRACERS)
+@pytest.mark.parametrize("code", CODES)
+def test_mesh_matches_simple_algorithm(code, tracer, selection):
+    # the expected mean of each slice for a min_flux mesh that changes across
+    # the slice, with a detection probability
+    if code == "simple":
+        value = mesh_mock().mean_intensity_per_redshift(Z, galaxy_selection=selection,
+                                                        tracer=tracer, use_mesh_means=False)
+        result = value.to_value(u.Mpc**-3 if tracer == "n_gal" else I_UNIT)
+    else:
+        mean_intensity, lf, cosmo, r_g, w_g = jax_mesh_inputs()
+        lambda_0 = evaluate(load_config("realspace_paper_small_detected")["lambda_restframe"])
+        result = mean_intensity.mesh_mean_per_slice(Z, mesh_inputs()[0], tracer, selection, lf, cosmo,
+                                                    r_g, w_g, lambda_0.to_value(u.AA))
+    np.testing.assert_allclose(result, mesh_mean_numpy_copy(tracer, selection), rtol=1e-10)
+
+
+@pytest.mark.parametrize("selection", ["detected", "undetected"])
+@pytest.mark.parametrize("code", CODES)
+def test_mesh_second_moment(code, selection):
+    # the second moment of the luminosity function for the intensity Poisson
+    # noise, for the same luminosity limits
+    L_lim = mesh_luminosity_limits()
+    if code == "simple":
+        lim = mesh_mock()
+        result = [lim.mean_selected_luminosity_moment(L_slice, selection, 2) for L_slice in L_lim]
+    else:
+        mean_intensity, lf, cosmo, r_g, w_g = jax_mesh_inputs()
+        result = mean_intensity.mesh_moment_per_slice(L_lim, selection, 2, lf, r_g, w_g)
+    np.testing.assert_allclose(result, mesh_numpy_copy(L_lim, selection, 2), rtol=1e-10)
+
+
+def test_mesh_without_detection_probability():
+    # without a selection_function a cell's limit is hard: the one threshold 1,
+    # the same as mean_per_redshift for a mesh that is the same across each
+    # slice, up to their trapezoid errors (10^5 against 10^4 points; 1.3e-6)
+    mean_intensity, lf, cosmo, _, _ = jax_mesh_inputs()
+    S = np.full((len(Z), 1, 1), 1e-17) * np.linspace(0.5, 2, len(Z))[:, None, None]
+    for tracer in TRACERS:
+        for selection in ["detected", "undetected"]:
+            np.testing.assert_allclose(
+                mean_intensity.mesh_mean_per_slice(Z, S, tracer, selection, lf, cosmo,
+                                                   lambda_restframe=1215.67),
+                mean_intensity.mean_per_redshift(Z, tracer, selection, lf, cosmo, S[:, 0, 0], 1215.67),
+                rtol=1e-5)
+
+
 def test_jit():
     # the same numbers when compiled with jax.jit (tracer and selection static)
     jax = pytest.importorskip("jax")
@@ -172,6 +299,13 @@ def test_jit():
         def f(z, S):
             return mean_intensity.mean_per_redshift(z, tracer, "detected", lf, params, S, 1215.67)
         np.testing.assert_allclose(jax.jit(f)(Z, S_lim), f(Z, S_lim), rtol=1e-14)
+    # and the expected means for a min_flux mesh
+    _, lf, params, r_g, w_g = jax_mesh_inputs()
+    S_mesh = mesh_inputs()[0]
+    for tracer in TRACERS:
+        def g(z, S):
+            return mean_intensity.mesh_mean_per_slice(z, S, tracer, "detected", lf, params, r_g, w_g, 1215.67)
+        np.testing.assert_allclose(jax.jit(g)(Z, S_mesh), g(Z, S_mesh), rtol=1e-14)
 
 
 def test_intensity_needs_rest_wavelength():

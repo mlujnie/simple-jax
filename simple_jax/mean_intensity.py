@@ -1,6 +1,7 @@
 """Expected mean intensity and galaxy density per redshift in JAX, as SIMPLE
 fb42ed3's mean_intensity_per_redshift, luminosity_function_times_L and
-n_bar_gal (simple/simple.py), with the luminosity function table read as in
+n_bar_gal, and SIMPLE a064a48's mean_selected_luminosity_moment
+(simple/simple.py), with the luminosity function table read as in
 its __init__ and log_interp1d (simple/tools_python.py).
 
 With phi(L) = dn/dL, the mean galaxy density n_bar, luminosity density rho_L
@@ -24,8 +25,15 @@ phi is the table interpolated linearly in log10 L and log10 phi and
 extrapolated linearly beyond its ends (scipy's interp1d). Lmax = inf means
 1e10 Lmin.
 
-When S_lim is a 3D mesh, SIMPLE does not integrate but returns the mean of
-the painted mesh in each slice along the line of sight: slice_means.
+When S_lim is a 3D mesh (one flux limit per cell, SIMPLE's min_flux mesh),
+the expected n_bar, rho_L and its second moment of each slice are the mean
+over the cells of the slice of the integrals for each cell's limit, with
+SIMPLE's detection probability p(r) for a galaxy whose flux is r times the
+limit (selection_function): mesh_moment_per_slice and mesh_mean_per_slice,
+as SIMPLE a064a48's mean_selected_luminosity_moment and its
+mean_intensity_per_redshift with use_mesh_means=False (the model, and the
+mock's n_gal map since SIMPLE #21). The mock's intensity map is divided by
+its measured mean, the mean over the slices of slice_means.
 
 The intensity here is I_lambda; for an I_nu or brightness temperature map,
 multiply luminosity_density by that map's factor (simple_jax.mock does this
@@ -116,11 +124,99 @@ def mean_per_redshift(z, tracer, selection, lf, cosmo, S_lim=None, lambda_restfr
             return jnp.full(z.shape, integral(lf["Lmin"], lf["Lmax"], 0, lf, n=100000))
         return integral(L_low, L_high, 0, lf)
     rho_L = luminosity_density(z, selection, lf, cosmo, S_lim)  # erg/s/Mpc^3
+    return intensity_per_luminosity_density(z, cosmo, lambda_restframe) * rho_L
+
+
+def intensity_per_luminosity_density(z, cosmo, lambda_restframe):
+    """I / rho_L = c / (4 pi sr lambda_0 H(z) (1 + z)^2) at redshifts z, in
+    erg/s/cm^2/Angstrom/arcsec^2 per erg/s/Mpc^3, for the rest wavelength
+    lambda_restframe in Angstrom."""
+    if lambda_restframe is None:
+        raise ValueError("the intensity needs lambda_restframe")
     c_over_H = cosmology.C_KMS / cosmology.hubble(z, cosmo)  # Mpc
-    return c_over_H * rho_L / MPC_CM**2 / (4 * np.pi * SR_ARCSEC2 * lambda_restframe * (1 + z)**2)
+    return c_over_H / MPC_CM**2 / (4 * np.pi * SR_ARCSEC2 * lambda_restframe * (1 + z)**2)
 
 
 def slice_means(mesh):
     """The mean of a mesh in each slice along the line of sight (axis 0), which
     SIMPLE returns instead of mean_per_redshift when S_lim is a 3D mesh."""
     return jnp.mean(jnp.asarray(mesh), axis=(1, 2))
+
+
+def detection_thresholds(r_table, p_table, n=3000):
+    """SIMPLE's detection probability p(r), r = flux / limit, as a mixture of
+    hard limits: a galaxy is detected with probability p(r), which is the
+    same as giving it its own threshold r_g, drawn with distribution function
+    p (P(r_g < r) = p(r)), and detecting it if r > r_g. Returns the
+    thresholds r_g and their weights w_g (summing to 1): the middles of n
+    equal steps over the range of the table (p interpolated linearly in it)
+    with the change of p over each step, plus the table's ends with the jumps
+    of p there (p is 0 below the table and 1 above it)."""
+    r_table, p_table = jnp.asarray(r_table, dtype=float), jnp.asarray(p_table, dtype=float)
+    r = jnp.linspace(r_table[0], r_table[-1], n + 1)
+    p = jnp.interp(r, r_table, p_table)
+    r_g = jnp.concatenate([r[:1], (r[1:] + r[:-1]) / 2, r[-1:]])
+    w_g = jnp.concatenate([p[:1], jnp.diff(p), 1 - p[-1:]])
+    return r_g, w_g
+
+
+def mesh_moment_per_slice(L_lim, selection, moment, lf, r_g=jnp.ones(1), w_g=jnp.ones(1), n=100001):
+    """For a flux-limit mesh: int L^moment phi(L) dL over the 'detected' or
+    'undetected' galaxies, in Mpc^-3 times lf's unit to the moment, averaged
+    over the cells of each slice along the line of sight (axis 0; an
+    unweighted mean, without the mask). L_lim are the cells' luminosity
+    limits 4 pi D_L^2 S_lim in lf's unit, of shape (slices, ...). A galaxy is
+    detected if L > r_g L_lim, averaged over the thresholds r_g with the
+    weights w_g (detection_thresholds; one threshold 1 without a detection
+    probability):
+
+        detected(cell) = sum_g w_g int_{r_g L_lim}^{Lmax} L^m phi(L) dL.
+
+    The integral from any L to Lmax is the trapezoid rule on n luminosities
+    spaced evenly in log L from Lmin to Lmax, as one running integral from
+    Lmin, interpolated linearly in log L. It is constant below Lmin and above
+    Lmax: a limit below Lmin detects all galaxies, one above Lmax none."""
+    L = jnp.logspace(jnp.log10(lf["Lmin"]), jnp.log10(lf["Lmax"]), n)
+    f = luminosity_function(L, lf) * L**moment
+    running = jnp.concatenate([jnp.zeros(1), jnp.cumsum((f[1:] + f[:-1]) / 2 * jnp.diff(L))])
+
+    def detected(L_slice):  # mean over the cells of one slice
+        L_low = jnp.ravel(L_slice)[:, None] * r_g  # each cell and threshold
+        above = running[-1] - jnp.interp(jnp.log(L_low), jnp.log(L), running)
+        return jnp.mean(above @ w_g)
+    mean_detected = jax.lax.map(detected, jnp.asarray(L_lim, dtype=float))  # one slice at a time
+    if selection == "detected":
+        return mean_detected
+    if selection == "undetected":  # all galaxies minus the detected ones
+        return running[-1] - mean_detected
+    raise ValueError("a flux-limit mesh needs the selection 'detected' or 'undetected'")
+
+
+def mesh_luminosity_limits(z, S_lim, lf, cosmo):
+    """The luminosity limits L_lim = 4 pi D_L(z)^2 S_lim in lf's unit of the
+    cells of a flux-limit mesh S_lim (erg/s/cm^2, shape (slices, ...)), with
+    z the redshift of each slice."""
+    S_lim = jnp.asarray(S_lim, dtype=float)
+    D_L = cosmology.luminosity_distance(jnp.asarray(z, dtype=float), cosmo) * MPC_CM  # cm
+    return 4 * np.pi * D_L.reshape((-1,) + (1,) * (S_lim.ndim - 1))**2 * S_lim / lf["unit"]
+
+
+def mesh_mean_per_slice(z, S_lim, tracer, selection, lf, cosmo, r_g=jnp.ones(1), w_g=jnp.ones(1),
+                        lambda_restframe=None):
+    """The expected n_bar in Mpc^-3 (tracer 'n_gal') or I in
+    erg/s/cm^2/Angstrom/arcsec^2 (tracer 'intensity') of each slice along the
+    line of sight, for a flux-limit mesh S_lim (erg/s/cm^2, shape
+    (slices, ...)) with the slice redshifts z and the detection thresholds
+    r_g, w_g (detection_thresholds): mesh_moment_per_slice of the cells'
+    limits (mesh_luminosity_limits), times intensity_per_luminosity_density
+    for the intensity. A mesh that is the same in every
+    cell of a slice can be given with one cell per slice, shape (slices, 1, 1).
+    For 'all' galaxies the mesh does not matter: mean_per_redshift."""
+    z = jnp.asarray(z, dtype=float)
+    if selection == "all":
+        return mean_per_redshift(z, tracer, "all", lf, cosmo, None, lambda_restframe)
+    L_lim = mesh_luminosity_limits(z, S_lim, lf, cosmo)
+    if tracer == "n_gal":
+        return mesh_moment_per_slice(L_lim, selection, 0, lf, r_g, w_g)
+    rho_L = mesh_moment_per_slice(L_lim, selection, 1, lf, r_g, w_g) * lf["unit"]  # erg/s/Mpc^3
+    return intensity_per_luminosity_density(z, cosmo, lambda_restframe) * rho_L
