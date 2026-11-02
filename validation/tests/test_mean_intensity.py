@@ -352,3 +352,14 @@ def test_intensity_needs_rest_wavelength():
     lf = mean_intensity.luminosity_function_table(L_table, phi_table, Lmin, Lmax, unit)
     with pytest.raises(ValueError):
         mean_intensity.mean_per_redshift(Z, "intensity", "all", lf, from_astropy(cosmo))
+
+
+def test_subnormal_phi_is_left_out():
+    # SIMPLE's saved luminosity function reaches 1e10 Lmin, where dn/dL falls to
+    # subnormal numbers (< 2.2e-308). JAX on a CPU sets those to 0, whose log is
+    # -inf, which made the integrals NaN; luminosity_function_table leaves them out.
+    mean_intensity = pytest.importorskip("simple_jax.mean_intensity")  # skips without jax
+    lf = mean_intensity.luminosity_function_table([1.0, 2.0, 3.0, 4.0, 5.0], [1.0, 0.5, 0.2, 5e-324, 5e-324],
+                                                  1.0, 5.0, 1.0)
+    np.testing.assert_array_equal(lf["L"], [1.0, 2.0, 3.0])
+    assert np.isfinite(mean_intensity.integral(1.0, 5.0, 1, lf))
