@@ -37,9 +37,21 @@ It chains the simple_jax modules:
        of each tracer in run_pk, the sky-subtracted ones with the sky
        background of an angular top-hat of radius footprint_radius
 
-LognormalIntensityMock takes SIMPLE's input dictionary. Its methods change
-nothing in the instance, so each step is a function of the inputs and the
-config only. The mesh steps (3 and 6) are jitted.
+LognormalIntensityMock takes SIMPLE's input dictionary, or the name of a YAML
+file of it, and is used as SIMPLE's class of the same name (see run() and the
+step methods at the end of the class). It has two layers:
+
+* the pure steps (catalog, detect, intensity_map, galaxy_map, means,
+  noise_cube, run_from_catalog, multipoles): functions of the inputs and the
+  config only, which change nothing in the instance and return JAX arrays
+  in the units below. The mesh steps (3 and 6) are jitted.
+* SIMPLE's step methods (run_lognormal_simulation, assign_*,
+  apply_selection_function, paint_*_mesh, get_intensity_noise_cube,
+  Pk_multipoles, save_to_file, from_file, run, ...): each calls the pure
+  steps and keeps the result on the instance, as SIMPLE's attributes, in CPU
+  memory (numpy arrays and astropy quantities): self.cat (a dictionary of
+  the catalog columns), self.intensity_mesh, self.noise_mesh, self.n_gal_mesh.
+  The generator is the JAX one (simple_jax.lognormal_catalog.generate).
 
 The mean intensity I(z) of a slice is the intensity that the luminosity
 density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
@@ -61,6 +73,8 @@ velocities in km/s, luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in 1/Mpc^
 intensity (and the noise) in self.unit: erg/s/cm^2/arcsec^2/AA (I_UNIT) for
 I_lambda, erg/s/cm^2/arcsec^2/Hz (I_NU_UNIT) for I_nu, or uK for T_b.
 """
+import os
+import warnings
 from functools import partial
 
 import astropy.constants as const
@@ -71,8 +85,8 @@ import numpy as np
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
-from simple_jax import (catalog, cosmology, mean_intensity, noise, painting, power_spectrum,
-                        prepare, selection, smoothing)
+from simple_jax import (catalog, cosmology, linear_power, lognormal_catalog, mean_intensity, noise,
+                        painting, power_spectrum, prepare, selection, smoothing, tools)
 
 jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
@@ -103,7 +117,20 @@ class LognormalIntensityMock:
     """The JAX pipeline for SIMPLE's input dictionary (see the module docstring)."""
 
     def __init__(self, input_dict):
+        if isinstance(input_dict, str):  # the name of a YAML file, as in SIMPLE
+            input_dict = tools.yaml_file_to_dictionary(input_dict)
         d = dict(input_dict)
+
+        # SIMPLE's defaults for the output files and the seed (taken before the strings are
+        # evaluated, so that a prefix is never read as a unit); the seed is drawn as in
+        # SIMPLE if not given, and kept in the inputs, so that save_to_file writes it
+        self.out_dir = d.get("out_dir", "./data")
+        self.outfile_prefix = d.get("outfile_prefix", "example")
+        self.seed_lognormal = d.get("seed_lognormal")
+        if self.seed_lognormal is None:
+            self.seed_lognormal = np.random.randint(2**32 - 1)
+        d.update(out_dir=self.out_dir, outfile_prefix=self.outfile_prefix,
+                 seed_lognormal=self.seed_lognormal)
 
         # cosmology from an ECSV file, or an astropy cosmology (as from_file in simple_jax.files gives)
         astropy_cosmo = d["cosmology"]
@@ -112,15 +139,24 @@ class LognormalIntensityMock:
         self.astropy_cosmo, self.cosmo = astropy_cosmo, cosmology.from_astropy(astropy_cosmo)
         d = {key: evaluate(value, astropy_cosmo) for key, value in d.items()}
         self.input_dict = d  # the evaluated inputs, which simple_jax.files saves
-        Mpch = u.Mpc / astropy_cosmo.h
+        # Mpc/h as a unit (a quantity in a recent astropy), so that positions keep their values
+        self.Mpch = Mpch = u.Unit(u.Mpc / astropy_cosmo.h)
 
-        # the box: z_mid, side lengths in Mpc/h, cells, mask
-        self.z_mid = float(d["redshift"])
+        # the generator's inputs: the input P(k) and growth rate f(k) files (None: computed
+        # from the cosmology with n_s and lnAs, see run_lognormal_simulation) and the bias
+        self.input_pk_filename = d.get("input_pk_filename")
+        self.f_growth_filename = d.get("f_growth_filename")
+        self.n_s, self.lnAs, self.bias = d.get("n_s"), d.get("lnAs"), d.get("bias")
+
+        # the box: z_mid, side lengths in Mpc/h (self.box as numbers, self.box_size as a
+        # quantity, as in SIMPLE), cells, mask
+        self.z_mid = self.redshift = float(d["redshift"])
         self.single_redshift = bool(d.get("single_redshift"))
         self.RSD = bool(d.get("RSD"))  # redshift-space distortions along x
-        self.box_size = tuple(float(b) for b in u.Quantity(d["box_size"]).to_value(Mpch))
+        self.box = tuple(float(b) for b in u.Quantity(d["box_size"]).to_value(Mpch))
+        self.box_size = self.box * Mpch
         self.N_mesh = tuple(int(n) for n in d["N_mesh"])
-        self.V_cell = float(painting.cell_volume(self.N_mesh, self.box_size, astropy_cosmo.h))
+        self.V_cell = float(painting.cell_volume(self.N_mesh, self.box, astropy_cosmo.h))
         self.mask = d.get("obs_mask")  # None, an array, or an HDF5 file with the array "mask"
         if isinstance(self.mask, str):
             with h5py.File(self.mask, "r") as f:
@@ -131,12 +167,13 @@ class LognormalIntensityMock:
 
         # luminosity function: table of L (in luminosity_unit) and dn/dL in Mpc^-3 per unit,
         # from a CSV file or as an astropy Table
-        L_unit = u.Quantity(d["luminosity_unit"])
+        self.luminosity_unit = L_unit = u.Quantity(d["luminosity_unit"])
         table = d["luminosity_function"]
         if isinstance(table, str):
             table = Table.read(table, format="csv")
-        Lmin = d["Lmin"].to_value(L_unit)
-        Lmax = u.Quantity(d.get("Lmax", np.inf * L_unit)).to_value(L_unit)
+        self.Lmin = d["Lmin"]
+        self.Lmax = u.Quantity(d.get("Lmax", np.inf * L_unit))
+        Lmin, Lmax = self.Lmin.to_value(L_unit), self.Lmax.to_value(L_unit)
         self.lf = mean_intensity.luminosity_function_table(
             table["L"], table["dn/dL"], Lmin, Lmax, L_unit.to_value(u.erg / u.s))
 
@@ -223,21 +260,26 @@ class LognormalIntensityMock:
 
         # power spectra: tracers and nkbin k bins from kmin to kmax (h/Mpc);
         # the sky radius R (Mpc/h) of the footprint, if a tracer is sky-subtracted
+        # or footprint_radius is given (for Pk_multipoles of a tracer not in run_pk)
         self.tracers = tuple(t for t in TRACERS if d.get("run_pk", {}).get(t))
         self.sky_R = None
-        if any(t.startswith("sky_subtracted") for t in self.tracers):
+        sky = any(t.startswith("sky_subtracted") for t in self.tracers)
+        if sky or d.get("footprint_radius") is not None:
             self.sky_R = float(prepare.sky_radius(
                 self.z_mid, d["footprint_radius"].to_value(u.rad), self.cosmo))
         self.kmin, self.kmax = [u.Quantity(d[key], 1 / Mpch).to_value(1 / Mpch)
                                 for key in ("kmin", "kmax")]
         self.nkbin = int(d["nkbin"])
 
+        # the results of SIMPLE's step methods, kept on the instance (see the module docstring)
+        self.cat, self.intensity_mesh, self.noise_mesh, self.n_gal_mesh = {}, None, None, None
+
     def slice_redshifts(self):
         """The redshift of each slice along the line of sight (SIMPLE's
         redshift_mesh_axis): z_mid in every slice with single_redshift."""
         if self.single_redshift:
             return jnp.full(self.N_mesh[0], self.z_mid)
-        return noise.slice_redshifts(self.z_mid, self.box_size[0], self.N_mesh[0], self.cosmo)
+        return noise.slice_redshifts(self.z_mid, self.box[0], self.N_mesh[0], self.cosmo)
 
     def flux_limit(self, z):
         """S_lim at redshifts z in erg/s/cm^2: the number, or the table's,
@@ -257,29 +299,40 @@ class LognormalIntensityMock:
             return painting.intensity_lambda(L, z, self.lambda_0, V_cell, self.cosmo)
         return painting.intensity_nu(L, z, self.nu_0, V_cell, self.cosmo)
 
+    def redshifts(self, position, velocity, single):
+        """Step 1's redshifts of galaxies at `position` (N, 3): cosmo_redshift
+        along the line of sight (z_mid for all if `single`), and with RSD,
+        from `velocity` (N, 3), RSD_Position and RSD_redshift."""
+        position = jnp.asarray(position, dtype=float)
+        if single:  # as SIMPLE's assign_single_redshift
+            z = jnp.full(len(position), self.z_mid)
+        else:
+            z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box[0],
+                                              self.N_mesh[0], self.cosmo)
+        results = {"cosmo_redshift": z}
+        if self.RSD:  # move each galaxy along x by its velocity; z and flux stay
+            x_RSD, z_RSD = catalog.rsd(position[:, 0], jnp.asarray(velocity, dtype=float)[:, 0],
+                                       z, self.cosmo)
+            results.update(RSD_Position=position.at[:, 0].set(x_RSD), RSD_redshift=z_RSD)
+        return results
+
+    def cells(self, position):
+        """The cell of each galaxy at `position` (N, 3)."""
+        return catalog.cell_indices(jnp.asarray(position, dtype=float), self.N_mesh, self.box)
+
     def catalog(self, position, luminosity, velocity=None, seed=None):
         """Steps 1-2 for galaxies at `position` (N, 3) with `luminosity` (N,)
         and, with RSD, `velocity` (N, 3): their redshift, flux, cell and
         detection, and with RSD their RSD position, redshift and cell. The
         seed is needed only for a detection probability (selection_function)."""
-        position = jnp.asarray(position, dtype=float)
-        if self.single_redshift:  # as SIMPLE's assign_single_redshift
-            z = jnp.full(len(position), self.z_mid)
-        else:
-            z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box_size[0],
-                                              self.N_mesh[0], self.cosmo)
-        results = {"Position": position, "luminosity": luminosity,
-                   "cosmo_redshift": z, "flux": catalog.flux(luminosity, z, self.cosmo),
-                   "realspace_indices": catalog.cell_indices(position, self.N_mesh, self.box_size)}
+        results = {"Position": jnp.asarray(position, dtype=float), "luminosity": luminosity}
         if velocity is not None:
             results["Velocity"] = jnp.asarray(velocity, dtype=float)
-        if self.RSD:  # move each galaxy along x by its velocity; z and flux stay
-            x_RSD, z_RSD = catalog.rsd(position[:, 0], jnp.asarray(velocity, dtype=float)[:, 0],
-                                       z, self.cosmo)
-            results["RSD_Position"] = position.at[:, 0].set(x_RSD)
-            results["RSD_redshift"] = z_RSD
-            results["RSD_indices"] = catalog.cell_indices(results["RSD_Position"], self.N_mesh,
-                                                          self.box_size)
+        results.update(self.redshifts(position, velocity, self.single_redshift))
+        results["flux"] = catalog.flux(luminosity, results["cosmo_redshift"], self.cosmo)
+        results["realspace_indices"] = self.cells(position)
+        if self.RSD:
+            results["RSD_indices"] = self.cells(results["RSD_Position"])
         results["detected"] = self.detect(results, seed)
         return results
 
@@ -309,13 +362,18 @@ class LognormalIntensityMock:
         return {"all": 1.0, "detected": detected, "undetected": 1 - detected}[
             self.galaxy_selection[tracer]]
 
-    def meshes(self, cat, luminosity):
-        """Step 3: the smoothed intensity mesh (self.unit) and the n_gal mesh (1/Mpc^3)."""
-        I = self.intensity(luminosity, cat["cosmo_redshift"], self.V_cell)
-        I = paint_and_smooth(self.indices(cat), self.selected(cat, "intensity") * I,
-                             self.N_mesh, self.box_size, self.s_par, self.s_perp, self.tophat)
-        n_gal = jnp.broadcast_to(self.selected(cat, "n_gal") / self.V_cell, (len(luminosity),))
-        return I, painting.paint(self.indices(cat), n_gal, self.N_mesh)
+    def intensity_map(self, cat, indices):
+        """Step 3: the smoothed intensity mesh (self.unit) of the catalog's
+        galaxies in the intensity map, painted in the cells `indices`."""
+        I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell)
+        return paint_and_smooth(indices, self.selected(cat, "intensity") * I,
+                                self.N_mesh, self.box, self.s_par, self.s_perp, self.tophat)
+
+    def galaxy_map(self, cat, indices):
+        """Step 3: the n_gal mesh (1/Mpc^3) of the catalog's galaxies in the
+        galaxy map, painted in the cells `indices`."""
+        n_gal = jnp.broadcast_to(self.selected(cat, "n_gal") / self.V_cell, (len(indices),))
+        return painting.paint(indices, n_gal, self.N_mesh)
 
     def means(self, I):
         """Step 4: I_mean in self.unit, the mean over the slices of the expected
@@ -356,7 +414,7 @@ class LognormalIntensityMock:
                                          self.lf["Lmin"], self.lf["Lmax"])
         return catalog.draw_luminosity(key, n_gal, *cells) * self.lf["unit"]
 
-    def run(self, position, luminosity=None, noise_mesh=None, seed=None, velocity=None):
+    def run_from_catalog(self, position, luminosity=None, noise_mesh=None, seed=None, velocity=None):
         """All steps for galaxies at `position` (N, 3), moving with `velocity`
         (N, 3; needed with RSD only). The luminosities (erg/s) and the noise
         mesh (self.unit) are drawn with `seed` unless given, and so are the
@@ -365,35 +423,280 @@ class LognormalIntensityMock:
         intensity_mesh (self.unit, smoothed, without noise), noise_mesh
         (self.unit; 0 without noise), n_gal_mesh (1/Mpc^3), mean_intensity
         (self.unit), k and <tracer>_P0, _P2. simple_jax.files saves it in
-        SIMPLE's file format."""
+        SIMPLE's file format. run() does the same with SIMPLE's step methods."""
         if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None
                              or self.p_table is not None):
-            raise ValueError("run needs a seed to draw the luminosities, the noise or the detections")
+            raise ValueError("run_from_catalog needs a seed to draw the luminosities, the noise or the detections")
         if self.RSD and velocity is None:
-            raise ValueError("run needs the velocities with RSD")
+            raise ValueError("run_from_catalog needs the velocities with RSD")
         if luminosity is None:
             luminosity = self.luminosities(seed, len(position))
         luminosity = jnp.asarray(luminosity, dtype=float)
         results = self.catalog(position, luminosity, velocity, seed)
-        I, n_gal = self.meshes(results, luminosity)
+        I = self.intensity_map(results, self.indices(results))
+        n_gal = self.galaxy_map(results, self.indices(results))
         I_mean, n_bar = self.means(I)
         noise_I = self.noise_cube(seed, I_mean) if noise_mesh is None else noise_mesh / I_mean
         results.update(intensity_mesh=I, noise_mesh=noise_I * I_mean, n_gal_mesh=n_gal,
                        mean_intensity=I_mean)
-        results.update(power_spectra(I, n_gal, noise_I, I_mean, n_bar, self.mask, self.box_size,
+        results.update(power_spectra(I, n_gal, noise_I, I_mean, n_bar, self.mask, self.box,
                                      self.kmin, self.kmax, self.nkbin, self.tracers, self.sky_R))
         return results
 
-    def multipoles(self, intensity_mesh, n_gal_mesh, noise_mesh=0.0):
+    def multipoles(self, intensity_mesh, n_gal_mesh, noise_mesh=0.0, tracers=None):
         """Steps 4 and 6 on given meshes, such as those that
-        simple_jax.files.from_file loads, as SIMPLE's Pk_multipoles on a
-        loaded instance: k and <tracer>_P0, _P2 of each tracer in run_pk.
-        The intensity and noise meshes are in self.unit, n_gal in 1/Mpc^3."""
+        simple_jax.files.from_file loads: k and <tracer>_P0, _P2 of each
+        tracer in `tracers` (default: those in run_pk). The intensity and
+        noise meshes are in self.unit, n_gal in 1/Mpc^3."""
         I_mean, n_bar = self.means(jnp.asarray(intensity_mesh))
         return power_spectra(intensity_mesh, n_gal_mesh, noise_mesh / I_mean, I_mean, n_bar,
-                             self.mask, self.box_size, self.kmin, self.kmax, self.nkbin,
-                             self.tracers, self.sky_R)
+                             self.mask, self.box, self.kmin, self.kmax, self.nkbin,
+                             self.tracers if tracers is None else tuple(tracers), self.sky_R)
 
+
+    # SIMPLE's interface: each step method calls the pure steps above and keeps
+    # its result on the instance, in CPU memory, as SIMPLE's attributes
+
+    def units(self):
+        """The units of the meshes and catalog columns (see the module docstring)."""
+        return {"intensity_mesh": self.unit, "noise_mesh": self.unit, "mean_intensity": self.unit,
+                "n_gal_mesh": u.Mpc**-3, "Position": self.Mpch, "RSD_Position": self.Mpch,
+                "Velocity": u.km / u.s, "luminosity": u.erg / u.s, "flux": FLUX_UNIT}
+
+    def numbers(self, results):
+        """The quantities of `results` as numbers in the units of self.units()."""
+        unit = self.units()
+        return {key: value.to_value(unit[key]) if isinstance(value, u.Quantity) else value
+                for key, value in results.items()}
+
+    def quantities(self, results):
+        """The (JAX) arrays of `results` as numpy arrays, with the units of self.units()."""
+        unit = self.units()
+        return {key: np.asarray(value) * unit[key] if key in unit else np.asarray(value)
+                for key, value in results.items()}
+
+    def meshes(self):
+        """The intensity, n_gal and noise meshes as numbers; zeros for a mesh not painted."""
+        return [np.zeros(self.N_mesh) if mesh is None else mesh.to_value(unit) for mesh, unit in
+                [(self.intensity_mesh, self.unit), (self.n_gal_mesh, u.Mpc**-3),
+                 (self.noise_mesh, self.unit)]]
+
+    @property
+    def box_volume(self):
+        """The volume of the box, in Mpc^3."""
+        return np.prod(self.box) / self.astropy_cosmo.h**3 * u.Mpc**3
+
+    @property
+    def n_bar_gal(self):
+        """The expected number density of all galaxies, the integral of the
+        luminosity function from Lmin to Lmax (on 10^5 luminosities, as SIMPLE)."""
+        return float(mean_intensity.integral(self.lf["Lmin"], self.lf["Lmax"], 0, self.lf,
+                                             n=100000)) * u.Mpc**-3
+
+    @property
+    def N_gal(self):
+        """The expected number of galaxies n_bar_gal V, rounded down, as SIMPLE gives the generator."""
+        return int((self.n_bar_gal * self.box_volume).to_value(1))
+
+    @property
+    def N_gal_detected(self):
+        """The number of detected galaxies in the catalog."""
+        return int(np.sum(self.cat["detected"]))
+
+    @property
+    def mean_intensity(self):
+        """The mean intensity I_mean of the maps (step 4), a quantity in self.unit."""
+        I = 0.0 if self.intensity_mesh is None else self.intensity_mesh.to_value(self.unit)
+        return float(self.means(jnp.asarray(I))[0]) * self.unit
+
+    def run_lognormal_simulation(self):
+        """The lognormal catalog of the JAX generator for seed_lognormal, with
+        N_gal galaxies expected: self.cat = {Position (Mpc/h), Velocity (km/s)}.
+        The velocities are computed only with RSD (else 0), which alone uses
+        them. Without input_pk_filename, or with RSD without f_growth_filename,
+        P(k) and f(k) are computed from the cosmology with n_s and lnAs
+        (simple_jax.linear_power; A_s at 0.05/Mpc, not SIMPLE's 0.002/Mpc) and
+        saved to out_dir/inputs/<outfile_prefix>_pk.h5."""
+        pk_file, f_file = self.input_pk_filename, self.f_growth_filename
+        if pk_file is None or self.RSD and f_file is None:
+            k, P, f = linear_power.compute_pk_simple(self.astropy_cosmo, self.n_s, self.lnAs, self.z_mid)
+            folder = os.path.join(self.out_dir, "inputs")
+            os.makedirs(folder, exist_ok=True)
+            linear_power.save_tables(os.path.join(folder, self.outfile_prefix + "_pk.h5"), k, P, f)
+        pk = (k, P) if pk_file is None else np.loadtxt(pk_file, unpack=True)[:2]
+        f_table = None  # zero velocities
+        if self.RSD:
+            f_table = (k, f) if f_file is None else np.loadtxt(f_file, unpack=True)[:2]
+        # aH in km/s/(Mpc/h) as SIMPLE gives it to lognormal_galaxies (see
+        # validation.backends.lognormal_aH: Om0 + Ode0 only, kept on purpose)
+        z, Om0, Ode0 = self.z_mid, self.astropy_cosmo.Om0, self.astropy_cosmo.Ode0
+        aH = 100 * np.sqrt(Om0 * (1 + z)**3 + Ode0) / (1 + z)
+        # the galaxies' Gaussian P_G(k) table is kept in self.pkG
+        _, x, v, self.pkG = lognormal_catalog.generate(*pk, self.bias, list(self.box), max(self.N_mesh),
+                                                       self.N_gal, self.seed_lognormal, f_table, aH)
+        self.cat = self.quantities({"Position": x, "Velocity": v})
+
+    def assign_redshift_along_axis(self, single=False):
+        """Each galaxy's cosmo_redshift from its distance along the line of
+        sight (z_mid if single), and with RSD its RSD_Position and RSD_redshift."""
+        cat = self.numbers(self.cat)
+        self.cat.update(self.quantities(self.redshifts(cat["Position"], cat.get("Velocity"), single)))
+
+    def assign_single_redshift(self):
+        """As assign_redshift_along_axis, with z_mid for every galaxy."""
+        self.assign_redshift_along_axis(single=True)
+
+    def assign_luminosity(self):
+        """Each galaxy's luminosity, drawn from the luminosity function with seed_lognormal."""
+        L = self.luminosities(self.seed_lognormal, len(self.cat["Position"]))
+        self.cat.update(self.quantities({"luminosity": L}))
+
+    def assign_flux(self):
+        """Each galaxy's flux from its luminosity and cosmo_redshift."""
+        cat = self.numbers(self.cat)
+        self.cat.update(self.quantities({"flux": catalog.flux(cat["luminosity"], cat["cosmo_redshift"],
+                                                              self.cosmo)}))
+
+    def get_galaxy_indices(self, position, indices):
+        """The cell of each galaxy at cat[position] (e.g. "RSD_Position") in cat[indices]."""
+        self.cat[indices] = np.asarray(self.cells(self.numbers(self.cat)[position]))
+
+    def apply_selection_function(self):
+        """Whether each galaxy is detected (step 2), in cat["detected"]; with a
+        min_flux mesh this needs the cells of get_galaxy_indices."""
+        self.cat["detected"] = np.asarray(self.detect(self.numbers(self.cat), self.seed_lognormal))
+
+    def paint_intensity_mesh(self, position=None):
+        """The smoothed intensity mesh of the galaxies at cat[position] (by
+        default RSD_Position with RSD, else Position), in self.intensity_mesh."""
+        cat = self.numbers(self.cat)
+        position = position or ("RSD_Position" if self.RSD else "Position")
+        self.intensity_mesh = np.asarray(self.intensity_map(cat, self.cells(cat[position]))) * self.unit
+        return self.intensity_mesh
+
+    def paint_galaxy_mesh(self, position=None):
+        """The n_gal mesh of the galaxies at cat[position] (by default
+        RSD_Position with RSD, else Position), in self.n_gal_mesh."""
+        cat = self.numbers(self.cat)
+        position = position or ("RSD_Position" if self.RSD else "Position")
+        self.n_gal_mesh = np.asarray(self.galaxy_map(cat, self.cells(cat[position]))) * u.Mpc**-3
+        return self.n_gal_mesh
+
+    def get_intensity_noise_cube(self):
+        """The pixel noise, drawn with seed_lognormal, in self.noise_mesh (None without sigma_noise)."""
+        if self.sigma_noise is not None:
+            I_mean = self.mean_intensity.to_value(self.unit)
+            noise_I = self.noise_cube(self.seed_lognormal, I_mean)  # in units of I_mean
+            self.noise_mesh = np.asarray(noise_I) * I_mean * self.unit
+
+    def Pk_multipoles(self, tracer="intensity", save=False):
+        """k (h/Mpc), P0 and P2 ((Mpc/h)^3, of the maps divided by their mean)
+        of the tracer from the meshes on the instance; with save also added to
+        out_dir/pk/<rsd|realspace>/<outfile_prefix>_pk.h5."""
+        P = self.multipoles(*self.meshes(), tracers=[tracer])
+        if save:
+            self.save_power_spectra(P)
+        return tuple(np.asarray(P[key]) for key in ["k", tracer + "_P0", tracer + "_P2"])
+
+    def save_power_spectra(self, P):
+        """Add the P(k) of `P` (as multipoles returns them) to SIMPLE's file of them,
+        out_dir/pk/<rsd|realspace>/<outfile_prefix>_pk.h5."""
+        from simple_jax import files  # here, since files imports this module
+
+        folder = os.path.join(self.out_dir, "pk", "rsd" if self.RSD else "realspace")
+        os.makedirs(folder, exist_ok=True)
+        files.save_power_spectra(self, dict(P, mean_intensity=self.mean_intensity.to_value(self.unit)),
+                                 os.path.join(folder, self.outfile_prefix + "_pk.h5"))
+
+    def save_to_file(self, filename, catalog_filename=None):
+        """Save the inputs and the meshes in SIMPLE's file format, and the
+        catalog to catalog_filename if given (see simple_jax.files)."""
+        from simple_jax import files
+
+        results = dict(self.cat, intensity_mesh=self.intensity_mesh, noise_mesh=self.noise_mesh,
+                       n_gal_mesh=self.n_gal_mesh, mean_intensity=self.mean_intensity)
+        files.save_to_file(self, self.numbers(results), filename, catalog_filename)
+
+    @classmethod
+    def from_file(cls, filename, catalog_filename=None):
+        """The mock of a file of save_to_file or of SIMPLE's save_to_file, with
+        its meshes, and its catalog from catalog_filename if given. Only load
+        files you trust: text attributes are evaluated with eval, as in SIMPLE."""
+        from simple_jax import files
+
+        mock, results = files.from_file(filename, catalog_filename)
+        results = mock.quantities(results)
+        results.pop("mean_intensity", None)  # computed from the inputs, see mean_intensity
+        mock.intensity_mesh, mock.noise_mesh, mock.n_gal_mesh = [results.pop(key, None)
+                                                                 for key in files.MESHES]
+        mock.cat = results
+        return mock
+
+    def save_galaxy_catalog(self, cat=None, keys=("Position", "Velocity"), filename="{}_galaxies.h5",
+                            galaxy_selection="detected"):
+        """Save the columns `keys` of the catalog (self.cat if cat is None) of
+        all, the detected or the undetected galaxies, as SIMPLE; a {} in the
+        filename is filled with galaxy_selection."""
+        from simple_jax import files
+
+        cat = self.numbers(self.cat if cat is None else cat)
+        files.save_galaxy_catalog(self, cat, filename.format(galaxy_selection), galaxy_selection, keys)
+
+    def read_galaxy_catalog(self, catalog_filename):
+        """The catalog columns in a file of save_galaxy_catalog or SIMPLE's, as quantities."""
+        from simple_jax import files
+
+        return self.quantities(files.read_galaxy_catalog(self, catalog_filename))
+
+    def run(self, skip_lognormal=False, save_meshes=False, save_results=True):
+        """All steps, as SIMPLE's run: unless skip_lognormal (then self.cat
+        must hold the catalog, with its selection), the lognormal catalog and
+        the catalog steps; the meshes that the tracers in run_pk need; with
+        save_meshes the mock to out_dir/lognormal/<rsd|realspace>/
+        <outfile_prefix>_lim_instance.h5 and its catalog to out_dir/lognormal/
+        <outfile_prefix>_lognormal_rlz0.h5; then the P(k) of each tracer in
+        run_pk, with save_results saved by save_power_spectra. Returns the
+        P(k) as multipoles does (SIMPLE returns nothing)."""
+        position = "RSD_Position" if self.RSD else "Position"
+        if not skip_lognormal:
+            self.run_lognormal_simulation()
+            self.assign_redshift_along_axis(single=self.single_redshift)
+            self.assign_luminosity()
+            self.assign_flux()
+            self.get_galaxy_indices("Position", "realspace_indices")
+            if self.RSD:
+                self.get_galaxy_indices("RSD_Position", "RSD_indices")
+            self.apply_selection_function()
+        if any(t != "n_gal" for t in self.tracers):  # the tracers with the intensity map
+            self.paint_intensity_mesh(position)
+            self.get_intensity_noise_cube()
+        if any(t in ["n_gal", "cross", "sky_subtracted_cross"] for t in self.tracers):
+            self.paint_galaxy_mesh(position)
+        if save_meshes:
+            folder = os.path.join(self.out_dir, "lognormal")
+            os.makedirs(os.path.join(folder, "rsd" if self.RSD else "realspace"), exist_ok=True)
+            self.catalog_filename = os.path.join(folder, self.outfile_prefix + "_lognormal_rlz0.h5")
+            filename = os.path.join(folder, "rsd" if self.RSD else "realspace",
+                                    self.outfile_prefix + "_lim_instance.h5")
+            self.save_to_file(filename, self.catalog_filename)
+        P = {key: np.asarray(value) for key, value in self.multipoles(*self.meshes()).items()}
+        if save_results:
+            self.save_power_spectra(P)
+        return P
+
+    # SIMPLE's methods for its C++ generator, kept so that old scripts run
+    lognormal_bin_filename = None  # no binary catalog is written
+
+    def run_lognormal_simulation_cpp(self, *args, **kwargs):
+        """Deprecated: runs run_lognormal_simulation (the JAX generator)."""
+        warnings.warn("run_lognormal_simulation_cpp is deprecated: simple-jax has no C++ generator, "
+                      "so this runs run_lognormal_simulation.", FutureWarning)
+        self.run_lognormal_simulation()
+
+    def load_lognormal_catalog_cpp(self, *args, **kwargs):
+        """Deprecated: does nothing, since run_lognormal_simulation keeps the catalog in self.cat."""
+        warnings.warn("load_lognormal_catalog_cpp is deprecated and does nothing: "
+                      "run_lognormal_simulation keeps the catalog in self.cat.", FutureWarning)
 
 @partial(jax.jit, static_argnums=(2, 3, 4, 5, 6))
 def paint_and_smooth(indices, weights, N_mesh, box_size, s_par, s_perp, tophat):

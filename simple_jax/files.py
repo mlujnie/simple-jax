@@ -55,7 +55,7 @@ import numpy as np
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
-from simple_jax.mock import FLUX_UNIT, LognormalIntensityMock
+from simple_jax.mock import FLUX_UNIT, TRACERS, LognormalIntensityMock
 
 MESHES = ["intensity_mesh", "noise_mesh", "n_gal_mesh"]
 CATALOG_KEYS = ["Position", "RSD_Position", "Velocity", "cosmo_redshift", "RSD_redshift",
@@ -73,16 +73,16 @@ def read_quantity(dataset):
     return u.Quantity(dataset[()], dataset.attrs["unit"])
 
 def units(mock):
-    """The units of the results' meshes and catalog columns (see simple_jax.mock)."""
+    """The units of the results' meshes and catalog columns in the files:
+    those of simple_jax.mock, with Mpc/h as the quantity in Mpc that a recent
+    astropy makes of it, so that positions are written in Mpc (see above)."""
     Mpch = u.Mpc / mock.astropy_cosmo.h
-    return {"intensity_mesh": mock.unit, "noise_mesh": mock.unit, "mean_intensity": mock.unit,
-            "n_gal_mesh": u.Mpc**-3, "Position": Mpch, "RSD_Position": Mpch,
-            "Velocity": u.km / u.s, "luminosity": u.erg / u.s, "flux": FLUX_UNIT}
+    return dict(mock.units(), Position=Mpch, RSD_Position=Mpch)
 
 
 def save_to_file(mock, results, filename, catalog_filename=None):
-    """Save the mock's inputs and the meshes of `results` (what mock.run
-    returns) in SIMPLE's format, and the catalog to catalog_filename if given."""
+    """Save the mock's inputs and the meshes of `results` (what
+    mock.run_from_catalog returns) in SIMPLE's format, and the catalog to catalog_filename if given."""
     unit = units(mock)
     with h5py.File(filename, "w") as f:
         for key, value in mock.input_dict.items():
@@ -168,15 +168,17 @@ def from_file(filename, catalog_filename=None):
     return mock, results
 
 
-def save_galaxy_catalog(mock, catalog, filename, galaxy_selection="all"):
-    """Save the catalog columns of `catalog` (what mock.run returns) that
-    SIMPLE's save_to_file saves, of all, the detected or the undetected galaxies."""
-    detected = np.asarray(catalog["detected"])
-    keep = {"all": np.ones(len(detected), bool), "detected": detected,
-            "undetected": ~detected}[galaxy_selection]
+def save_galaxy_catalog(mock, catalog, filename, galaxy_selection="all", keys=CATALOG_KEYS):
+    """Save the catalog columns `keys` of `catalog` (what mock.run_from_catalog
+    returns; by default those SIMPLE's save_to_file saves) of all, the
+    detected or the undetected galaxies."""
+    keep = slice(None)  # all
+    if galaxy_selection != "all":
+        detected = np.asarray(catalog["detected"])
+        keep = {"detected": detected, "undetected": ~detected}[galaxy_selection]
     unit = units(mock)
     with h5py.File(filename, "w") as f:
-        for key in CATALOG_KEYS:
+        for key in keys:
             if key not in catalog:
                 continue
             value = np.asarray(catalog[key])[keep]
@@ -187,7 +189,8 @@ def save_galaxy_catalog(mock, catalog, filename, galaxy_selection="all"):
 
 
 def read_galaxy_catalog(mock, filename):
-    """The catalog columns of a file of save_galaxy_catalog or SIMPLE's, in the units of simple_jax.mock."""
+    """The catalog columns of a file of save_galaxy_catalog or SIMPLE's, in
+    the units of simple_jax.mock."""
     unit = units(mock)
     with h5py.File(filename, "r") as f:
         return {key: read_quantity(f[key]).to_value(unit.get(key, u.one)) if "unit" in f[key].attrs
@@ -195,15 +198,15 @@ def read_galaxy_catalog(mock, filename):
 
 
 def save_power_spectra(mock, results, filename):
-    """Add k (mean_k), P0 (monopole) and P2 (quadrupole) of each tracer to the
-    file, as SIMPLE's Pk_multipoles(save=True). The P(k) are those of the
+    """Add k (mean_k), P0 (monopole) and P2 (quadrupole) of each tracer in
+    `results` to the file, as SIMPLE's Pk_multipoles(save=True). The P(k) are those of the
     maps divided by their mean, in (Mpc/h)^3; the "unit" attribute is, as in
     SIMPLE, (Mpc/h)^3 times the square of the mean intensity (intensity),
     1 (n_gal), or the mean intensity (cross)."""
     Mpch3 = (u.Mpc / mock.astropy_cosmo.h)**3
     I_mean = float(results["mean_intensity"]) * mock.unit
     with h5py.File(filename, "a") as f:
-        for tracer in mock.tracers:
+        for tracer in [t for t in TRACERS if t + "_P0" in results]:
             if tracer in f:  # SIMPLE overwrites a tracer that is in the file
                 del f[tracer]
             scale = I_mean**2 if tracer.endswith("intensity") else I_mean if "cross" in tracer else 1

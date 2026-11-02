@@ -250,7 +250,7 @@ def test_jax_config_reading():
     assert (lim.s_par, lim.s_perp) == (0.0, 0.0)
     assert lim.mask is None and lim.S_lim_table is None and lim.sigma_noise is None
     with pytest.raises(ValueError, match="seed"):  # the luminosities are drawn
-        lim.run(np.zeros((1, 3)))
+        lim.run_from_catalog(np.zeros((1, 3)))
     config = load_config(INJECTION_CONFIGS[0])
     lim = mock.LognormalIntensityMock(config)
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
@@ -418,4 +418,5 @@ def test_jax_probabilistic_detection():
         other = lim.catalog(catalog["Position"], catalog["luminosity"], catalog["Velocity"], seed=8)
         assert np.any(np.asarray(other["detected"]) != detected)
     with pytest.raises(ValueError, match="seed"):  # the detections are drawn
-        lim.run(catalog["Position"], catalog["luminosity"], catalog["noise_mesh"], velocity=catalog["Velocity"])
+        lim.run_from_catalog(catalog["Position"], catalog["luminosity"], catalog["noise_mesh"],
+                             velocity=catalog["Velocity"])
