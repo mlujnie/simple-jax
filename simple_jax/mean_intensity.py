@@ -59,9 +59,12 @@ SR_ARCSEC2 = u.sr.to(u.arcsec**2)  # one steradian in arcsec^2
 def luminosity_function_table(L, phi, Lmin, Lmax, unit):
     """The luminosity function as a dict: the table L, phi (L in units of
     unit, phi in Mpc^-3 per unit), sorted by L and without phi <= 0, Lmin
-    and Lmax (in units of unit; Lmax = inf becomes 1e10 Lmin) and unit (erg/s)."""
+    and Lmax (in units of unit; Lmax = inf becomes 1e10 Lmin) and unit (erg/s).
+    Subnormal phi (below 2.2e-308, as in the table SIMPLE saves, which
+    reaches 1e10 Lmin) are left out too, since JAX on a CPU sets them to 0,
+    whose log is -inf."""
     L, phi = np.asarray(L, dtype=float), np.asarray(phi, dtype=float)
-    keep = phi > 0
+    keep = phi >= np.finfo(float).tiny
     order = np.argsort(L[keep])
     Lmax = Lmax if np.isfinite(Lmax) else 1e10 * Lmin
     return {"L": jnp.asarray(L[keep][order]), "phi": jnp.asarray(phi[keep][order]),
