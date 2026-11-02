@@ -35,6 +35,60 @@ def test_report_lists_every_test(tmp_path):
     assert "seed lists are disjoint" in page
 
 
+# A test file for test_report_records_checks: its own `check` and `expected`
+# fixtures, in place of those of conftest.py and test_realspace.py. Each check
+# gives p_values the first 20 realizations of the config's stored reference,
+# then the other 30, as conftest's check gives seeds.TEST and then seeds.RERUN.
+RECORDED_TESTS = """
+import pytest
+from validation.ensemble import load_reference
+from validation.tests.test_realspace import compute_expected
+
+
+@pytest.fixture
+def check():
+    def check(config_name, p_values):
+        reference = load_reference(config_name)
+        first = p_values({key: value[:20] for key, value in reference.items()})
+        again = p_values({key: value[20:] for key, value in reference.items()})
+        assert first and again  # the recorder passes the p-values on
+    return check
+
+
+@pytest.fixture
+def expected():
+    return compute_expected("single_redshift")
+
+
+def test_realspace(check, expected):
+    check(expected["config"], lambda ens: {"Hotelling": len(ens["k"]) / 100})
+
+
+def test_rsd(check):
+    check("rsd_full", lambda ens: {"per bin": len(ens["k"]) / 10000})
+"""
+
+
+@pytest.mark.fast
+def test_report_records_checks(tmp_path):
+    # the plugin hands a test's check a recorder: the page has the p-values of
+    # both ensembles, in the columns of seeds.TEST and seeds.RERUN, and the
+    # plots of the first ensemble against the expectation or the reference
+    pytest.importorskip("matplotlib")
+    (tmp_path / "test_recorded.py").write_text(RECORDED_TESTS)
+    path = tmp_path / "report.html"
+    result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "validation.report",
+                             "--html-report", str(path), "-p", "no:cacheprovider", "test_recorded.py"],
+                            cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    page = path.read_text()
+    assert '<td>Hotelling <span class="">0.2</span></td><td>Hotelling <span class="">0.3</span></td>' in page
+    assert '<td>per bin <span class="low">0.002</span></td><td>per bin <span class="">0.003</span></td>' in page
+    assert page.count("<img ") == 1 + 3 + 1 + 3  # p-value histogram, 3 tracers each, slices of single_redshift
+    assert "the expected Poisson and pixel noise subtracted" in page  # single_redshift vs the expectation
+    assert "No expectation: compared with the stored reference ensemble" in page  # rsd_full
+
+
 @pytest.mark.fast
 def test_describe():
     def test_with_docstring():
