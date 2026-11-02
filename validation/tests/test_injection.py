@@ -51,7 +51,10 @@ intensity is compared to 1e-7, as in test_mask_mesh.py: SIMPLE finds the
 slice redshifts with astropy's z_at_value (to about 1e-8 in z), the JAX code
 by interpolation (noise.slice_redshifts), and the two differ by up to 3.2e-9.
 These tolerances are in JAX_RTOL, and are relative to each value (all three
-are positive).
+are positive). With a flux-limit mesh the mean intensity is instead the
+measured mean of the intensity mesh, as in SIMPLE, which is float32 there:
+the JAX mean differs by up to 1.9e-7 (detected_min_flux_mesh), so it is
+compared to MESH_MEAN_RTOL = 1e-6.
 """
 import h5py
 import numpy as np
@@ -73,6 +76,7 @@ MESH_RTOL = 1e-5
 FLOAT64_RTOL = 1e-10
 JAX_RTOL = {"cosmo_redshift": 2e-6, "RSD_redshift": 2e-6, "flux": 2e-6,
             "mean_intensity": 1e-7, "RSD_Position_shift": 2e-6}  # see above
+MESH_MEAN_RTOL = 1e-6  # the measured mean intensity with a flux-limit mesh, see above
 FLOAT32_KEYS = ["intensity_mesh", "n_gal_mesh"] + [
     tracer + "_P" + ell for tracer in backends.TRACERS + backends.SKY_TRACERS for ell in "02"]
 
@@ -105,7 +109,9 @@ def test_pipeline_matches_reference(pipeline, config_name):
     results = backends.run_injected(injection_config(config_name), catalog, pipeline)
     assert sorted(results) == sorted(stored[config_name])
     for key, expected in stored[config_name].items():
-        if pipeline == "jax" and key in JAX_RTOL:  # value by value
+        if pipeline == "jax" and key == "mean_intensity" and "min_flux_mesh" in config_name:
+            np.testing.assert_allclose(results[key], expected, rtol=MESH_MEAN_RTOL, err_msg=key)
+        elif pipeline == "jax" and key in JAX_RTOL:  # value by value
             np.testing.assert_allclose(results[key], expected, rtol=JAX_RTOL[key], err_msg=key)
         elif pipeline == "jax" and key == "RSD_Position":  # the RSD shift, galaxy by galaxy
             np.testing.assert_allclose(results[key] - catalog["Position"],
@@ -174,6 +180,24 @@ def test_reference_rsd_is_consistent():
     np.add.at(counts, (i, j, k), 1)
     np.testing.assert_allclose(rsd["n_gal_mesh"], counts / (cell / cosmo.h) ** 3, rtol=1e-6)
     for key in ["cosmo_redshift", "flux", "detected", "realspace_indices"]:
+        np.testing.assert_array_equal(rsd[key], real[key])
+
+
+def test_reference_mesh_is_consistent():
+    # Checks of the stored flux-limit mesh variants that do not need SIMPLE:
+    # a galaxy is detected if its flux is above the limit of its cell, its
+    # RSD cell with RSD; with RSD the catalog stage is that of real space
+    _, results = load_injection()
+    with h5py.File(load_config("realspace_probabilistic")["min_flux"], "r") as f:
+        assert f["min_flux"].attrs["unit"] == "erg / (s cm2)"
+        S_lim = f["min_flux"][:]
+    for name, cells in [("detected_min_flux_mesh", "realspace_indices"),
+                        ("detected_min_flux_mesh_rsd", "RSD_indices")]:
+        i, j, k = results[name][cells].T
+        np.testing.assert_array_equal(results[name]["detected"], results[name]["flux"] > S_lim[i, j, k])
+    rsd, real = results["detected_min_flux_mesh_rsd"], results["detected_min_flux_mesh"]
+    assert np.sum(rsd["detected"] != real["detected"]) > 50  # (96 galaxies differ)
+    for key in ["cosmo_redshift", "flux", "realspace_indices"]:
         np.testing.assert_array_equal(rsd[key], real[key])
 
 
