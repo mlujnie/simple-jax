@@ -7,7 +7,8 @@ make_model_reference.SETUPS and each tracer, the signal and noise monopole
 and quadrupole of get_models(), its k bins and mode counts, and its P_shot
 and S_bar. The setups are configs 1, 2 and 3 (all three selections) and
 config 3 with top-hat spectral smoothing, the sky-subtracted intensity and
-cross, and all galaxies in the galaxy map but detected ones in the intensity.
+cross, and all galaxies in the galaxy map but detected ones in the intensity,
+and realspace_probabilistic (min_flux a 3D mesh, with a detection probability).
 Nothing is random, so the model must reproduce them to rounding error.
 
 The window convolution (convolve_window) runs in float32, since make_map
@@ -39,7 +40,7 @@ from astropy.cosmology import Cosmology
 from astropy.table import Table
 
 from validation.backends import I_UNIT
-from validation.intensity import evaluate
+from validation.intensity import evaluate, min_flux_is_mesh
 from validation.make_model_reference import (SETUPS, model_config, model_reference_file,
                                              run_model)
 
@@ -84,7 +85,9 @@ def jax_inputs(config):
     redshifts z, I(z) / <I> per slice, the windows W_I and W_g, and for the
     noise: the mask, per slice the intensity Poisson noise P_shot_I and the
     cross noise c (both (Mpc/h)^3) and the galaxy map's n_bar ((h/Mpc)^3),
-    and the pixel noise a2_pixel = (sigma / <I>)^2 V_cell per cell ((Mpc/h)^3)."""
+    and the pixel noise a2_pixel = (sigma / <I>)^2 V_cell per cell ((Mpc/h)^3).
+    For a min_flux mesh the values per slice are the expected ones, averaged
+    over the cells of the slice and the detection probability."""
     import jax.numpy as jnp
     from simple_jax import cosmology, mean_intensity, noise, pk_model, power_spectrum, smoothing
 
@@ -114,28 +117,47 @@ def jax_inputs(config):
         with h5py.File(config["obs_mask"], "r") as f:
             mask = f["mask"][()]
     z = noise.slice_redshifts(z_mid, box_size[0], N_mesh[0], cosmo)
-    S_lim = None
-    if "min_flux" in config:  # a table of S_lim(z), constant beyond its ends
-        table = Table.read(config["min_flux"], format="ascii.ecsv")
-        S_lim = jnp.interp(z, jnp.asarray(table["redshift"]),
-                           jnp.asarray(table["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2)))
     unit = evaluate(config["luminosity_unit"]).to_value(u.erg / u.s)
     lf_table = Table.read(config["luminosity_function"], format="csv")
     Lmin, Lmax = [evaluate(config[key]).to_value(u.erg / u.s) / unit for key in ("Lmin", "Lmax")]
     lf = mean_intensity.luminosity_function_table(lf_table["L"], lf_table["dn/dL"], Lmin, Lmax, unit)
     selection = config["galaxy_selection"]
-    I = mean_intensity.mean_per_redshift(z, "intensity", selection["intensity"], lf, cosmo, S_lim,
-                                         lambda_0)
+    S_lim, mesh = None, min_flux_is_mesh(config)
+    if mesh:  # one S_lim per cell, and the detection probability p(flux / S_lim)
+        with h5py.File(config["min_flux"], "r") as f:
+            S_lim = (f["min_flux"][()] * u.Unit(f["min_flux"].attrs["unit"])).to_value(u.erg / u.s / u.cm**2)
+        if np.all(S_lim == S_lim[:, :1, :1]):  # the same across each slice: one cell per slice
+            S_lim = S_lim[:, :1, :1]
+        r_g, w_g = jnp.ones(1), jnp.ones(1)
+        if "selection_function" in config:
+            table = Table.read(config["selection_function"], format="csv")
+            r_g, w_g = mean_intensity.detection_thresholds(table["flux_ratio"], table["p"])
+    elif "min_flux" in config:  # a table of S_lim(z), constant beyond its ends
+        table = Table.read(config["min_flux"], format="ascii.ecsv")
+        S_lim = jnp.interp(z, jnp.asarray(table["redshift"]),
+                           jnp.asarray(table["min_flux"].quantity.to_value(u.erg / u.s / u.cm**2)))
+
+    def mean(tracer, selection):  # n_bar or I of each slice
+        if mesh:
+            return mean_intensity.mesh_mean_per_slice(z, S_lim, tracer, selection, lf, cosmo,
+                                                      r_g, w_g, lambda_0)
+        return mean_intensity.mean_per_redshift(z, tracer, selection, lf, cosmo, S_lim, lambda_0)
+
+    I = mean("intensity", selection["intensity"])
     I_mean = I.mean()
 
     # the noise per slice: Poisson noise of the intensity, galaxy density and cross noise
-    L_low, L_high = mean_intensity.luminosity_range(z, selection["intensity"], lf, cosmo, S_lim)
-    rho_L, rho_L2 = [mean_intensity.integral(L_low, L_high, m, lf) for m in (1, 2)]
+    if mesh and selection["intensity"] != "all":
+        L_lim = mean_intensity.mesh_luminosity_limits(z, S_lim, lf, cosmo)
+        rho_L, rho_L2 = [mean_intensity.mesh_moment_per_slice(L_lim, selection["intensity"], m, lf,
+                                                              r_g, w_g) for m in (1, 2)]
+    else:
+        L_low, L_high = mean_intensity.luminosity_range(z, selection["intensity"], lf, cosmo, S_lim)
+        rho_L, rho_L2 = [mean_intensity.integral(L_low, L_high, m, lf) for m in (1, 2)]
     P_shot_I = pk_model.intensity_shot_noise_per_slice(I / I_mean, rho_L, rho_L2) * h**3
-    n_bar = mean_intensity.mean_per_redshift(z, "n_gal", selection["n_gal"], lf, cosmo, S_lim)
+    n_bar = mean("n_gal", selection["n_gal"])
     both = pk_model.common_selection(selection["intensity"], selection["n_gal"])
-    c = jnp.zeros(N_mesh[0]) if both is None else mean_intensity.mean_per_redshift(
-        z, "intensity", both, lf, cosmo, S_lim, lambda_0) / I_mean / n_bar * h**3
+    c = jnp.zeros(N_mesh[0]) if both is None else mean("intensity", both) / I_mean / n_bar * h**3
     sigma = 0.0  # the pixel noise, in the intensity unit
     if "sigma_noise" in config:  # a mesh
         with h5py.File(config["sigma_noise"], "r") as f:
