@@ -3,7 +3,7 @@
 This page lists every known difference between simple-jax and
 [SIMPLE](https://github.com/mlujnie/simple) that a user can see in the
 results or the behaviour, with its reason, its size and where it was
-measured. It compares simple-jax main 4429194 with SIMPLE main a064a48 and
+measured. It compares simple-jax main d140b21 with SIMPLE main a064a48 and
 lognormal_galaxies (branch `intensity-mapping`, bb7334c), the C++ generator
 that SIMPLE calls.
 
@@ -44,14 +44,20 @@ re-opened for this page.
 * **Size.** The distributions are the same. The statistical tests pass with
   the JAX pipeline and either generator: `test_realspace.py` on config 1 and
   `test_rsd.py` on `rsd_full`, 16 of 16, and the other translated configs,
-  56 of 56 (simple-jax 0a7e054, SIMPLE a064a48). A seed gives the same mock
+  56 of 56 (simple-jax 0a7e054, SIMPLE a064a48); `test_realspace.py` on
+  `realspace_limit_ngal` and `realspace_probabilistic` (the probabilistic
+  detections), 18 of 18 (simple-jax dfea09d, SIMPLE a064a48); and with the
+  C++ generator every statistical test of every config, 93 of 93 (simple-jax
+  a411386, SIMPLE a064a48). A seed gives the same mock
   with the same JAX version and platform; across JAX versions only the
   distribution is kept (jax 0.5.0 changed the values, see JAX's "API
   compatibility" page, "Numerics and randomness").
 * **Source.** Catalog-stage plan, question 4 (Maja, 2026-10-29); simple-jax
   #25 (luminosities), #29 (modes), #36 (noise), #41 (counts, positions),
-  #62 (detections), #61 (statistical tests; project files
-  `jax-pipeline-seed/stat_*.txt`); seed collisions in `validation/seeds.py`.
+  #62 (detections), #61, #62, #67 (statistical tests; project files
+  `jax-pipeline-seed/stat_*.txt`, `jax-pipeline-p9/stat_cpp_generator.txt`;
+  `validation/TEST_PLAN.md`, "Backend mixing"); seed collisions in
+  `validation/seeds.py`.
 
 ### 2. The Nyquist velocity components are 0
 
@@ -65,14 +71,20 @@ re-opened for this page.
   #39; the docstring of `simple_jax/lognormal_field.py` cites Driscoll 2022,
   *FD and Spectral Methods for PDE*, Sec. 6.3).
 * **Size.** On config 1's grid, zeroing the Nyquist components moves v by
-  at most 12 % of the rms v of the C++ field (taking +k_N instead of −k_N in
-  x and y would move it by 25 %, so the C++ choice is not better defined).
-  In P(k) (RSD galaxies moved with both velocity fields, 20 seeds, config 1's
-  grid, 37 bins from 0.01 to 0.39 h/Mpc, no mask, noise or smoothing): at
-  most 7.7 % of σ per realization in P2 and 5.2 % in P0, and the mean
-  difference is consistent with 0.
+  at most 12 % (rms 2.5 %) of the rms v of the C++ field, 281 km/s (taking
+  +k_N instead of −k_N in x and y would move it by up to 25 %, so the C++
+  choice is not better defined). In P(k) (the same RSD galaxies moved with
+  both velocity fields, 20 seeds, config 1's grid, 37 bins from 0.01 to
+  0.39 h/Mpc, no mask, noise or smoothing), the difference per realization
+  is on average 7.7 % of σ in P2 and 5.2 % in P0, in the worst bin. The
+  mean difference over the 20 paired seeds is small but detectable: at most
+  3.9e-3 of P2 and 3.9e-4 of P0 per bin, and at most 0.17 of the error of
+  the mean of 50 realizations; a paired test gives χ² = 59.9 for 37 bins in
+  P2 (p = 0.010) and 51.5 in P0 (p = 0.057), with the bins treated as
+  independent.
 * **Source.** simple-jax #39; project files `velocities/nyquist_convention.py`,
-  `velocities/review/nyquist_pk.py` (+ `_out.txt`).
+  `velocities/review/nyquist_pk.py` (+ `_out.txt`, `.npz`; the paired test
+  from the `.npz`, by the reviewer of this page).
 
 ### 3. P_G(k) is computed accurately (FFTLog)
 
@@ -85,7 +97,7 @@ re-opened for this page.
   agrees with QUADPACK to 1e-7 in P_G on the k range of config 1's grid
   (Maja's decision, 2026-10-30).
 * **Size.** For config 1's input P(k), lognormal_galaxies' P_G is off by up
-  to 1.3e-3 (rms 1.8e-4) for 0.012 ≤ k ≤ 0.68 h/Mpc, which moves the
+  to 1.3e-3 relative (rms 1.8e-4) for 0.012 ≤ k ≤ 0.68 h/Mpc, which moves the
   expected galaxy P(k) of config 1 by at most 3e-4 per bin. Below about
   k = 0.01 h/Mpc, used only by boxes larger than about 630 Mpc/h, the C++
   P_G is off by about 10 % at k = 0.001 h/Mpc (uncertain at the few-percent
@@ -135,25 +147,32 @@ re-opened for this page.
   project files `linear-power/omega_k_and_sigma8.py` (+ `_out.txt`),
   `linear-power/compare_compute_pk.py`.
 
-### 6. float64 meshes and FFTs
+### 6. float64 meshes, FFTs and k
 
 * **What.** simple-jax computes everything in float64: every JAX module
   turns on `jax_enable_x64` when it is imported (the table modules use
-  numpy in float64). SIMPLE casts its meshes to
-  float32 pmesh fields (`make_map`) and sums D_min + x in float32 for the
-  redshifts. The generator's positions and velocities stay float32 in both,
-  as lognormal_galaxies writes them.
+  numpy in float64). SIMPLE casts its meshes to float32 pmesh fields
+  (`make_map`), sums D_min + x in float32 for the redshifts, and computes
+  the cell size L/n of the k grid in float32 (`get_kspec_cython` takes the
+  box lengths as C floats, `simple/tools.pyx:545`). The generator's
+  positions and velocities stay float32 in both, as lognormal_galaxies
+  writes them.
 * **Why.** float64 first, to validate the port at float32 rounding; float32
   meshes and FFTs are planned (Maja's decision, 2026-11-02, step P16).
 * **Size.** On the injected catalog of `validation/references/injection.h5`,
   JAX and SIMPLE agree to at most 9.6e-7 of the largest value in the meshes
-  and P(k), 2.2e-7 in z and 4.5e-7 in flux (the maximum over
-  `realspace_paper_small_all`, `_detected` and `_undetected`). SIMPLE's
-  float32 sum alone moves z by 5.6e-7. The global switch also turns float64
+  and P(k) (the maximum over `realspace_paper_small_all`, `_detected` and
+  `_undetected`), and per galaxy to 2.3e-7 relative in z and 5.5e-7 in
+  flux. SIMPLE's float32 sum moves z by 5.6e-7 (absolute). k agrees to
+  about 1e-16 where L/n is exact in float32 (512/64, 622/311) and differs
+  by up to about 3e-8 relative where it is not (e.g. 512/31). The global
+  switch also turns float64
   on for the user's own JAX code in the same Python, which is slow on many
   GPUs.
-* **Source.** simple-jax #50, #56; project files `mock-pipeline/diffs_out.txt`,
-  `mock-pipeline/README.md`; master plan, decision 3.
+* **Source.** simple-jax #50, #56; `simple_jax/power_spectrum.py`
+  (`k_grid`); project files `mock-pipeline/diffs_out.txt`,
+  `mock-pipeline/README.md`, `mock-pipeline/review/per_galaxy_out.txt`;
+  master plan, decision 3.
 
 ### 7. Distances and slice redshifts from JAX, not astropy
 
@@ -165,19 +184,22 @@ re-opened for this page.
   interpolation is the same as SIMPLE's.
 * **Why.** So that the cosmology can enter JAX code (and be differentiated).
 * **Size.** Galaxy by galaxy (float64 positions): 8e-15 in z, 4e-14 in
-  flux, no cell differs. Slice redshifts: 8.9e-9 from `z_at_value`
-  (`realspace_masked`), which moves the model's I(z)/⟨I⟩ by 1.9e-8.
+  flux, no cell differs. Slice redshifts: 8.9e-9 from `z_at_value`, which
+  moves the model's per-slice inputs (I(z)/⟨I⟩, n̄, the shot noise P_shot
+  and the cross noise) by up to 1e-7 relative over the eight setups
+  compared (largest: P_shot of the intensity for
+  `realspace_paper_small_undetected`). That comparison was run at P5a
+  (simple-jax #47) against SIMPLE cda6b27, before main d140b21.
 * **Source.** simple-jax #15, #22, #36, #47; project files
   `catalog-step/pr22-review/`, `pk-model-port/compare_jax_out.txt`.
 
-### 8. Unsorted tables are sorted
+### 8. An unsorted `min_flux` table
 
-* **What.** A `min_flux` table of z and a `selection_function` table are
-  sorted by their first column before use. Beyond the ends of a `min_flux`
-  table, SIMPLE takes the first or last row, simple-jax the row with the
-  smallest or largest z.
-* **Size.** The two agree for every sorted table; no config has an unsorted
-  one.
+* **What.** Beyond the ends of a `min_flux` table of z, SIMPLE takes its
+  first or last row (`simple/simple.py:784-789`), simple-jax the row with
+  the smallest or largest z.
+* **Size.** The two agree for every table sorted by z; no config has an
+  unsorted one.
 * **Source.** `simple_jax/mock.py` (comments in `__init__`); the project's
   list of items to check later, "Unsorted sigma_noise tables" (the same
   pattern in SIMPLE).
@@ -197,6 +219,52 @@ re-opened for this page.
 * **Source.** Docstrings of `simple_jax/catalog.py`, `painting.py`,
   `lognormal_field.py`; `simple_jax/mock.py` (`limit_ngal`).
 
+### 10. Saved mock files
+
+* **What.** `simple_jax.files` writes and reads SIMPLE's mock, catalog and
+  power spectrum files, with four differences in the mock file:
+  * the luminosity function is written as the table it was given, not
+    evaluated on 10⁴ luminosities from Lmin to 1e10 Lmin (both are
+    interpolated in log L and log dn/dL when read);
+  * `selection_function` is written (its file name). SIMPLE a064a48 does
+    not write it, so SIMPLE's `from_file` loses the detection probability p;
+  * a flux limit derived from `limit_ngal` is written as `min_flux` (a
+    number), where SIMPLE writes a table `<filename>_min_flux.ecsv`;
+  * only the input parameters are written, which is all that `from_file`
+    reads; SIMPLE writes every attribute of its instance.
+
+  When it reads a luminosity function that SIMPLE saved, simple-jax leaves
+  out the subnormal dn/dL (below 2.2e-308) at its far end, since JAX on a
+  CPU sets them to 0.
+* **Why.** So that a loaded mock is the same mock.
+* **Size.** Without p, SIMPLE's loaded mock has 0.960 to 0.963 of the
+  expected n_gal per slice that the n_gal map is divided by (SIMPLE a064a48,
+  injected catalog of `validation/tests/test_files.py` with
+  `realspace_probabilistic`'s `min_flux` mesh and `selection_function`).
+  The positions come back to 3e-16 here and 1e-6 off in SIMPLE's own files.
+  That depends on the astropy version (how it writes Mpc/h), not on the
+  code.
+* **Source.** simple-jax #64; `simple_jax/files.py` and
+  `simple_jax/mean_intensity.py` (`luminosity_function_table`) docstrings;
+  project files `jax-save-load/simple_drops_selection_function.py`
+  (+ `_out.txt`).
+
+## Not translated yet
+
+Input forms and options of SIMPLE that simple-jax does not read yet, from
+`simple_jax/mock.py` and the master plan (planned for the SIMPLE-style
+class and the step after it):
+
+* `limit_ngal` as a table of z (`NotImplementedError`);
+* `sigma_noise` as an ECSV table of z or as a function (only an HDF5 mesh,
+  an array or a number);
+* the luminosity function, `min_flux` and `limit_ngal` as Python functions;
+  the cosmology by name (`Planck18`) or as a dict; `voxel_length` instead
+  of `N_mesh`; default `kmin`, `kmax` and `nkbin`;
+* the power spectrum model as SIMPLE's `Power_Spectrum_Model` class, and
+  its `model_shot_noise` (`do_model_shot_noise`);
+* `output_matter` and `output_velocity` of the generator (to be kept).
+
 ## Dropped options
 
 * **`calc_pk_lognormal`.** lognormal_galaxies' own P(k) of all galaxies is
@@ -206,14 +274,14 @@ re-opened for this page.
 ## Kept as in SIMPLE
 
 These known issues of SIMPLE are copied on purpose, so that both codes give
-the same results; each is on the project's list of items to check later
-(not public).
+the same results. Most are on the project's list of items to check later
+(not public); findings B and C are in the catalog-stage plan.
 
 * **Neutrinos in the input P(k) and f(k).** SIMPLE passes astropy's Om0
   without the massive neutrinos, and compute_pk uses N_nu = 3.046 where
   Eisenstein & Hu 1999 mean the number of massive species. Fixing them would
-  move P by up to 1.0 % and 1.7 % for config 1 (reviewer of simple-jax #66, project files
-  `linear-power/review/om0_nu.py`, `nnu.py`). Kept for now, to be fixed
+  move P by up to 1.0 % and 1.7 % for config 1 (reviewer of simple-jax
+  #66, project files `linear-power/review/om0_nu.py`, `nnu.py`). Kept for now, to be fixed
   later (Maja, 2026-11-02).
 * **aH given to the generator.** 100 √(Om0 (1+z)³ + Ode0)/(1+z), 0.25 %
   below a H(z) for config 1 (`validation/backends.py`, `lognormal_aH`).
@@ -223,8 +291,18 @@ the same results; each is on the project's list of items to check later
   #33).
 * **The flux ignores the peculiar velocity** (finding C); the size was not
   derived.
-* Smaller ones: L_lim not clipped to [Lmin, Lmax]; 'undetected' without a
-  flux limit; the cross noise c(z) on the intensity window.
+* **The flux limit at the slice centre.** The expected n̄ and mean
+  intensity of a slice use the flux limit at the slice's centre redshift,
+  while each galaxy is selected at its own z. For a flux-limit table that
+  zigzags within a slice (the HETDEX table divided by 5) the detected n̄ is
+  off by 1.2 % rms and 4.0 % at most per 8 Mpc/h slice (64³, 512 Mpc/h);
+  `realspace_paper_small_*` use a smooth table instead (project files
+  `paper-small/slice_average_check.py`).
+* Smaller ones: `selection_function` ignored unless `min_flux` is a mesh;
+  L_lim not clipped to [Lmin, Lmax]; 'undetected' without a flux limit; in
+  the model (`simple_jax.pk_model`), the cross noise c(z) on the intensity
+  window (the same as the exact form while the masks do not change along
+  the line of sight, as in every config).
 
 ## To be decided in later steps
 
