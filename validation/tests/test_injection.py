@@ -243,3 +243,12 @@ def test_jax_refuses_what_is_not_translated():
             mock.LognormalIntensityMock(dict(detected, **changes))
     with pytest.raises(u.UnitConversionError):  # sigma_noise is an I_lambda, the map a T_b
         mock.LognormalIntensityMock(dict(detected, brightness_temperature=True))
+
+
+def test_reference_refuses_noise_in_another_unit():
+    # The stored noise mesh is an I_lambda, so SIMPLE stops on a T_b map with
+    # it (as SIMPLE's run() does in get_intensity_noise_cube)
+    pytest.importorskip("simple.simple")  # skips the test if SIMPLE is not installed
+    catalog, _ = load_injection()
+    with pytest.raises(u.UnitConversionError):
+        backends.run_injected(dict(load_config(INJECTION_CONFIGS[1]), brightness_temperature=True), catalog)
