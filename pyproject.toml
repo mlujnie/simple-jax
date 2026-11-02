@@ -12,7 +12,8 @@ license = {file = "LICENSE"}
 # which needs Python 3.8 with numpy 1.x for pmesh, and in a recent Python with
 # numpy 2 next to the JAX code, so it must work in both.
 requires-python = ">=3.8"
-dependencies = ["numpy", "scipy", "astropy", "h5py", "pyyaml", "pytest"]
+# matplotlib draws the plots of the HTML report (validation/report.py)
+dependencies = ["numpy", "scipy", "astropy", "h5py", "pyyaml", "pytest", "matplotlib"]
 
 # The JAX code (simple_jax/) needs a recent Python, so jax is optional:
 # pip install -e ".[jax]"

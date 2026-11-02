@@ -1,0 +1,114 @@
+"""The HTML diagnostics report (validation/report.py): a pytest run with the
+plugin lists every test with its outcome and description, and the statistical
+section shows the p-values and plots of the recorded checks."""
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+
+from validation import report, seeds, stats
+from validation.backends import REPOSITORY_DIR
+from validation.ensemble import load_reference
+
+
+@pytest.mark.fast
+def test_report_lists_every_test(tmp_path):
+    # a pytest run of two small test files with the plugin writes a page
+    # with each of their tests, its outcome and its description
+    path = tmp_path / "report.html"
+    files = ["validation/tests/test_stats.py", "validation/tests/test_seed_lists.py"]
+    result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "validation.report",
+                             "--html-report", str(path), "-p", "no:cacheprovider"] + files,
+                            cwd=REPOSITORY_DIR, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    page = path.read_text()
+    assert "pipeline / generator</td><td>reference / cpp" in page
+    for name in ["test_p_values_are_uniform_for_a_correct_code", "test_seed_lists_are_disjoint"]:
+        assert name in page
+    # every test passed: the summary and one row per test say so
+    passed = int(result.stdout.split(" passed")[0].split()[-1])
+    assert f'<span class="passed">passed</span>: {passed}</p>' in page
+    assert page.count('<span class="passed">passed</span>') == passed + 1
+    # a description from a comment, and one from the test's name
+    assert "42 and 501 share a mode seed, so the check would catch them" in page
+    assert "seed lists are disjoint" in page
+
+
+@pytest.mark.fast
+def test_describe():
+    def test_with_docstring():
+        """First sentence. Second sentence."""
+
+    def test_with_comment():
+        x = 1
+        # Not this one.
+        return x
+
+    @pytest.mark.parametrize("a", [1])
+    def test_commented(a):
+        # The comment above the first line, e.g. this one. Not the
+        # second sentence.
+        return a
+    assert report.describe(test_with_docstring) == "First sentence."
+    assert report.describe(test_with_comment) == "with comment"
+    assert report.describe(test_commented) == "The comment above the first line, e.g. this one."
+
+
+@pytest.mark.fast
+def test_comparison_plots_mean_and_t():
+    # the plotted mean, its error and the deviation t are those the tests use
+    plt = pytest.importorskip("matplotlib.pyplot")
+    rng = np.random.default_rng(1)
+    X, mu, k = rng.normal(1.0, 0.1, (50, 5)), np.ones(5), np.linspace(0.1, 0.5, 5)
+    figure, axes = plt.subplots(2)
+    report.comparison(axes, k, X, mu, scale=k)
+    mean_line = axes[0].containers[0].lines[0]
+    np.testing.assert_allclose(mean_line.get_ydata(), k * X.mean(axis=0))
+    np.testing.assert_allclose(axes[0].lines[-1].get_ydata(), k * mu)
+    np.testing.assert_allclose(axes[1].lines[0].get_ydata(), stats.per_bin(X, mu)[0])
+    plt.close(figure)
+
+
+@pytest.mark.fast
+def test_statistical_section(tmp_path):
+    # The statistical part of the page from recorded checks: a real-space
+    # config against its expectation (the stored reference ensemble as the
+    # run, with counts and intensities per slice drawn around their expected
+    # values) and rsd_full against its reference (its first 25 realizations
+    # as the run).
+    pytest.importorskip("matplotlib")
+    from validation.tests import test_realspace
+    recorder = report.Recorder(str(tmp_path / "report.html"))
+    expected = test_realspace.compute_expected("realspace_unsmoothed")
+    ens = load_reference("realspace_unsmoothed")
+    V_slice = np.prod(ens["box_size"][0]) / 64
+    rng = np.random.default_rng(1)
+    ens["n_gal_per_slice"] = rng.poisson(expected["n_bar"] * V_slice, (50, 64))
+    ens["intensity_per_slice"] = expected["I_per_slice"] * rng.normal(1, 1e-3, (50, 64))
+    rsd = {key: value[:25] for key, value in load_reference("rsd_full").items()}
+    recorder.ensembles = {"realspace_unsmoothed": ens, "rsd_full": rsd}
+    recorder.expected = {"realspace_unsmoothed": expected}
+    p = test_realspace.p_values(test_realspace.n_gal_signal(ens, expected)[0], expected["n_gal_P0"],
+                                expected["low_k"], amplitude=True)
+    recorder.checks = [{"nodeid": "test_realspace.py::test_multipole[0-n_gal-realspace_unsmoothed]",
+                        "config": "realspace_unsmoothed", "p": [p]},
+                       {"nodeid": "test_rsd.py::test_multipole_vs_reference[0-n_gal]",
+                        "config": "rsd_full", "p": [{"Hotelling": 1e-4}, {"Hotelling": 0.5}]}]
+    for check in recorder.checks:
+        recorder.tests[check["nodeid"]] = {"file": check["nodeid"].split("::")[0], "outcome": "passed",
+                                           "name": check["nodeid"].split("::")[1], "message": "",
+                                           "duration": 1.0, "description": "a test"}
+        recorder.modules[check["nodeid"].split("::")[0]] = "a module"
+
+    class Config:
+        option = None
+        invocation_params = type("Params", (), {"args": ()})
+    report.write_report(recorder, Config())
+    page = (tmp_path / "report.html").read_text()
+    # p-value histogram, 3 tracers of each config, and the per-slice plot
+    assert page.count("<img ") == 1 + 3 + 3 + 1
+    assert f"Hotelling <span class=\"\">{p['Hotelling']:.3g}</span>" in page
+    assert 'Hotelling <span class="low">0.0001</span>' in page  # below ALPHA, in red
+    assert f"seeds {seeds.RERUN[0]}-{seeds.RERUN[-1]}" in page
+    assert "validation/configs/rsd_full.yaml" in page
