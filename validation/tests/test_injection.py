@@ -295,6 +295,7 @@ def test_jax_refuses_what_is_not_translated(tmp_path):
     # The JAX mock stops on what it does not translate, instead of ignoring
     # it (limit_ngal as a table of z, a flux-limit mesh given as an array),
     # on a flux-limit mesh of another shape than N_mesh (as SIMPLE asserts),
+    # on a limit_ngal outside [0, n(>Lmin)],
     # and on a noise sigma in another unit than the map, as SIMPLE does
     mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
     detected = load_config(INJECTION_CONFIGS[1])
@@ -307,6 +308,10 @@ def test_jax_refuses_what_is_not_translated(tmp_path):
         f["min_flux"].attrs["unit"] = "erg / (s cm2)"
     with pytest.raises(ValueError, match="min_flux"):
         mock.LognormalIntensityMock(dict(detected, min_flux=str(tmp_path / "min_flux.h5")))
+    # a target density above that of all galaxies (8.27e-3 Mpc^-3) or below 0, as SIMPLE refuses the first
+    for n_lim in ["1e-2 / u.Mpc**3", "-1e-3 / u.Mpc**3"]:
+        with pytest.raises(ValueError, match="limit_ngal"):
+            mock.LognormalIntensityMock(dict(detected, min_flux=None, limit_ngal=n_lim))
     with pytest.raises(u.UnitConversionError):  # sigma_noise is an I_lambda, the map a T_b
         mock.LognormalIntensityMock(dict(detected, brightness_temperature=True))
 

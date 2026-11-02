@@ -158,6 +158,8 @@ class LognormalIntensityMock:
             n_lim = u.Quantity(d["limit_ngal"]).to_value(u.Mpc**-3)
             self.S_lim = float(selection.flux_limit_for_mean_density(n_lim, self.slice_redshifts(),
                                                                      self.lf, self.cosmo))
+            if not np.isfinite(self.S_lim):  # NaN outside [0, n(>Lmin)]; SIMPLE raises above n(>Lmin)
+                raise ValueError(f"limit_ngal = {n_lim} Mpc^-3 is outside [0, n(>Lmin)]")
         self.galaxy_selection = d["galaxy_selection"]
 
         # detection probability p(r) of a galaxy with flux r S_lim, used only
