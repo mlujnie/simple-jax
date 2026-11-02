@@ -199,8 +199,10 @@ def run_injected(config, catalog, pipeline="reference"):
     Position      galaxy positions in Mpc/h, shape (N, 3); x is the line of sight
     Velocity      galaxy velocities in km/s, shape (N, 3)
     luminosity    line luminosities in erg/s, shape (N,)
-    noise_mesh    the noise added to the intensity map, in intensity_unit(config),
-                  shape N_mesh; used only if the config has sigma_noise
+    noise_mesh    the noise added to the intensity map, in I_UNIT (an I_lambda,
+                  as sigma_noise_64.h5), shape N_mesh; used only if the config
+                  has sigma_noise (an I_nu or T_b map with it stops with a
+                  UnitConversionError, as SIMPLE's run() and the JAX mock do)
 
     Returns a dictionary of numpy arrays: the catalog stage per galaxy
     (cosmo_redshift, flux in erg/s/cm^2, detected, realspace_indices), the
@@ -245,7 +247,7 @@ def run_reference_injected(config, catalog):
     unit = intensity_unit(config)
     lim.paint_intensity_mesh(position="Position")
     if config.get("sigma_noise") is not None:
-        lim.noise_mesh = (catalog["noise_mesh"] * unit).to(lim.mean_intensity)
+        lim.noise_mesh = (catalog["noise_mesh"] * I_UNIT).to(lim.mean_intensity)
     lim.paint_galaxy_mesh(position="Position")
 
     results = {

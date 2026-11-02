@@ -134,6 +134,40 @@ with, and why.
   byte-identical to the one lognormal_galaxies' compute_pk (bb7334c) writes
   for this config, so the C++ results are unchanged (all outputs
   bit-identical for seed 101).
+- 2026-10-31 realspace_probabilistic: remade with SIMPLE 22eac18 (PR #21:
+  the n_gal map of a min_flux mesh is divided by the expected mean density
+  of each slice, not by the measured slice means), lognormal_galaxies
+  bb7334c, simple-jax 22c3da8, seeds 101-150. The n_gal and cross
+  multipoles change; P_G, the counts and every intensity entry are
+  identical. The low-k bins now keep their k_perp = 0 modes, which have
+  mu = 1, so n_gal P2 changes most: its seed mean changes by a factor
+  new/old - 1 = -0.61, -0.54, -0.59 and -0.86 in bins 0-3, which is 0.43,
+  0.11, 0.11 and 0.07 of n_gal P0. The seed mean of n_gal P0 rises by
+  9.3 % in bin 0 and by 0.3-2.6 % in bins 1-5. Cross P2 changes by up to
+  5 % (at most 1.2 % of cross P0), and cross P0 by about +0.1 %. Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (uv).
+- 2026-10-31 realspace_limit_ngal: remade on SIMPLE 4289858 (was 19f81ce;
+  SIMPLE #22, merged as a064a48; a064a48 adds only 1396077, a comment and tests, and
+  SIMPLE #21, which changes only the min_flux-mesh path this config does not
+  take), which makes the flux limit derived from limit_ngal exact: S_lim falls
+  by 3.4e-4 to within 3e-8 of the exact value. The mean galaxies per slice
+  rise by 3.29e-4 and the mean intensity by 9.1e-5; N_gal, N_exp, box_size
+  and k are bit-identical. The newly detected galaxies are a random 3.3e-4
+  of the catalog, and SIMPLE's expected density of each slice (3.30e-4) and
+  mean intensity (9.1e-5), which the maps are divided by, rise with them. So
+  the signals stay and only the noise terms change: the n_gal Poisson noise
+  (N / n_bar^2) by -3.3e-4, the intensity noise (Poisson + pixel, / I^2) by
+  -1.8e-4 (the new galaxies are at the flux limit, so their sum L^2 is
+  neglected) and the cross noise (sum L / (I n_bar)) by -3.3e-4. Times the
+  expected noise of compute_expected, this predicts a change of every P0 that
+  grows with k to -6.4e-5 (n_gal), -1.28e-4 (intensity) and -6.1e-5 (cross) of
+  P0 in the last bin. The measured seed means (in units of the old P0) are
+  -6.1e-5, -1.28e-4 and -5.8e-5 there (+- 2.6e-5, 0.4e-5, 2.1e-5), with
+  chi2 = 34.9, 33.6 and 32.0 for 37 bins against the prediction, and P2
+  gives chi2 = 35.7, 49.3 and 53.5 (bins treated as independent). Checked
+  with limit-ngal-exact/p0-change/ in the project files. lognormal_galaxies
+  bb7334c, simple-jax c09d0ff, seeds 101-150. Python 3.8.20, numpy 1.24.4,
+  scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
 - 2026-10-31 injection: remade with SIMPLE 18264e6, simple-jax f7444bb,
   adding six variants of realspace_paper_small_detected
   (make_reference.INJECTION_BRANCHES: single_redshift, min_flux as a number,
