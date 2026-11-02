@@ -178,6 +178,9 @@ They are only remade on purpose (`--overwrite`), with a line in
                     config 1; not SIMPLE's tests/input/example_fnu.txt, which differs),
                     and compute_pk_mnu0.2_z1.3.txt (compute_pk's own sample P(k),
                     copied from lognormal_galaxies)
+                    (example_pk.dat, the input P(k) of every config, is lognormal_galaxies'
+                    example table of unknown origin, not the P(k) of the configs'
+                    cosmology and redshift; the tests use it on both sides)
       references/   the stored references: one HDF5 file per config, pk_model_*.h5
                     (pk_3d_model), injection.h5 (SIMPLE's meshes and P(k) for a
                     fixed injected catalog, with config 3 and variants of it) and
