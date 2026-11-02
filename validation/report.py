@@ -68,8 +68,8 @@ class Recorder:
         self.ensembles = {}  # config name: its ensemble of seeds.TEST
         self.expected = {}   # config name: its expectation (test_realspace.compute_expected)
 
-    def pytest_collection_modifyitems(self, items):
-        for item in items:
+    def pytest_collection_finish(self, session):
+        for item in session.items:  # the tests that will run, after -m and -k
             file = item.nodeid.split("::")[0]
             self.modules[file] = first_paragraph(item.module.__doc__)
             self.tests[item.nodeid] = {"file": file, "name": item.name, "outcome": "not run",
@@ -350,9 +350,9 @@ p.note { color: #555; font-size: 14px; }"""
 
 def table(header, rows):
     """An HTML table; the cells are HTML already."""
-    head = "".join(f"<th>{h}</th>" for h in header)
+    head = "".join(f"<th>{h}</th>" for h in header) if any(header) else ""
     body = "".join("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows)
-    return f"<table><tr>{head}</tr>{body}</table>"
+    return f"<table>{head and f'<tr>{head}</tr>'}{body}</table>"
 
 
 def outcome_cell(outcome):
