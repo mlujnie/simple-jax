@@ -142,7 +142,7 @@ def test_statistical_section(tmp_path):
     ens["intensity_per_slice"] = expected["I_per_slice"] * rng.normal(1, 1e-3, (50, 64))
     rsd = {key: value[:25] for key, value in load_reference("rsd_full").items()}
     recorder.ensembles = {"realspace_unsmoothed": ens, "rsd_full": rsd}
-    recorder.expected = {"realspace_unsmoothed": expected}
+    # no recorder.expected: the report computes it, as for a run of test_galaxy_count alone
     p = test_realspace.p_values(test_realspace.n_gal_signal(ens, expected)[0], expected["n_gal_P0"],
                                 expected["low_k"], amplitude=True)
     recorder.checks = [{"nodeid": "test_realspace.py::test_multipole[0-n_gal-realspace_unsmoothed]",
@@ -166,3 +166,4 @@ def test_statistical_section(tmp_path):
     assert 'Hotelling <span class="low">0.0001</span>' in page  # below ALPHA, in red
     assert f"seeds {seeds.RERUN[0]}-{seeds.RERUN[-1]}" in page
     assert "validation/configs/rsd_full.yaml" in page
+    assert "realspace_unsmoothed.h5, with the config's mask" in page  # against the expectation

@@ -41,6 +41,7 @@ from validation import seeds, stats
 from validation.backends import REPOSITORY_DIR, intensity_unit
 from validation.configs import VALIDATION_DIR, load_config
 from validation.ensemble import load_reference
+from validation.make_reference import git_commit
 
 TRACERS = ["n_gal", "intensity", "cross"]
 MEASURED, EXPECTED, NOISE = "#2a78d6", "#eb6834", "#777777"  # plot colours
@@ -161,16 +162,12 @@ def short_message(report):
 # the code that ran
 
 def commit(folder):
-    """The git commit of a folder, with "+ local changes" if tracked files
-    changed since, or "unknown"."""
-    def git(*args):
-        return subprocess.run(["git", "-C", folder] + list(args), capture_output=True,
-                              text=True, check=True).stdout.strip()
-    try:
-        changed = git("status", "--porcelain", "--untracked-files=no")
-        return git("rev-parse", "--short", "HEAD") + (" + local changes" if changed else "")
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
+    """make_reference.git_commit of a folder that is the top of a git
+    checkout, or "unknown" (e.g. for a package installed in site-packages,
+    which may lie inside another checkout)."""
+    top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True).stdout.strip() if os.path.isdir(folder) else ""
+    return git_commit(folder) if top and os.path.samefile(top, folder) else "unknown"
 
 
 def simple_folders():
@@ -433,6 +430,12 @@ def write_report(recorder, config):
                            [[html.escape(nodeid), outcome_cell(t["outcome"]), html.escape(t["message"][:500])]
                             for nodeid, t in bad]))
     if recorder.checks:
+        # a real-space config whose tests took no `expected` (only
+        # test_galaxy_count) still gets its expectation for the plots
+        from validation.tests import test_realspace
+        for name in recorder.ensembles:
+            if name in test_realspace.CONFIGS and name not in recorder.expected:
+                recorder.expected[name] = test_realspace.compute_expected(name)
         parts += ["<h2>Statistical tests</h2>",
                   "<p class='note'>Each check fails if a p-value is below ALPHA = "
                   f"{stats.ALPHA:.5f} (two-sided 3 sigma) with seeds.TEST and again with seeds.RERUN "
