@@ -70,6 +70,15 @@ class Recorder:
         self.ensembles = {}  # config name: its ensemble of seeds.TEST
         self.expected = {}   # config name: its expectation (test_realspace.compute_expected)
 
+    def pytest_collectreport(self, report):
+        # a test file skipped as a whole (a module-level importorskip) has no
+        # tests to list, so it gets one row
+        if report.skipped and report.nodeid.endswith(".py"):
+            self.modules[report.nodeid] = ""
+            self.tests[report.nodeid] = {"file": report.nodeid, "name": "(the whole file)",
+                                         "outcome": "skipped", "message": short_message(report),
+                                         "duration": 0.0, "description": "skipped at collection"}
+
     def pytest_collection_finish(self, session):
         for item in session.items:  # the tests that will run, after -m and -k
             file = item.nodeid.split("::")[0]

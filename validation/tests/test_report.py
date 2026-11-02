@@ -77,9 +77,11 @@ def test_report_records_checks(tmp_path):
     # plots of the first ensemble against the expectation or the reference
     pytest.importorskip("matplotlib")
     (tmp_path / "test_recorded.py").write_text(RECORDED_TESTS)
+    # and a test file skipped as a whole, as test_lognormal_field.py is without jax
+    (tmp_path / "test_skipped_file.py").write_text("import pytest\npytest.importorskip('no_such_module')\n")
     path = tmp_path / "report.html"
     result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "validation.report",
-                             "--html-report", str(path), "-p", "no:cacheprovider", "test_recorded.py"],
+                             "--html-report", str(path), "-p", "no:cacheprovider", "test_recorded.py", "test_skipped_file.py"],
                             cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     page = path.read_text()
@@ -88,6 +90,10 @@ def test_report_records_checks(tmp_path):
     assert page.count("<img ") == 1 + 3 + 1 + 3  # p-value histogram, 3 tracers each, slices of single_redshift
     assert "the expected Poisson and pixel noise subtracted" in page  # single_redshift vs the expectation
     assert "No expectation: compared with the stored reference ensemble" in page  # rsd_full
+    # the skipped file has one row with the reason, so the counts are pytest's
+    assert "(the whole file)</td><td><span class=\"skipped\">skipped</span>" in page
+    assert "could not import &#x27;no_such_module&#x27;" in page
+    assert '<span class="passed">passed</span>: 2, <span class="skipped">skipped</span>: 1</p>' in page
 
 
 @pytest.mark.fast
