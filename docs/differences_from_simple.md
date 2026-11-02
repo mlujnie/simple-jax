@@ -137,16 +137,18 @@ re-opened for this page.
 
 ### 6. float64 meshes and FFTs
 
-* **What.** simple-jax computes everything in float64: every module turns
-  on `jax_enable_x64` when it is imported. SIMPLE casts its meshes to
+* **What.** simple-jax computes everything in float64: every JAX module
+  turns on `jax_enable_x64` when it is imported (the table modules use
+  numpy in float64). SIMPLE casts its meshes to
   float32 pmesh fields (`make_map`) and sums D_min + x in float32 for the
   redshifts. The generator's positions and velocities stay float32 in both,
   as lognormal_galaxies writes them.
 * **Why.** float64 first, to validate the port at float32 rounding; float32
   meshes and FFTs are planned (Maja's decision, 2026-11-02, step P16).
-* **Size.** On the injected catalog of `validation/references/injection.h5`
-  (config 3, `realspace_paper_small`), JAX and SIMPLE agree to at most 9.6e-7 of the largest
-  value in the meshes and P(k), 2.2e-7 in z and 4.5e-7 in flux. SIMPLE's
+* **Size.** On the injected catalog of `validation/references/injection.h5`,
+  JAX and SIMPLE agree to at most 9.6e-7 of the largest value in the meshes
+  and P(k), 2.2e-7 in z and 4.5e-7 in flux (the maximum over
+  `realspace_paper_small_all`, `_detected` and `_undetected`). SIMPLE's
   float32 sum alone moves z by 5.6e-7. The global switch also turns float64
   on for the user's own JAX code in the same Python, which is slow on many
   GPUs.
@@ -176,8 +178,9 @@ re-opened for this page.
   smallest or largest z.
 * **Size.** The two agree for every sorted table; no config has an unsorted
   one.
-* **Source.** `simple_jax/mock.py` (comments in `__init__`); Items to check
-  later, "Unsorted sigma_noise tables" (the same pattern in SIMPLE).
+* **Source.** `simple_jax/mock.py` (comments in `__init__`); the project's
+  list of items to check later, "Unsorted sigma_noise tables" (the same
+  pattern in SIMPLE).
 
 ### 9. Fewer checks of bad input
 
@@ -203,9 +206,8 @@ re-opened for this page.
 ## Kept as in SIMPLE
 
 These known issues of SIMPLE are copied on purpose, so that both codes give
-the same results; each is on the
-[Items to check later](https://claude.ai/artifact/5iQUPuHGsrT6zdmnkrhNsG)
-list.
+the same results; each is on the project's list of items to check later
+(not public).
 
 * **Neutrinos in the input P(k) and f(k).** SIMPLE passes astropy's Om0
   without the massive neutrinos, and compute_pk uses N_nu = 3.046 where
