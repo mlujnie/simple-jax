@@ -114,6 +114,13 @@ and compares them with the expectation or with the stored reference ensemble.
 Even a correct code fails such a test now and then, so a failing test is
 repeated once with 50 other seeds and fails only if it fails again.
 
+Add `-p validation.report --html-report report.html` to any of these lines
+to get a diagnostics report of the run: one HTML page with the code and
+commits, every test that ran with its outcome and what it checks, and for
+each config of the statistical tests its setup, p-values and plots of the
+multipoles and the galaxies and intensity per slice against the expectation
+or the stored reference (`validation/report.py`).
+
 ### References
 
 The stored references in `validation/references/` are made with the current
@@ -148,6 +155,7 @@ They are only remade on purpose (`--overwrite`), with a line in
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)
       seeds.py      the fixed seed lists of the statistical tier
+      report.py     the HTML diagnostics report of a pytest run (a pytest plugin)
       make_reference.py  makes the stored references
       make_model_reference.py  makes the stored references of SIMPLE's pk_3d_model
       configs.py    load_config(name): a config as a SIMPLE input dictionary
