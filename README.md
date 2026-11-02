@@ -127,7 +127,7 @@ They are only remade on purpose (`--overwrite`), with a line in
 ### Layout
 
     simple_jax/       the JAX port, so far:
-      power_spectrum.py  monopole and quadrupole of P(k), as SIMPLE's Pk_multipoles
+      power_spectrum.py  monopole and quadrupole of P(k), as SIMPLE's Pk_multipoles, and P(k_par, k_perp) and P(k, mu), as its bin_Pk_2d and bin_Pk_mu
       cosmology.py       E(z), H(z), D(z) and D_L(z), as astropy's FlatLambdaCDM and FlatwCDM
       catalog.py         each galaxy's redshift, RSD position, luminosity, flux and cell, as SIMPLE's catalog stage
       selection.py       flux-limit selection, as SIMPLE's apply_selection_function
