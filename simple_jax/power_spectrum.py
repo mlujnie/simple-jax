@@ -11,9 +11,9 @@ For real fields delta_1 and delta_2 on a grid of N cells in a box of volume V,
 where x is the line of sight and <.>_bin is the mean over the modes of the
 full FFT grid whose |k| is in the bin (for bin_Pk_2d and bin_Pk_mu: whose
 (k_par, k_perp) = (|k_x|, sqrt(k_y^2 + k_z^2)) or (|k|, mu) is in the bin).
-Only the rfft half grid (k_z >= 0) is computed. Since P(-k) = P(k), a mode with 0 < k_z < k_N stands for itself and
--k and gets weight 2; on the k_z = 0 and k_z = k_N planes both k and -k are
-stored, so each gets weight 1. This is SIMPLE b7dbdf2's get_kspec_cython
+Only the rfft half grid (k_z >= 0) is computed. Since P(-k) = P(k), a mode
+with 0 < k_z < k_N stands for itself and -k and gets weight 2; on the k_z = 0
+and k_z = k_N planes both k and -k are stored, so each gets weight 1. This is SIMPLE b7dbdf2's get_kspec_cython
 (simple/tools.pyx, which comes from https://github.com/cblakeastro/intensitypower),
 half_grid_weights and bin_scipy (simple/tools_python.py) and Pk_multipoles
 (simple/simple.py), in float64; bin_Pk_2d and bin_Pk_mu are those of SIMPLE
@@ -50,8 +50,8 @@ def bin_index(x, edges):
     """The bin of each x for the bin edges `edges` (a numpy array), as scipy's
     binned_statistic: bin i is [e_i, e_i+1), the last bin is closed on the
     right, and an x just above the last edge goes into the last bin if the two
-    are equal when rounded to `decimal` places (about 1e-6 of the narrowest
-    bin). An x outside the bins gets -1 or len(edges) - 1."""
+    are equal when rounded to `decimal` places (1e-6 to 1e-5 of the
+    narrowest bin width). An x outside the bins gets -1 or len(edges) - 1."""
     edges = np.asarray(edges, dtype=float)
     n = len(edges) - 1  # number of bins
     i = jnp.searchsorted(jnp.asarray(edges), x, side="right") - 1
@@ -77,7 +77,10 @@ def bin_sums(w, *bins):
         flat = flat * n + jnp.clip(i, 0, n - 1)
 
     def sums(values):
-        return jnp.bincount(flat.ravel(), (w * values).ravel(), length=int(np.prod(shape))).reshape(shape)
+        # modes with no weight are left out, so a nan or inf there does not
+        # enter a sum (0 * nan = nan), as scipy leaves out values outside the bins
+        weighted = jnp.where(w > 0, w * values, 0.0)
+        return jnp.bincount(flat.ravel(), weighted.ravel(), length=int(np.prod(shape))).reshape(shape)
     return sums
 
 

@@ -181,3 +181,19 @@ def test_jax_bin_index_as_scipy():
     np.testing.assert_array_equal(power_spectrum.bin_index(x, edges), expected)
     assert expected[len(edges) + len(edges) - 1] == len(edges) - 2  # last edge + 1e-9 width: last bin
     assert expected[-1001] == len(edges) - 1  # last edge + 1e-4 width: outside
+
+
+def test_jax_nan_outside_the_bins():
+    # A nan or inf in P at a mode outside the bins (here k = 0, below the first
+    # k edge) does not reach any bin, as scipy (and so SIMPLE) leaves such modes out.
+    power_spectrum = pytest.importorskip("simple_jax.power_spectrum")
+    k, mu, w = power_spectrum.k_grid((N, N, N), (L, L, L))
+    P = half_grid_power(np.random.default_rng(1).standard_normal((N, N, N)), (L, L, L))
+    P_bad = P.copy()
+    P_bad[0, 0, 0], P_bad[0, 0, 1] = np.nan, np.inf  # k = 0 and |k| = k_f
+    k_bins = M_EDGES[2:] * K_F  # from 1.5 k_f: both modes are outside
+    np.testing.assert_array_equal(power_spectrum.bin_Pk_2d(P_bad, k, mu, w, k_bins),
+                                  power_spectrum.bin_Pk_2d(P, k, mu, w, k_bins))
+    for a, b in zip(power_spectrum.bin_Pk_mu(P_bad, k, mu, w, k_bins, MU_EDGES),
+                    power_spectrum.bin_Pk_mu(P, k, mu, w, k_bins, MU_EDGES)):
+        np.testing.assert_array_equal(a, b)
