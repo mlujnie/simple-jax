@@ -151,8 +151,10 @@ def detection_thresholds(r_table, p_table, n=3000):
     thresholds r_g and their weights w_g (summing to 1): the middles of n
     equal steps over the range of the table (p interpolated linearly in it)
     with the change of p over each step, plus the table's ends with the jumps
-    of p there (p is 0 below the table and 1 above it)."""
-    r_table, p_table = jnp.asarray(r_table, dtype=float), jnp.asarray(p_table, dtype=float)
+    of p there (p is 0 below the table and 1 above it). The table is sorted
+    by r first, as SIMPLE's interp1d does."""
+    order = np.argsort(r_table)
+    r_table, p_table = jnp.asarray(r_table, dtype=float)[order], jnp.asarray(p_table, dtype=float)[order]
     r = jnp.linspace(r_table[0], r_table[-1], n + 1)
     p = jnp.interp(r, r_table, p_table)
     r_g = jnp.concatenate([r[:1], (r[1:] + r[:-1]) / 2, r[-1:]])
@@ -213,6 +215,10 @@ def mesh_mean_per_slice(z, S_lim, tracer, selection, lf, cosmo, r_g=jnp.ones(1),
     cell of a slice can be given with one cell per slice, shape (slices, 1, 1).
     For 'all' galaxies the mesh does not matter: mean_per_redshift."""
     z = jnp.asarray(z, dtype=float)
+    if tracer not in ("intensity", "n_gal"):
+        raise ValueError("tracer must be 'intensity' or 'n_gal'")
+    if z.shape != jnp.shape(S_lim)[:1]:
+        raise ValueError("z must have one redshift per slice of S_lim")
     if selection == "all":
         return mean_per_redshift(z, tracer, "all", lf, cosmo, None, lambda_restframe)
     L_lim = mesh_luminosity_limits(z, S_lim, lf, cosmo)

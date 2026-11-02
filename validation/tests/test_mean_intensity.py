@@ -289,6 +289,25 @@ def test_mesh_second_moment(code, selection, table, tmp_path):
     np.testing.assert_allclose(result, expected, rtol=1e-10)
 
 
+def test_unsorted_detection_probability_table():
+    # SIMPLE's interp1d sorts the table by r; so does detection_thresholds
+    mean_intensity = pytest.importorskip("simple_jax.mean_intensity")
+    order = [2, 0, 1]
+    unsorted = mean_intensity.detection_thresholds(JUMPS["flux_ratio"][order], JUMPS["p"][order])
+    for got, expected in zip(unsorted, mean_intensity.detection_thresholds(JUMPS["flux_ratio"], JUMPS["p"])):
+        np.testing.assert_array_equal(got, expected)
+
+
+def test_mesh_refuses_bad_input():
+    # as mean_per_redshift, a ValueError for an unknown tracer; and, as SIMPLE
+    # asserts, for a number of redshifts that is not the number of slices
+    mean_intensity, lf, cosmo, r_g, w_g = jax_mesh_inputs(JUMPS)
+    for z, tracer in [(Z, "ngal"), (Z[:1], "n_gal"), (Z[:-1], "intensity")]:
+        with pytest.raises(ValueError):
+            mean_intensity.mesh_mean_per_slice(z, mesh_inputs(), tracer, "detected", lf, cosmo,
+                                               r_g, w_g, 1215.67)
+
+
 def test_mesh_without_detection_probability():
     # without a selection_function a cell's limit is hard: the one threshold 1,
     # the same as mean_per_redshift for a mesh that is the same across each
