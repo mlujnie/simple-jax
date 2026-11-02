@@ -104,6 +104,13 @@ def test_describe():
         # The comment above the first line, e.g. this one. Not the
         # second sentence.
         return a
+    def test_decorated_first_line():
+        # Above a decorated first statement.
+        @pytest.mark.skip
+        def inner():
+            pass
+        return inner
+    assert report.describe(test_decorated_first_line) == "Above a decorated first statement."
     assert report.describe(test_with_docstring) == "First sentence."
     assert report.describe(test_with_comment) == "with comment"
     assert report.describe(test_commented) == "The comment above the first line, e.g. this one."

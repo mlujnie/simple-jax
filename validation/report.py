@@ -105,8 +105,9 @@ class Recorder:
     def pytest_runtest_logreport(self, report):
         # the outcome of the test itself, or of its setup or teardown if that
         # did not pass (a skip or an error)
+        # (a failure is kept, though, if the teardown fails too)
         test = self.tests.get(report.nodeid)
-        if test is None or not (report.when == "call" or not report.passed):
+        if test is None or not (report.when == "call" or not report.passed) or test["outcome"] == "failed":
             return
         outcome = report.outcome
         if hasattr(report, "wasxfail"):
@@ -139,7 +140,9 @@ def describe(function):
     text = inspect.getdoc(function)
     if not text:
         lines = inspect.getsourcelines(function)[0]
-        first = ast.parse(textwrap.dedent("".join(lines))).body[0].body[0].lineno - 1
+        statement = ast.parse(textwrap.dedent("".join(lines))).body[0].body[0]
+        # the first line of the first statement, or of its decorators
+        first = min([statement.lineno] + [d.lineno for d in getattr(statement, "decorator_list", [])]) - 1
         comment = []
         while first > 0 and lines[first - 1].strip().startswith("#"):
             first -= 1
