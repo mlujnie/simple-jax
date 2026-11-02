@@ -183,6 +183,7 @@ def run_jax(config, seed, generator):
     Python, "cpp" in SIMPLE_PYTHON), then simple_jax.mock with the
     luminosities and the noise drawn with jax.random from `seed`. Returns
     what run() returns. Needs JAX, so a recent Python."""
+    import jax
     from astropy.cosmology import Cosmology
     from simple_jax import lognormal_catalog
     from simple_jax.mean_intensity import integral
@@ -213,6 +214,10 @@ def run_jax(config, seed, generator):
                                   unpack=True)[:2]
     out = {key: np.asarray(value) for key, value in
            mock.run(position, seed=seed, velocity=velocity).items()}
+    # JAX compiles each step again for every new number of galaxies and keeps
+    # all of them, which grows the memory by ~0.1 GB per realization (config
+    # 1's grid); a new seed has a new number of galaxies anyway, so drop them
+    jax.clear_caches()
 
     # the galaxies in the galaxy map, and the slice each is painted in
     in_map = np.broadcast_to(np.asarray(mock.selected(out, "n_gal")) > 0, (len(position),))
