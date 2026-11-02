@@ -4,10 +4,13 @@ yaml_file_to_dictionary, yaml_stream_to_dictionary).
 
 The masks must equal SIMPLE's exactly (values, dtype, shape). SIMPLE needs
 pmesh, which CI does not install, so the expected masks are stored here: small
-masks in full and the number of observed cells of larger ones, all from
-SIMPLE's own functions (/mnt/project-files/tools-helpers/compare_simple.py,
-which also compares the whole masks on these and more grids). When SIMPLE is
-installed, test_masks_as_simple compares with it directly.
+masks in full and the number of observed cells of larger ones. They are what
+SIMPLE a064a48's own functions return: get_cylinder_mask(N_mesh)[0] and
+get_checker_mask(N_mesh, N_cells)[0] for the slices, and .sum() of the whole
+mask for the counts (the four functions need only numpy and astropy, so they
+can be copied out of simple/tools_python.py to remake the values without
+pmesh). When SIMPLE is installed, test_masks_as_simple compares with it
+directly.
 
 The port is plain numpy, so these tests run in both Pythons of CI.
 """
