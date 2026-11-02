@@ -11,7 +11,15 @@ The other two files it writes (_gnu.txt, _dgnudlna.txt) are not used.
 With k in h/Mpc and P in (Mpc/h)^3, compute_pk evaluates
 
     P(k, z) = A_s [2 k^2 (c/H0)^2 / (5 Om0)]^2 D(k, z)^2 T(k)^2
-              (k h / k0)^(n_s - 1) 2 pi^2 / k^3,                   k0 = 0.002 / Mpc,
+              (k h / k0)^(n_s - 1) 2 pi^2 / k^3,
+
+with k0 = 0.002/Mpc. This module uses k0 = 0.05/Mpc instead, the pivot at
+which Planck quotes A_s (Planck 2018 VI, A&A 641, A6, Sec. 2.1), so that a
+Planck ln(10^10 A_s) can be given as it is (Maja's decision, 2026-11-02).
+This is the one intended difference from compute_pk: for the same A_s,
+P here = P of compute_pk x (0.002 / 0.05)^(n_s - 1), 12.1 % higher for
+n_s = 0.9645. To reproduce SIMPLE, give A_s(0.05/Mpc) = A_s (0.05 /
+0.002)^(n_s - 1), where A_s is the amplitude given to SIMPLE.
 
 the linear P(k) of the comoving curvature perturbation R with dimensionless
 spectrum A_s (k / k0)^(n_s - 1), through the Poisson equation in the matter
@@ -58,8 +66,7 @@ Copied as compute_pk has them, although they differ from the exact values:
 c/H0 = 2998 Mpc/h (2997.92458 Mpc/h would make P 1.0e-4 lower), pi =
 3.14159 in 2 pi^2 (np.pi: P 1.7e-6 higher), T_CMB = 2.726 K (2.725 K in
 T_nw), N_nu = 3.046 and Omega_nu h^2 = m_nu / 93.1 eV. Om0 includes baryons
-and neutrinos. A_s is the amplitude at k0 = 0.002/Mpc, not at Planck's
-0.05/Mpc (Planck 2018 VI, Sec. 2.1). Omega_k0 = 1 - Om0 - Ode0, so with
+and neutrinos. Omega_k0 = 1 - Om0 - Ode0, so with
 SIMPLE's arguments (astropy's Ode0, which leaves out photons and neutrinos)
 the growth sees Omega_k0 = 1.5e-3 for Planck18; compared with
 Ode0 = 1 - Om0 this moves P by 1.6e-3 and f by 7e-4 for config 1.
@@ -84,7 +91,7 @@ from scipy.integrate import solve_ivp
 
 C_OVER_H0 = 2998.0  # c/H0 in Mpc/h, as compute_pk
 PI = 3.14159  # compute_pk's pi in 2 pi^2
-K0 = 0.002  # 1/Mpc, pivot of n_s
+K0 = 0.05  # 1/Mpc, pivot of A_s and n_s, as Planck (compute_pk: 0.002/Mpc)
 T_CMB = 2.726  # K, in T_EH98, T_EH99 and q of the growth (compute_pk)
 T_CMB_NW = 2.725  # K, in T_nw (eisensteinhu.f90)
 N_NU = 3.046  # effective number of neutrino species
@@ -190,7 +197,7 @@ def compute_pk(om0, ode0, ob0, h0, w, ns, As, mnu, z, k=K_TABLE):
 
     om0, ode0, ob0: Omega_m (incl. baryons and neutrinos), Omega_de, Omega_b today; h0 = H0 / (100 km/s/Mpc);
     w: dark-energy equation of state; ns: spectral index; As: amplitude of the curvature perturbation at
-    k0 = 0.002/Mpc; mnu: total neutrino mass in eV. Returns (k, P, f).
+    k0 = 0.05/Mpc (compute_pk: 0.002/Mpc); mnu: total neutrino mass in eV. Returns (k, P, f).
     """
     omhh, fb = om0 * h0**2, ob0 / om0
     fnu = mnu / EV_NU / h0**2 / om0  # neutrino fraction of the matter
@@ -219,7 +226,8 @@ def compute_pk(om0, ode0, ob0, h0, w, ns, As, mnu, z, k=K_TABLE):
 
 def compute_pk_simple(cosmo, n_s, lnAs, z, k=K_TABLE):
     """compute_pk with the arguments SIMPLE passes (simple.py, run_lognormal_simulation):
-    an astropy cosmology, n_s, ln(10^10 A_s) and the redshift."""
+    an astropy cosmology, n_s, ln(10^10 A_s) and the redshift. A_s is taken at 0.05/Mpc,
+    unlike SIMPLE, see the module docstring."""
     mnu = float(np.sum(cosmo.m_nu.to_value("eV")))  # total neutrino mass
     return compute_pk(cosmo.Om0, cosmo.Ode0, cosmo.Ob0, cosmo.h, float(cosmo.w(z)), n_s,
                       np.exp(lnAs) * 1e-10, mnu, z, k)

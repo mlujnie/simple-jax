@@ -17,7 +17,9 @@ up to 5e-8 relative, and f by up to 5e-9 absolute):
   h = 0.704, w = -1, n_s = 0.963, A_s = 2.46e-9 (0.809/0.8140756)^2,
   m_nu = 0.2 eV) at z = 1.3, the redshift in the file name. The P(k)
   calculation of e33c53f and bb7334c is the same line for line (bb7334c
-  only adds the f(k) outputs and a branch for m_nu = 0). The port is within
+  only adds the f(k) outputs and a branch for m_nu = 0). compute_pk takes
+  A_s at k0 = 0.002/Mpc, the port at 0.05/Mpc, so the test moves A_s there,
+  A_s(0.05/Mpc) = A_s(0.002/Mpc) (0.05 / 0.002)^(n_s - 1). The port is within
   5.8e-7: the Fortran writes many constants in single precision (e.g.
   0.0746, exp(1.)), which the port does not copy; with them in single
   precision the port is within 1.2e-7 (checked outside the tests).
@@ -25,9 +27,7 @@ up to 5e-8 relative, and f by up to 5e-9 absolute):
 * sigma_8 at z = 0 for Planck18 against Planck 2018 VI (A&A 641, A6),
   Table 2, TT,TE,EE+lowE+lensing+BAO: sigma_8 = 0.8102, from
   ln(10^10 A_s) = 3.047 and n_s = 0.9665, with A_s at k = 0.05/Mpc (Sec.
-  2.1). compute_pk takes A_s at k0 = 0.002/Mpc, so A_s is moved there,
-  A_s(k0) = A_s(0.05/Mpc) (k0 / 0.05/Mpc)^(n_s - 1): ln(10^10 A_s) = 3.1548.
-  The port gives 0.8121 (+0.23 %); the tolerance, 1 %, leaves room for the
+  2.1), the pivot the port uses. The port gives 0.8121 (+0.23 %); the tolerance, 1 %, leaves room for the
   fitting formulae (EH98, EH99), whose accuracy is not checked here. It
   checks the amplitude and the arguments SIMPLE passes (compute_pk_simple),
   which no stored P(k) table of compute_pk covers.
@@ -66,7 +66,7 @@ def test_f_matches_compute_pk_for_config1():
 def test_pk_matches_compute_pk_sample():
     """P(k) of compute_pk for its sample cosmology with m_nu = 0.2 eV at z = 1.3 (see the module docstring)."""
     k_ref, P_ref = np.loadtxt(os.path.join(HERE, "inputs", "compute_pk_mnu0.2_z1.3.txt"), unpack=True)
-    As = 2.46e-9 * (0.809 / 0.8140756)**2
+    As = 2.46e-9 * (0.809 / 0.8140756)**2 * (0.05 / 0.002)**(0.963 - 1)  # moved from 0.002/Mpc to 0.05/Mpc
     k, P, f = lp.compute_pk(0.272, 0.728, 0.0456, 0.704, -1.0, 0.963, As, 0.2, 1.3)
     assert np.allclose(k, k_ref, rtol=1e-7, atol=0)
     assert np.allclose(P, P_ref, rtol=1e-6, atol=0)  # the port is within 5.8e-7, see above
@@ -74,8 +74,7 @@ def test_pk_matches_compute_pk_sample():
 
 def test_sigma8_planck18():
     """sigma_8 at z = 0 for Planck18 (see the module docstring)."""
-    ln_As = 3.047 + (0.9665 - 1) * np.log(0.002 / 0.05)  # A_s moved from k = 0.05/Mpc to k0 = 0.002/Mpc
-    k, P, f = lp.compute_pk_simple(Planck18, 0.9665, ln_As, 0.0)
+    k, P, f = lp.compute_pk_simple(Planck18, 0.9665, 3.047, 0.0)
     x = 8 * k  # R = 8 Mpc/h
     W = 3 * (np.sin(x) - x * np.cos(x)) / x**3  # Fourier transform of the top hat
     sigma8 = np.sqrt(simpson(k**3 * P / (2 * np.pi**2) * W**2, x=np.log(k)))
