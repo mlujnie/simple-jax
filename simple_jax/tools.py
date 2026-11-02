@@ -35,15 +35,16 @@ def yaml_file_to_dictionary(filename):
 def get_cylinder_mask(N_mesh):
     """Boolean mask of a cylinder along the first axis (the line of sight).
 
-    As in SIMPLE a064a48, exactly: cell (i, j) of a slice, j along the second
-    and the third axis, is inside if
+    As in SIMPLE a064a48, exactly: cell (i, j) of a slice, i along the second
+    axis and j along the third, is inside if
 
         sqrt((i - N_mesh[1]/2)^2 + (j - N_mesh[1]/2)^2) < N_mesh[1]/2.
 
     Both axes use N_mesh[1], so for N_mesh[1] != N_mesh[2] the cylinder is not
     centred on the third axis (for N_mesh = [2, 8, 16], only columns 1-7 of 16
-    have cells inside), and the centre is half a cell from the grid centre
-    (N - 1)/2, so the first row and column are always outside.
+    have cells inside). On the second axis (and on both when N_mesh[1] =
+    N_mesh[2]) the centre is at index N/2, half a cell from the grid centre
+    (N - 1)/2. The first row and column are always outside.
     """
     i = np.arange(N_mesh[1])[:, None] - N_mesh[1] / 2.0  # second axis, as a column
     j = np.arange(N_mesh[2])[None, :] - N_mesh[1] / 2.0  # third axis, as a row
