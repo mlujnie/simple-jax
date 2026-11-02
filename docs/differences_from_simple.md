@@ -188,8 +188,8 @@ re-opened for this page.
   moves the model's per-slice inputs (I(z)/⟨I⟩, n̄, the shot noise P_shot
   and the cross noise) by up to 1e-7 relative over the eight setups
   compared (largest: P_shot of the intensity for
-  `realspace_paper_small_undetected`). That comparison was run at P5a
-  (simple-jax #47) against SIMPLE cda6b27, before main d140b21.
+  `realspace_paper_small_undetected`). That comparison was run at P5b
+  (simple-jax #52) against SIMPLE 5b792a5, before main d140b21.
 * **Source.** simple-jax #15, #22, #36, #47; project files
   `catalog-step/pr22-review/`, `pk-model-port/compare_jax_out.txt`.
 
