@@ -199,5 +199,6 @@ def test_seeds():
 
 def test_stages():
     """The catalog's stage numbers never change (test_stages_distinct in
-    test_lognormal_field.py checks that all stages differ)."""
-    assert (catalog.COUNTS_STAGE, catalog.POSITIONS_STAGE) == (4, 5)
+    test_lognormal_field.py checks that all stages differ). Stage 6 is the
+    mock's detection probability (simple_jax.mock)."""
+    assert (catalog.COUNTS_STAGE, catalog.POSITIONS_STAGE, catalog.SELECTION_STAGE) == (4, 5, 6)

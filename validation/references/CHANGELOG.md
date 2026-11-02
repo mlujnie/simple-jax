@@ -196,3 +196,16 @@ with, and why.
   The file grew from 14.3 to 16.3 MB. lognormal_galaxies bb7334c (not used
   here). Python 3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh
   0.1.59 (pip).
+- 2026-11-02 injection: remade with SIMPLE a064a48, simple-jax dfea09d,
+  adding three variants of realspace_paper_small_detected
+  (make_reference.INJECTION_BRANCHES) for the JAX selections of step P8d:
+  `detected_limit_ngal` (limit_ngal = 4e-3 Mpc^-3 instead of the flux-limit
+  table: one flux limit for the box, 9,600 of the 20,000 galaxies detected),
+  `detected_min_flux_mesh` (realspace_probabilistic's flux-limit mesh
+  without its detection probability: a hard limit per cell, 9,854 detected)
+  and `detected_min_flux_mesh_rsd` (the same with RSD, where SIMPLE takes the
+  limit of the galaxy's RSD cell: 9,876 detected, 96 galaxies differ from
+  real space). The catalog, the noise mesh and the ten earlier groups are
+  bit-identical. The file grew from 16.3 to 21.2 MB. lognormal_galaxies
+  bb7334c (not used here). Python 3.8.20, numpy 1.24.4, scipy 1.10.1,
+  astropy 5.2.2, pmesh 0.1.59 (pip).

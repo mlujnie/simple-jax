@@ -100,10 +100,10 @@ JAX generator. `SIMPLE_JAX_PYTHON` is the Python of the second environment
 above, the one with `pip install -e ".[jax]"` of this same folder. The next
 two lines run SIMPLE-JAX in that environment, on catalogs of the JAX
 generator or of lognormal_galaxies, which SIMPLE (in its Python 3.8
-environment, `SIMPLE_PYTHON`) makes. The JAX pipeline does not translate
-`limit_ngal`, a `selection_function` or a `min_flux` mesh yet, so the tests of
-`realspace_limit_ngal` and `realspace_probabilistic` stop with
-NotImplementedError there. The JAX
+environment, `SIMPLE_PYTHON`) makes. The JAX pipeline runs every config;
+it draws the detections of `realspace_probabilistic` with `jax.random`, so
+they differ from SIMPLE's galaxy by galaxy, and only the statistics compare.
+The JAX
 generator has no port of lognormal_galaxies' `compute_pk`, so a config with
 RSD needs the growth rate table f(k) as `f_growth_filename`; `generator_only`
 and `rsd_full` have one.

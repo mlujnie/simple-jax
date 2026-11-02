@@ -349,6 +349,20 @@ def test_jax_galaxy_noise():
     np.testing.assert_allclose(noise, expected, rtol=1e-14)
 
 
+def test_jax_intensity_shot_noise_empty_slice():
+    # (I / <I>)^2 rho_L2 / rho_L^2 in each slice, and 0 (as in SIMPLE, which
+    # computes X^2 rho_L2 / <I>^2) in a slice without galaxies in the map,
+    # where I = rho_L = rho_L2 = 0, instead of 0/0; its gradient is finite too
+    jax = pytest.importorskip("jax")
+    from simple_jax import pk_model
+
+    I, rho_L, rho_L2 = np.array([0.5, 0.0, 1.5]), np.array([2.0, 0.0, 6.0]), np.array([8.0, 0.0, 72.0])
+    np.testing.assert_allclose(pk_model.intensity_shot_noise_per_slice(I, rho_L, rho_L2),
+                               [0.5, 0.0, 4.5], rtol=1e-14)
+    grad = jax.grad(lambda r: pk_model.intensity_shot_noise_per_slice(I, r, rho_L2).sum())(rho_L)
+    assert np.all(np.isfinite(grad))
+
+
 def test_jax_removed_modes():
     # n_gal loses only k = 0 (for a min_flux mesh too, since SIMPLE #21);
     # the intensity and cross lose k_perp = 0
