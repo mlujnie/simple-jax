@@ -190,7 +190,7 @@ re-opened for this page.
   compared (largest: P_shot of the intensity for
   `realspace_paper_small_undetected`). That comparison was run at P5b
   (simple-jax #52) against SIMPLE 5b792a5, before main d140b21.
-* **Source.** simple-jax #15, #22, #36, #47; project files
+* **Source.** simple-jax #15, #22, #36, #47, #52; project files
   `catalog-step/pr22-review/`, `pk-model-port/compare_jax_out.txt`.
 
 ### 8. An unsorted `min_flux` table
