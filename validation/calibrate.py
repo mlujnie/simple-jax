@@ -43,6 +43,8 @@ the ensembles already stored). Run from the simple-jax folder:
 
 LIST are indices into seeds.CALIBRATION (default: all), so that several
 processes can run different lists.
+The ensemble files do not say which pipeline made them, and `run` skips the
+ones that exist, so each pipeline needs its own OUT_DIR.
 """
 import argparse
 import itertools
@@ -210,7 +212,11 @@ def compare(dir_a, dir_b):
     expected mean intensity, which has no randomness) are left out of the
     tests and reported as an offset relative to b. "bias" is the largest
     |mean d| in units of the error of a 50-seed test, std(b) / sqrt(50): it
-    says how much a difference could move the tests against the expectation."""
+    says how much a difference could move the tests against the expectation.
+    A difference from float32 rounding alone (e.g. n_gal P0 of two pipelines
+    that paint the same galaxies) varies a little between realizations, so
+    the tests resolve it: p = 0 with a tiny bias (~1e-5) means rounding, not
+    a bias of either code."""
     print(f"{'config':33s} {'output':20s} {'Hotelling p':>11s} {'per-bin p':>9s} "
           f"{'bias':>8s} {'offset':>8s}")
     for name in CONFIGS:
@@ -222,13 +228,15 @@ def compare(dir_a, dir_b):
             Y = b[key].reshape(len(b[key]), -1).astype(float)
             d = X - Y
             varies = np.std(d, axis=0) > 0  # bins with a random difference
-            offset = np.max(np.abs(d[0, ~varies] / Y[0, ~varies]), initial=0)
+            d0, Y0 = d[0, ~varies], Y[0, ~varies]
+            offset = np.max(np.abs(d0) / np.where(d0 == 0, 1, np.abs(Y0)), initial=0)  # 0 where d = 0
             if not varies.any():
                 print(f"{name:33s} {key:20s} {'-':>11s} {'-':>9s} {'-':>8s} {offset:8.1e}")
                 continue
             d = d[:, varies]
             zero = np.zeros(d.shape[1])
-            bias = np.max(np.abs(d.mean(axis=0)) / (np.std(Y[:, varies], axis=0, ddof=1) / np.sqrt(50)))
+            n_list = len(seeds.CALIBRATION[0])  # seeds of one test
+            bias = np.max(np.abs(d.mean(axis=0)) / (np.std(Y[:, varies], axis=0, ddof=1) / np.sqrt(n_list)))
             print(f"{name:33s} {key:20s} {stats.hotelling(d, zero)[1]:11.4f} "
                   f"{stats.per_bin(d, zero)[1]:9.4f} {bias:8.1e} {offset:8.1e}")
 
@@ -241,6 +249,8 @@ if __name__ == "__main__":
     parser.add_argument("--pipeline", default="reference", choices=backends.PIPELINES)
     parser.add_argument("--generator", default="cpp", choices=backends.GENERATORS)
     args = parser.parse_args()
+    if len(args.more) != {"run": len(args.more), "report": 0, "compare": 1}[args.command]:
+        parser.error(f"wrong number of folders or lists for {args.command}")
     if args.command == "run":
         run(args.out_dir, [int(i) for i in args.more] or range(len(seeds.CALIBRATION)),
             args.pipeline, args.generator)
