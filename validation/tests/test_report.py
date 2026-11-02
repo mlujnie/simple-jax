@@ -24,6 +24,7 @@ def test_report_lists_every_test(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     page = path.read_text()
     assert "pipeline / generator</td><td>reference / cpp" in page
+    assert "--html-report" in page  # the command
     for name in ["test_p_values_are_uniform_for_a_correct_code", "test_seed_lists_are_disjoint"]:
         assert name in page
     # every test passed: the summary and one row per test say so
@@ -128,6 +129,10 @@ def test_comparison_plots_mean_and_t():
     np.testing.assert_allclose(mean_line.get_ydata(), k * X.mean(axis=0))
     np.testing.assert_allclose(axes[0].lines[-1].get_ydata(), k * mu)
     np.testing.assert_allclose(axes[1].lines[0].get_ydata(), stats.per_bin(X, mu)[0])
+    # the dotted threshold of the per-bin test, for all 5 bins, or for the 2 tested ones
+    assert axes[1].lines[-1].get_ydata()[0] == pytest.approx(stats.per_bin_threshold(5, 49))
+    report.comparison(axes, k, X, mu, n_tested=2)
+    assert axes[1].lines[-1].get_ydata()[0] == pytest.approx(stats.per_bin_threshold(2, 49))
     plt.close(figure)
 
 

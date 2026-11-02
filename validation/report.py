@@ -30,6 +30,7 @@ import io
 import os
 import platform
 import re
+import shlex
 import subprocess
 import sys
 import textwrap
@@ -191,7 +192,7 @@ def run_info(config):
     """The run's setup as (name, value) rows."""
     options = config.option
     rows = [("date (UTC)", datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")),
-            ("command", "pytest " + " ".join(config.invocation_params.args)),
+            ("command", "pytest " + " ".join(shlex.quote(arg) for arg in config.invocation_params.args)),
             ("pipeline / generator", f"{getattr(options, 'pipeline', '?')} / {getattr(options, 'generator', '?')}"),
             ("seed lists", f"seeds.TEST = {seeds.TEST[0]}-{seeds.TEST[-1]}, seeds.RERUN = "
                            f"{seeds.RERUN[0]}-{seeds.RERUN[-1]} (used only where a check fails with TEST)"),
@@ -227,12 +228,13 @@ def image(figure):
     return '<img src="data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode() + '">'
 
 
-def comparison(axes, x, X, reference, scale=1.0, noise=None):
+def comparison(axes, x, X, reference, scale=1.0, noise=None, n_tested=None):
     """Plot an ensemble X (realizations x bins: its mean and the error of the
     mean) against the reference, the expected mean (one value per bin) or a
     reference ensemble (its mean and the error of its mean), all times scale,
     on axes[0]. On axes[1], the deviation t of each bin in units of its
-    error (stats.per_bin), with the per-bin test's threshold for all bins."""
+    error (stats.per_bin), with the per-bin test's threshold for n_tested
+    bins (default: all bins)."""
     reference = np.asarray(reference)
     axes[0].errorbar(x, scale * X.mean(axis=0), scale * X.std(axis=0, ddof=1) / np.sqrt(len(X)),
                      fmt="o", ms=3, color=MEASURED, label=f"this run, mean of {len(X)}")
@@ -246,7 +248,7 @@ def comparison(axes, x, X, reference, scale=1.0, noise=None):
         axes[0].plot(x, scale * noise, "--", color=NOISE, label="expected noise (subtracted)")
     t, m = stats.per_bin(X, reference)[0], stats.difference(X, reference)[2]
     axes[1].plot(x, t, "o", ms=3, color=MEASURED)
-    threshold = stats.per_bin_threshold(len(x), m)
+    threshold = stats.per_bin_threshold(n_tested or len(x), m)
     for y in (-threshold, 0, threshold):
         axes[1].axhline(y, color=NOISE, lw=0.8, ls="-" if y == 0 else ":")
     axes[1].set_ylabel("t")
@@ -279,11 +281,13 @@ def multipole_figure(title, X, reference, k, k_N, y_unit, noise=None):
     figure, axes = figure_with_residuals(2)
     for column, multipole in enumerate([0, 2]):
         ax = axes[:, column]
-        comparison(ax, k, X[column], reference[column], scale=k, noise=noise if multipole == 0 else None)
+        # the multipole tests use the bins below k_N/2
+        comparison(ax, k, X[column], reference[column], scale=k, noise=noise if multipole == 0 else None,
+                   n_tested=np.sum(k < k_N / 2))
         for a in ax:
             a.axvspan(k_N / 2, k[-1] * 1.05, color=NOISE, alpha=0.12, lw=0)
             nyquist_lines(a, k_N, k[0], labels=a is ax[0])
-        ax[0].set_ylabel(f"k P_{multipole}(k) [{y_unit}]")
+        ax[0].set_ylabel(f"$k\\,P_{multipole}(k)$ [{y_unit}]")
         ax[0].set_title(f"{title} P{multipole}", fontsize=10, pad=14)
         ax[1].set_xlabel("k [h/Mpc]  (shaded: k > k_N/2, not tested)")
     return image(figure)
@@ -384,8 +388,8 @@ def config_section(recorder, config_name, tests, run_line):
     k_N = np.pi * n / L
     caption = (f"<p class='note'>{config_name}, {len(ens['k'])} realizations (seeds "
                f"{seeds.TEST[0]}-{seeds.TEST[-1]}), {run_line}. Lower panels: t = (mean - reference) / "
-               "error per bin; dotted: the per-bin test's threshold for all the bins of the panel (the "
-               "multipole tests use only the unshaded ones). Vertical lines at k_N/m, m = 1, 2, ...</p>")
+               "error per bin; dotted: the per-bin test's threshold, for the unshaded bins k < k_N/2 that the "
+               "multipole tests use, and for all 64 slices. Vertical lines at k_N/m, m = 1, 2, ...</p>")
     if config_name in recorder.expected:
         from validation.tests.test_realspace import SIGNALS
         expected = recorder.expected[config_name]
@@ -445,9 +449,12 @@ def write_report(recorder, config):
                   "(tests/conftest.py, validation/stats.py). p-values below ALPHA are in red. "
                   "Configs: " + ", ".join(f'<a href="#{c}">{c}</a>' for c in recorder.ensembles) + "</p>",
                   p_value_histogram(recorder.checks),
-                  "<p class='note'>All p-values with seeds.TEST. They are flat for a correct code; the "
-                  "p-values of one config share its ensemble and are correlated, so the bars scatter "
-                  f"more than for independent p-values. {run_line}.</p>"]
+                  "<p class='note'>All p-values with seeds.TEST. They are flat for a correct code, but "
+                  "not independent: the p-values of one config share its ensemble, and configs with "
+                  "the same seeds share their galaxy catalogs (e.g. realspace_unsmoothed, "
+                  "realspace_masked, single_redshift and realspace_brightness_temperature), so one "
+                  "chance deviation shows up in several bars and the histogram scatters much more "
+                  f"than for independent p-values. {run_line}.</p>"]
         parts += [config_section(recorder, name, tests, run_line) for name in recorder.ensembles]
     parts.append("<h2>All tests</h2>")
     for file, intro in recorder.modules.items():
