@@ -9,7 +9,7 @@ up to 5e-8 relative, and f by up to 5e-9 absolute):
 * f(k): inputs/example_fnu.txt, compute_pk's _fnu.txt for config 1
   (Planck18 from inputs/example_cosmology.ecsv, z = 2.2245, n_s = 0.9645,
   ln(10^10 A_s) = 3.094, m_nu = 0.06 eV), made with the arguments SIMPLE
-  passes (configs/generator_only.yaml). The port is within 5.2e-9.
+  passes (configs/generator_only.yaml). The port is within 5.0e-9.
 * P(k): inputs/compute_pk_mnu0.2_z1.3.txt, lognormal_galaxies'
   eisensteinhubaonu/wavenumber_pk_mnu0.2_z1.3.txt copied unchanged: the P(k)
   of compute_pk at its first commit (e33c53f, 2016) for the cosmology then
@@ -34,7 +34,9 @@ up to 5e-8 relative, and f by up to 5e-9 absolute):
 * The growth g(z) = D(z)(1 + z) without neutrinos against Heath's (1977,
   MNRAS 179, 351) integral for w = -1, D(a) = 5/2 Om0 E(a) int_0^a da' /
   (a' E(a'))^3, with E = H/H0, as a check that does not come from
-  compute_pk.
+  compute_pk; and, for w != -1 (no stored compute_pk table has it),
+  against the growth equation for D itself, D'' + (2 + dln H/dln a) D' =
+  3/2 Omega_m(a) D in x = ln a, from the same start (D = D' = a at z = 147).
 """
 import os
 
@@ -44,7 +46,7 @@ import pytest
 from astropy import units as u
 from astropy.cosmology import Cosmology, Planck18
 from astropy.cosmology import units as cu
-from scipy.integrate import quad, simpson
+from scipy.integrate import quad, simpson, solve_ivp
 
 from simple_jax import linear_power as lp
 
@@ -60,7 +62,7 @@ def test_f_matches_compute_pk_for_config1():
     k, P, f = lp.compute_pk_simple(cosmo, N_S, LN_AS, Z1)
     k_ref, f_ref = np.loadtxt(os.path.join(HERE, "inputs", "example_fnu.txt"), unpack=True)
     assert np.allclose(k, k_ref, rtol=1e-7, atol=0)  # 8 printed digits: 5e-8
-    assert np.allclose(f, f_ref, rtol=0, atol=1e-8)  # 8 printed digits: 5e-9; the port is within 5.2e-9
+    assert np.allclose(f, f_ref, rtol=0, atol=1e-8)  # 8 printed digits: 5e-9; the port is within 5.0e-9
 
 
 def test_pk_matches_compute_pk_sample():
@@ -106,6 +108,41 @@ def test_growth_matches_heath(om0, ode0):
     # the decaying mode of that start moves the ratio by up to 1.7e-7 (Omega_k = 0.1, z = 5)
     assert np.allclose(ratios, ratios[0], rtol=1e-6, atol=0)
     assert abs(ratios[0] - 1) < 2e-3
+
+
+def growth_of_D(z, om0, ode0, w):
+    """g = D/a and dln g/dln a from the growth equation for D, with dln H/dln a written out."""
+    ok0 = 1 - om0 - ode0
+
+    def rhs(x, y):  # y = (D, dD/dx)
+        a = np.exp(x)
+        terms = np.array([om0 / a**3, ok0 / a**2, ode0 / a**(3 * (1 + w))])  # matter, curvature, dark energy
+        om, ok, ode = terms / terms.sum()  # Omega_i(a)
+        dlnH = -1.5 * om - ok - 1.5 * (1 + w) * ode  # dln H/dln a
+        return [y[1], -(2 + dlnH) * y[1] + 1.5 * om * y[0]]
+
+    a0 = np.exp(-5.0)
+    sol = solve_ivp(rhs, (-5.0, -np.log1p(z)), [a0, a0], method="DOP853", rtol=1e-12, atol=1e-16)
+    D, dD = sol.y[:, -1]
+    a = 1 / (1 + z)
+    return D / a, dD / D - 1
+
+
+@pytest.mark.parametrize("om0, ode0, w", [(0.3, 0.7, -0.8), (0.3, 0.65, -1.2), (0.3, 0.7, -1.0)])
+def test_growth_matches_growth_of_D(om0, ode0, w):
+    """g and dln g/dln a for w != -1 (flat, and Omega_k = 0.05) against the equation for D."""
+    for z in [0.0, 1.0, Z1]:
+        g, dlng = lp.growth(z, om0, ode0, w)
+        g_D, dlng_D = growth_of_D(z, om0, ode0, w)
+        assert abs(g / g_D - 1) < 1e-9 and abs(dlng - dlng_D) < 1e-9
+
+
+def test_bad_input_raises():
+    """No baryons, no cold dark matter, or z beyond the start of the growth raise instead of giving NaN."""
+    good = dict(om0=0.3, ode0=0.7, ob0=0.05, h0=0.7, w=-1.0, ns=0.96, As=2e-9, mnu=0.06, z=1.0)
+    for bad in [dict(ob0=0.0), dict(ob0=0.3), dict(mnu=-0.1), dict(z=200.0)]:
+        with pytest.raises(ValueError):
+            lp.compute_pk(**{**good, **bad})
 
 
 def test_massless_neutrino_limit():

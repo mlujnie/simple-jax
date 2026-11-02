@@ -78,9 +78,15 @@ the k grid summed step by step. compute_pk prints 8 digits; the tables here
 are full float64.
 
 The equations were checked against the published papers (EH98, EH99) as
-far as their text could be read here (EH99 Eq. 15, alpha_nu, could not be
-read, so it is copied from power.f unchecked); where tf_fit.f differs from
-the printed EH98 (z_eq - 1, 1 + z in R), the code is followed.
+far as their text could be read here (text extraction of the PDFs). Where
+the codes differ from the printed equations, the codes are followed:
+tf_fit.f has z_eq - 1 and 1 + z in R (EH98 Eqs. 2, 5), and power.f's
+alpha_nu divides by 1 - 0.193 sqrt(f_nu) + 0.169 f_nu, where the published
+EH99 Eq. 15 appears to have 1 - 0.193 sqrt(f_nu N_nu) + 0.169 f_nu N_nu^0.2
+(read from garbled extracted text, unconfirmed). The printed form would
+change P by up to 1.9 % for config 1 (m_nu = 0.06 eV). EH99 Eqs. 20 and 22
+as published (exponent 1.11, coefficient 1.2) agree with power.f; the arXiv
+version has 1.08 and 1.24.
 
 All numbers are float64 numpy: the tables are small and computed once per
 cosmology, outside the random loop.
@@ -101,6 +107,8 @@ K_TABLE = 1e-5 * np.exp(0.02 * np.arange(1037))  # h/Mpc; compute_pk's grid, 1e-
 
 def growth(z, om0, ode0, w):
     """g(z) = (1 + z) D(z) and dln g/dln a at z, without neutrinos (growth.f90)."""
+    if not 0 <= z < np.expm1(5):
+        raise ValueError("z must be in [0, 147), where the growth starts (growth.f90)")
     ok0 = 1 - om0 - ode0
 
     def rhs(x, y):  # y = (g, dg/dx), x = ln a
@@ -201,6 +209,8 @@ def compute_pk(om0, ode0, ob0, h0, w, ns, As, mnu, z, k=K_TABLE):
     """
     omhh, fb = om0 * h0**2, ob0 / om0
     fnu = mnu / EV_NU / h0**2 / om0  # neutrino fraction of the matter
+    if not (om0 > 0 and h0 > 0 and ob0 > 0 and mnu >= 0 and fb + fnu < 1):
+        raise ValueError("need Om0 > 0, h > 0, Ob0 > 0, m_nu >= 0 and some cold dark matter (Ob0 + Omega_nu < Om0)")
     z_eq = 2.5e4 * omhh * (2.7 / T_CMB)**4  # compute_pk's zeq (no -1 here)
     g, dlng = growth(z, om0, ode0, w)
     D1 = g * (1 + z_eq) / (1 + z)
