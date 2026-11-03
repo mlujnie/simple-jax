@@ -467,11 +467,14 @@ class LognormalIntensityMock:
         cell and detection, with velocities their RSD position and redshift,
         and with RSD their RSD cell. The
         seed is needed only for a detection probability (selection_function)."""
-        # positions and velocities kept in float32, as the generator makes
-        # them; the steps below compute in float64
-        results = {"Position": jnp.asarray(position, jnp.float32), "luminosity": luminosity}
+        # positions and velocities rounded to float32, as the generator makes
+        # them, before every step, so that the stored Position gives the same
+        # cells and redshifts; the steps below compute in float64
+        position = jnp.asarray(position, jnp.float32)
+        velocity = None if velocity is None else jnp.asarray(velocity, jnp.float32)
+        results = {"Position": position, "luminosity": luminosity}
         if velocity is not None:
-            results["Velocity"] = jnp.asarray(velocity, jnp.float32)
+            results["Velocity"] = velocity
         results.update(self.redshifts(position, velocity, self.single_redshift))
         results["flux"] = catalog.flux(luminosity, results["cosmo_redshift"], self.cosmo)
         results["realspace_indices"] = self.cells(position)

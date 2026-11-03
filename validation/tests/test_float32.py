@@ -16,6 +16,9 @@ test_model_regression.py, test_simple_interface.py and the statistical tests).
   (paint_and_smooth, power_spectra with all five tracers) is complex<f32>.
 * test_model_dtypes: the model's window convolutions are float32 and its
   binned multipoles float64.
+* test_float64_positions_are_rounded_first: catalog() of float64 positions
+  (the injection positions moved by up to 1e-5 Mpc/h) gives exactly the
+  cells, redshifts and fluxes of the float32 Position it stores.
 """
 import re
 
@@ -95,3 +98,17 @@ def test_model_dtypes():
     assert pk_model.white_noise_through_window(W, 1.0).dtype == jnp.float32
     k, P0, P2 = lim.get_model("sky_subtracted_cross")
     assert k.dtype == P0.dtype == P2.dtype == np.float64
+
+
+def test_float64_positions_are_rounded_first():
+    """float64 positions give the cells and redshifts of their float32 Position,
+    so that a saved catalog paints the same maps again."""
+    catalog, _ = load_injection()
+    lim = mock.LognormalIntensityMock(dict(run_config(RUN), seed_lognormal=7))
+    rng = np.random.default_rng(1)
+    position = catalog["Position"] + rng.uniform(-1e-5, 1e-5, catalog["Position"].shape)  # float64
+    luminosity = jnp.asarray(catalog["luminosity"])
+    given = lim.catalog(position, luminosity, catalog["Velocity"].astype(np.float64))
+    stored = lim.catalog(np.asarray(given["Position"]), luminosity, np.asarray(given["Velocity"]))
+    for key in ["realspace_indices", "RSD_indices", "cosmo_redshift", "RSD_Position", "flux"]:
+        np.testing.assert_array_equal(given[key], stored[key], err_msg=key)
