@@ -564,10 +564,11 @@ class LognormalIntensityMock:
             files.save_datasets(self.output_filename("inputs", ending),
                                 {"k": (k_G, "littleh / Mpc"), "P_G": (P_G, "Mpc3 / littleh3")})
         # the catalog, and the matter density and velocity grids only on request
-        # (each grid is as large as one or three meshes)
+        # (each grid is as large as one or three meshes). L_box in their files is
+        # the generator's box D n_i, which can be larger than box_size (see
+        # simple_jax.lognormal_field.grid); lognormal_galaxies writes the input lengths
         box, x, v, grids = lognormal_catalog.from_tables(tables, list(self.box), max(self.N_mesh),
-                                                         self.N_gal, self.seed_lognormal, f_table, aH,
-                                                         matter=output_matter)
+                                                         self.N_gal, self.seed_lognormal, f_table, aH)
         self.cat = self.quantities({"Position": x, "Velocity": v})
         self.matter_mesh, self.velocity_mesh = None, None
         if output_matter:

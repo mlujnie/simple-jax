@@ -121,22 +121,22 @@ def generate(k_in, P_in, bias, lengths, nmax, N_gal, seed, f_table=None, aH=None
     return box, x, v, tables[1]
 
 
-def from_tables(tables, lengths, nmax, N_gal, seed, f_table=None, aH=None, matter=False):
+def from_tables(tables, lengths, nmax, N_gal, seed, f_table=None, aH=None):
     """generate() from the tables of gaussian_power.gaussian_power_tables
     ((r, xi), the galaxies' (k, P_G) and the matter's (k, P_G)). Returns the
     box, positions and velocities as generate(), and the grids that
     lognormal_galaxies can write (output_matter, output_velocity): the
-    lognormal matter density delta_m (None unless `matter` or f_table is
-    given) and the velocity field, shape (n_0, n_1, n_2, 3) in km/s."""
+    lognormal matter density delta_m, from which the velocities are made
+    (None without f_table), and the velocity field, shape (n_0, n_1, n_2, 3)
+    in km/s."""
     _, (k_g, P_g), (k_m, P_m) = tables
     shape, box = lf.grid(lengths, nmax)  # then the Gaussian modes on the grid
     modes_g, modes_m = lf.gaussian_modes(seed, shape, box, lf.power_on_grid(k_g, P_g, shape, box),
                                          lf.power_on_grid(k_m, P_m, shape, box))
     delta_g = lf.lognormal(lf.gaussian_field(modes_g, shape, box))
     delta_m, velocity = None, np.zeros(shape + (3,))
-    if f_table is not None or matter:  # the lognormal matter field
-        delta_m = lf.lognormal(lf.gaussian_field(modes_m, shape, box))
     if f_table is not None:  # the velocities from the lognormal matter field
+        delta_m = lf.lognormal(lf.gaussian_field(modes_m, shape, box))
         v_modes = lf.velocity_modes(delta_m, lf.velocity_factor(*f_table, aH, shape, box), box)
         velocity = lf.velocity_field(v_modes, shape, box)
     x, v = galaxies(seed, delta_g, velocity, N_gal, box[0] / shape[0])

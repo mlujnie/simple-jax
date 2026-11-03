@@ -354,7 +354,12 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   (n_0, n_1, n_2, 3), km/s). lognormal_galaxies writes these as text tables
   and binary grids (three float64 lengths, three int cell numbers, then one
   or three float64 values per cell; gen_Poisson_mock_LogNormal.cpp bb7334c
-  L537-565 and L645-680), which SIMPLE does not read back. The two grids are
+  L537-565 and L645-680), which SIMPLE does not read back. Its lengths are
+  the input box lengths L_i (L125, L546-548); `L_box` here is the box of the
+  grid, D n_i with D = max(L_i) / max(N_mesh) and n_i = ceil(max(N_mesh) L_i /
+  max(L_i)) (`simple_jax.lognormal_field.grid`), which is larger than L_i
+  when max(N_mesh) L_i / max(L_i) is not an integer, and equal to it for
+  cubic cells, as in every validation config. The two grids are
   also kept in `matter_mesh` and `velocity_mesh` (None unless asked for).
   The catalog is not written by the generator: SIMPLE turns
   lognormal_galaxies' binary catalog into `lognormal/<prefix>_lognormal_rlz0.h5`
@@ -414,7 +419,23 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
     `simple_jax.mean_intensity`);
   * the maps and P(k): `get_sky_background`, `_get_prepared_intensity_mesh`
     and `_get_prepared_n_gal_mesh` (`simple_jax.prepare`), `bin_scipy` and
-    `prepare_k_values` (`simple_jax.power_spectrum`).
+    `prepare_k_values` (`simple_jax.power_spectrum`);
+  * the inputs SIMPLE keeps as attributes under their input names, here in
+    `input_dict` and, where the pipeline uses them, under other names:
+    `run_pk` (`tracers`), `obs_mask` (`mask`), `lambda_restframe` and
+    `nu_restframe` (`lambda_0`, `nu_0`, numbers in AA and Hz), `dlambda`,
+    `dnu`, `sigma_beam`, `do_spectral_smooth`, `do_angular_smooth` and
+    `do_spectral_tophat_smooth` (`s_par`, `s_perp`, `tophat`),
+    `footprint_radius` (`sky_R`, the sky radius in Mpc/h),
+    `detection_probability` (`p_table`), `LOS` (always the x axis here),
+    `nuObs_mean`, and the file names `min_flux_file`, `limit_ngal_file` and
+    `sigma_noise_file` (as given in `input_dict`);
+  * the intermediate grids SIMPLE keeps: `kspec`, `muspec`, `indep`, `kx`,
+    `ky`, `kz`, `k_par`, `k_perp` and `mesh_position` (`get_kspec`,
+    `get_mesh_positions`), `sky_intensity_mesh` and the Fourier-space
+    prepared meshes `prepared_intensity_mesh_ft`,
+    `prepared_skysub_intensity_mesh_ft` and `prepared_n_gal_mesh_ft`: made
+    inside the jitted steps and not kept, which saves memory.
 
   So a script that uses one of them, such as SIMPLE's tutorial notebook
   (`redshift_mesh_axis`, `delta_redshift`, `min_flux`,
