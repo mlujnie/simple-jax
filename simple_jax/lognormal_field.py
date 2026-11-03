@@ -100,9 +100,9 @@ def gaussian_modes(seed, shape, box, P_g, P_m):
     (power_on_grid): the FFT of white noise times sqrt(V P_G / N)."""
     key = jax.random.fold_in(jax.random.key(seed), GAUSSIAN_MODES_STAGE)
     w = jnp.fft.rfftn(jax.random.normal(key, shape, jnp.float32))  # w~(k), see the module docstring
-    V, N = np.prod(box), np.prod(shape)
-    # the amplitudes in float64 (numpy), then float32; P_G(0) = 0 sets G~(0) = 0
-    a_g, a_m = (jnp.asarray(np.sqrt(P * V / N), jnp.float32) for P in (P_g, P_m))
+    V_over_N = float(np.prod(box) / np.prod(shape))
+    # the amplitudes in float64, then float32; P_G(0) = 0 sets G~(0) = 0
+    a_g, a_m = (jnp.sqrt(jnp.asarray(P, jnp.float64) * V_over_N).astype(jnp.float32) for P in (P_g, P_m))
     return w * a_g, w * a_m
 
 
