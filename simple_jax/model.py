@@ -1,0 +1,280 @@
+"""SIMPLE's Power_Spectrum_Model class (simple/pk_3d_model.py, SIMPLE a064a48)
+on top of the pure functions of simple_jax.pk_model.
+
+Power_Spectrum_Model is a simple_jax.mock.LognormalIntensityMock with the
+same input dictionary, so it has the mock's inputs (box, masks, flux limit,
+luminosity function, smoothing, noise, k bins). get_model(tracer) computes
+the model of one tracer as SIMPLE's get_intensity_model, get_n_gal_model or
+get_cross_model do: the per-slice means and noise from the luminosity
+function (luminosity_moment), the windows from the masks, then the signal
+and noise on the rfft half grid with simple_jax.pk_model, binned into the
+monopole and quadrupole with simple_jax.power_spectrum.bin_multipoles. All
+in float64, for the fields divided by their mean: k in h/Mpc, P in (Mpc/h)^3.
+
+get_model and get_models write each tracer to out_filename (HDF5) as SIMPLE
+does: the group <tracer> with monopole, quadrupole (signal plus noise),
+k_bins (mean k of each bin), P_shot, S_bar (the Poisson and the pixel noise
+term, S_bar times the box volume) and n_modes.
+
+With do_model_shot_noise, the Poisson noise is instead that of random
+catalogs painted like the mock (model_shot_noise), as in SIMPLE. See
+docs/differences_from_simple.md for the differences from SIMPLE's class.
+"""
+from functools import partial
+
+import h5py
+import jax
+import numpy as np
+
+from simple_jax import (catalog, linear_power, mean_intensity, painting, pk_model,
+                        power_spectrum, smoothing)
+from simple_jax.mock import LognormalIntensityMock
+
+import jax.numpy as jnp  # noqa: E402 (after simple_jax, which sets float64)
+
+
+class Power_Spectrum_Model(LognormalIntensityMock):
+    """The power spectrum model of the mock with the input dictionary
+    input_dict, as SIMPLE's class of the same name (see the module docstring).
+    galaxy_mask and intensity_mask multiply obs_mask in the galaxy and the
+    intensity map (None: ones). The model of each tracer is written to
+    out_filename (None: not written)."""
+
+    def __init__(self, input_dict, do_model_shot_noise=None, out_filename=None,
+                 galaxy_mask=None, intensity_mask=None):
+        LognormalIntensityMock.__init__(self, input_dict)
+        self.own_init(do_model_shot_noise, out_filename, galaxy_mask, intensity_mask)
+
+    @classmethod
+    def from_file(cls, filename, out_filename, catalog_filename=None, only_params=False,
+                  only_meshes=("noise_mesh", "obs_mask"), do_model_shot_noise=None,
+                  galaxy_mask=None, intensity_mask=None):
+        """The model of a mock saved with save_to_file (simple-jax's or
+        SIMPLE's): its inputs, and the meshes in only_meshes unless only_params
+        (the model itself needs only the inputs)."""
+        mock = LognormalIntensityMock.from_file(filename, catalog_filename)
+        model = cls(mock.input_dict, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask)
+        model.cat = mock.cat
+        for mesh in ["intensity_mesh", "noise_mesh", "n_gal_mesh"]:
+            if mesh in only_meshes and not only_params:
+                setattr(model, mesh, getattr(mock, mesh))
+        return model
+
+    def own_init(self, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask):
+        """The model's own inputs: the masks, the input P_lin(k) and, with RSD,
+        the growth rate f(k), interpolated linearly in their tables (from
+        input_pk_filename and f_growth_filename, or computed from the
+        cosmology as run_lognormal_simulation does if not given)."""
+        self.do_model_shot_noise, self.out_filename = do_model_shot_noise, out_filename
+        # the Poisson noise of model_shot_noise, (Mpc/h)^3 on the rfft half grid
+        self.im_shot_noise_model = self.ngal_shot_noise_model = self.cross_shot_noise_model = None
+        ones = np.ones(self.N_mesh)
+        self.galaxy_mask = ones if galaxy_mask is None else np.asarray(galaxy_mask, dtype=float)
+        self.intensity_mask = ones if intensity_mask is None else np.asarray(intensity_mask, dtype=float)
+        pk_file, f_file = self.input_pk_filename, self.f_growth_filename
+        if pk_file is None or (self.RSD and f_file is None):
+            k, P, f = linear_power.compute_pk_simple(self.astropy_cosmo, self.n_s, self.lnAs, self.z_mid)
+        pk = (k, P) if pk_file is None else np.loadtxt(pk_file, unpack=True)[:2]
+        self.Plin = partial(pk_model.interpolate, x_table=pk[0], y_table=pk[1])  # P_lin(k), (Mpc/h)^3
+        self.f_growth = None  # f(k), only with RSD
+        if self.RSD:
+            f_table = (k, f) if f_file is None else np.loadtxt(f_file, unpack=True)[:2]
+            self.f_growth = partial(pk_model.interpolate, x_table=f_table[0], y_table=f_table[1])
+        self.s_perp_sky = self.sky_R  # radius of the sky top-hat, Mpc/h (None without footprint_radius)
+
+    def luminosity_moment(self, selection, m):
+        """int L^m phi(L) dL (Mpc^-3 times the luminosity_unit to the m) over
+        the galaxies of the selection in each slice, at the slice's redshift.
+        For a min_flux mesh, the mean over the slice's cells and the
+        detection probability p(r), as SIMPLE's mean_selected_luminosity_moment."""
+        z = self.slice_redshifts()
+        if self.S_lim_mesh is None or selection == "all":
+            L_low, L_high = mean_intensity.luminosity_range(z, selection, self.lf, self.cosmo,
+                                                            self.flux_limit(z))
+            return mean_intensity.integral(L_low, L_high, m, self.lf)
+        S_lim = self.S_lim_mesh
+        if np.all(S_lim == S_lim[:, :1, :1]):  # the same across each slice: one cell per slice
+            S_lim = S_lim[:, :1, :1]
+        L_lim = mean_intensity.mesh_luminosity_limits(z, S_lim, self.lf, self.cosmo)
+        return mean_intensity.mesh_moment_per_slice(L_lim, selection, m, self.lf, *self.thresholds)
+
+    def mean_intensity_per_slice(self, selection):
+        """The expected mean intensity (self.unit) of the galaxies of the
+        selection in each slice: that of their luminosity density rho_L."""
+        rho_L = self.luminosity_moment(selection, 1) * self.lf["unit"]  # erg/s/Mpc^3
+        return self.intensity(rho_L, self.slice_redshifts(), 1.0)
+
+    def slice_inputs(self):
+        """The model's inputs per slice along the line of sight: I(z) / <I> of
+        the intensity map, its Poisson noise P_shot (pk_model.
+        intensity_shot_noise_per_slice), the cross noise c (I(z) / <I> of the
+        galaxies in both maps over n_bar), both in (Mpc/h)^3, the galaxy map's
+        expected n_bar in (h/Mpc)^3 (as the mock divides by it), and <I>."""
+        z, h, selection = self.slice_redshifts(), self.astropy_cosmo.h, self.galaxy_selection
+        I = self.mean_intensity_per_slice(selection["intensity"])
+        I_mean = jnp.mean(I)
+        rho_L, rho_L2 = [self.luminosity_moment(selection["intensity"], m) for m in (1, 2)]
+        P_shot = pk_model.intensity_shot_noise_per_slice(I / I_mean, rho_L, rho_L2) * h**3
+        if self.S_lim_mesh is not None:
+            n_bar = self.mesh_n_bar(z)
+        else:
+            n_bar = mean_intensity.mean_per_redshift(z, "n_gal", selection["n_gal"], self.lf,
+                                                     self.cosmo, self.flux_limit(z))
+        both = pk_model.common_selection(selection["intensity"], selection["n_gal"])
+        c = jnp.zeros(len(z)) if both is None else \
+            self.mean_intensity_per_slice(both) / I_mean / n_bar * h**3
+        return I / I_mean, P_shot, c, n_bar / h**3, I_mean
+
+    def tracer_model(self, tracer, I_over_mean, P_shot_I, c, n_bar, I_mean):
+        """The model of tracer on the rfft half grid, signal plus noise, in
+        (Mpc/h)^3, and its P_shot and S_bar as SIMPLE writes them, for the
+        inputs per slice of slice_inputs."""
+        k, mu, _ = power_spectrum.k_grid(self.N_mesh, self.box)
+        k_par, k_perp = smoothing.wavevectors(self.N_mesh, self.box)
+        W, W_g = self.windows()
+        W_I = W * I_over_mean[:, None, None]  # the window of the intensity signal
+        # signal: P_m times D^2 (intensity), D (cross) or 1 (n_gal), D with the
+        # sky subtraction factor for a sky-subtracted tracer, through the windows
+        f = None if self.f_growth is None else self.f_growth(k)
+        P_m = pk_model.matter_power(self.Plin(k), mu, self.bias, f)
+        D = pk_model.damping(k_par, k_perp, self.s_par, self.s_perp, self.tophat)
+        base, sky = tracer.replace("sky_subtracted_", ""), None
+        if base != tracer:
+            sky = pk_model.sky_subtraction_factor(k_perp, self.s_perp_sky)
+        T = D if sky is None else D * sky
+        removed = pk_model.removed_modes(base, k, k_perp)
+        signal = pk_model.signal(base, P_m, T, removed, W_I, W_g)
+        # noise, and SIMPLE's P_shot and S_bar (times the box volume)
+        S_bar = 0.0
+        if base == "intensity":
+            sigma = 0.0 if self.sigma_noise is None else self.sigma_noise  # self.unit
+            a2_pixel = (sigma / I_mean)**2 * np.prod(self.box) / np.prod(self.N_mesh)
+            S_bar = jnp.mean(W**2 * a2_pixel)
+        if self.do_model_shot_noise:
+            # SIMPLE's other noise model: the Poisson noise of the random
+            # catalogs (model_shot_noise), damped as the signal, and the pixel
+            # noise S_bar V (times (1 - D_sky)^2 with sky subtraction), both
+            # added after the window
+            if self.im_shot_noise_model is None:
+                self.model_shot_noise()
+            P_shot = {"intensity": self.im_shot_noise_model, "cross": self.cross_shot_noise_model,
+                      "n_gal": self.ngal_shot_noise_model}[base]
+            sky_sq = 1.0 if sky is None else sky**2
+            damped = {"intensity": D**2 * sky_sq, "cross": T, "n_gal": 1.0}[base] * P_shot
+            noise = jnp.where(removed, 0.0, S_bar * sky_sq + damped)
+        elif base == "intensity":
+            noise = pk_model.intensity_noise(D, sky, removed, W, P_shot_I, a2_pixel)
+            P_shot = jnp.mean(W**2 * P_shot_I[:, None, None])
+        elif base == "cross":
+            noise = pk_model.cross_noise(T, removed, W_g, W, c)
+            P_shot = jnp.mean(W_g * W * c[:, None, None])
+        else:
+            noise = pk_model.galaxy_noise(removed, W_g, n_bar)
+            P_shot = jnp.mean(W_g**2 / n_bar[:, None, None])
+        return signal + noise, P_shot, S_bar
+
+    def windows(self):
+        """The windows of the intensity map (without I(z) / <I>) and of the
+        galaxy map: obs_mask (ones if None) times intensity_mask or galaxy_mask."""
+        obs_mask = 1.0 if self.mask is None else np.asarray(self.mask, dtype=float)
+        return obs_mask * self.intensity_mask, obs_mask * self.galaxy_mask
+
+    def model_shot_noise(self, N_real=10):
+        """SIMPLE's model of the Poisson noise from random catalogs, used with
+        do_model_shot_noise. N_gal galaxies at uniformly random positions get
+        their luminosity (drawn with seed_lognormal, as SIMPLE, whose
+        assign_luminosity seeds numpy with it), redshift, flux and selection
+        as in the mock, with zero velocity, and are painted without smoothing
+        into the intensity map (divided by the expected <I>) and the n_gal
+        map. Then, N_real times, the cells of each slice along the line of
+        sight are shuffled, the same way in both maps, and the maps are
+        prepared as the estimator does (intensity: minus the mean of each
+        slice; n_gal: divided by n_bar(z), minus 1; both times their window).
+        The mean of their auto and cross power over the N_real shuffles is
+        kept in im_shot_noise_model, ngal_shot_noise_model and
+        cross_shot_noise_model ((Mpc/h)^3, rfft half grid). The positions
+        and shuffles are drawn with jax.random from seed_lognormal (stage
+        catalog.SHOT_NOISE_STAGE); SIMPLE draws them from numpy's global state."""
+        _, _, _, n_bar, I_mean = self.slice_inputs()
+        key = jax.random.fold_in(jax.random.key(self.seed_lognormal), catalog.SHOT_NOISE_STAGE)
+        key_position, key_shuffle = jax.random.split(key)
+        N = self.N_gal
+        position = jax.random.uniform(key_position, (N, 3)) * jnp.asarray(self.box)
+        cat = self.catalog(position, self.luminosities(self.seed_lognormal, N), jnp.zeros((N, 3)),
+                           self.seed_lognormal)
+        cells = self.cells(position)
+        I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell)
+        I = painting.paint(cells, self.selected(cat, "intensity") * I, self.N_mesh) / I_mean
+        n_gal = self.galaxy_map(cat, cells) / self.astropy_cosmo.h**3  # in (h/Mpc)^3, as n_bar
+        W, W_g = self.windows()
+        n_slices, n_perp = self.N_mesh[0], self.N_mesh[1] * self.N_mesh[2]
+        P = {"intensity": 0.0, "n_gal": 0.0, "cross": 0.0}
+        for key in jax.random.split(key_shuffle, N_real):
+            # a random order of the cells of each slice, the same for both maps
+            order = jnp.argsort(jax.random.uniform(key, (n_slices, n_perp)), axis=1)
+            I_shuffled, n_gal_shuffled = [
+                jnp.take_along_axis(mesh.reshape(n_slices, n_perp), order, axis=1).reshape(self.N_mesh)
+                for mesh in (I, n_gal)]
+            delta_I = (I_shuffled - jnp.mean(I_shuffled, axis=(1, 2), keepdims=True)) * W
+            delta_g = (n_gal_shuffled / n_bar[:, None, None] - 1) * W_g
+            for tracer, fields in [("intensity", (delta_I, None)), ("n_gal", (delta_g, None)),
+                                   ("cross", (delta_g, delta_I))]:
+                P[tracer] = P[tracer] + power_spectrum.power(*fields, self.box) / N_real
+        self.im_shot_noise_model, self.ngal_shot_noise_model, self.cross_shot_noise_model = [
+            np.asarray(P[tracer]) for tracer in ("intensity", "n_gal", "cross")]
+
+    def get_model(self, tracer, return_3d=False):
+        """The model of tracer ('intensity', 'n_gal', 'cross',
+        'sky_subtracted_intensity' or 'sky_subtracted_cross'): mean k (h/Mpc),
+        monopole and quadrupole ((Mpc/h)^3), and first the model on the rfft
+        half grid if return_3d. Written to out_filename if it is given."""
+        if tracer not in ["intensity", "n_gal", "cross", "sky_subtracted_intensity",
+                          "sky_subtracted_cross"]:
+            raise ValueError("Tracer must be intensity, n_gal, cross, sky_subtracted_intensity "
+                             "or sky_subtracted_cross.")
+        inputs = self.slice_inputs()
+        model, P_shot, S_bar = self.tracer_model(tracer, *inputs)
+        k, mu, w = power_spectrum.k_grid(self.N_mesh, self.box)
+        mean_k, P0, P2, n_modes = [np.asarray(x) for x in power_spectrum.bin_multipoles(
+            model, k, mu, w, self.kmin, self.kmax, self.nkbin)]
+        if self.out_filename is not None:
+            self.save_model(tracer, mean_k, P0, P2, np.asarray(P_shot), float(S_bar), n_modes,
+                            float(inputs[-1]) * self.unit)
+        if return_3d:
+            return np.asarray(model), mean_k, P0, P2
+        return mean_k, P0, P2
+
+    def save_model(self, tracer, mean_k, P0, P2, P_shot, S_bar, n_modes, I_mean):
+        """Write the model of tracer to out_filename, replacing it if it is
+        there, as SIMPLE: the group <tracer> with monopole, quadrupole, k_bins,
+        P_shot, S_bar and n_modes, and their units as SIMPLE writes them (the
+        maps are divided by their mean, so the unit of the intensity is the
+        mean intensity <I>, written as a number times self.unit)."""
+        I = I_mean.to(I_mean)  # SIMPLE's mean_intensity: 1 in a unit of <I>
+        unit = {"intensity": I**2 * self.Mpch**3, "cross": I * self.Mpch**3,
+                "n_gal": self.Mpch**3}[tracer.replace("sky_subtracted_", "")]
+        with h5py.File(self.out_filename, "a") as f:
+            if tracer in f:
+                del f[tracer]
+            for key, value in [("monopole", P0), ("quadrupole", P2), ("k_bins", mean_k),
+                               ("P_shot", P_shot), ("S_bar", S_bar), ("n_modes", n_modes)]:
+                f[f"{tracer}/{key}"] = value
+                if key != "n_modes":
+                    f[f"{tracer}/{key}"].attrs["unit"] = str(1 / self.Mpch if key == "k_bins" else unit)
+
+    def get_intensity_model(self, sky_subtraction=False, return_3d=False):
+        """get_model of the intensity, or with sky_subtraction of the sky-subtracted intensity."""
+        return self.get_model("sky_subtracted_intensity" if sky_subtraction else "intensity", return_3d)
+
+    def get_n_gal_model(self):
+        """get_model of n_gal."""
+        return self.get_model("n_gal")
+
+    def get_cross_model(self, sky_subtraction=False, return_3d=False):
+        """get_model of the cross power, or with sky_subtraction of the sky-subtracted cross power."""
+        return self.get_model("sky_subtracted_cross" if sky_subtraction else "cross", return_3d)
+
+    def get_models(self):
+        """get_model of every tracer in run_pk (SIMPLE returns nothing)."""
+        for tracer in self.tracers:
+            self.get_model(tracer)

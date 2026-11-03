@@ -58,6 +58,7 @@ NOISE_STAGE = 3  # simple_jax.noise
 COUNTS_STAGE = 4  # simple_jax.lognormal_catalog
 POSITIONS_STAGE = 5  # simple_jax.lognormal_catalog
 SELECTION_STAGE = 6  # simple_jax.mock, the detection probability
+SHOT_NOISE_STAGE = 7  # simple_jax.model, the random catalogs of model_shot_noise
 
 
 def padded_size(N):

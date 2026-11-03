@@ -332,3 +332,54 @@ def test_noise_matches_pk_3d_model(expected, tracer, tmp_path, request):
     scale = E0 if np.any(E0) else expected[f"{tracer}_P0"]
     assert np.max(np.abs(P0 - E0) / scale) < 3e-5
     assert np.max(np.abs(P2 - E2) / scale) < 3e-5
+
+
+JAX_MODELS = {}  # (config, tracer): the multipoles of jax_model_multipoles
+
+
+def jax_model_multipoles(expected, tracer):
+    """Monopole and quadrupole of simple-jax's model (simple_jax.model.
+    Power_Spectrum_Model), given P_LN instead of b^2 P_lin, in physical units:
+    (signal P0, P2) and (noise P0, P2). The noise is the model with P_lin = 0,
+    the signal the model with P_LN minus the noise."""
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.model import Power_Spectrum_Model
+
+    key = (expected["config"], tracer)
+    if key not in JAX_MODELS:
+        model = Power_Spectrum_Model(load_config(expected["config"]))
+        Ibar = float(model.slice_inputs()[-1])  # in intensity_unit, as model.unit
+        unit = {"n_gal": 1, "intensity": Ibar**2, "cross": Ibar}[tracer]
+
+        def multipoles(P):
+            model.Plin = lambda k: P / model.bias**2  # P on the k grid
+            return unit * np.array(model.get_model(tracer)[1:])
+
+        noise = multipoles(0 * expected["P_LN"])
+        JAX_MODELS[key] = multipoles(expected["P_LN"]) - noise, noise
+    return JAX_MODELS[key]
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
+def test_signal_matches_jax_model(expected, tracer):
+    # simple-jax's model class, as test_signal_matches_pk_3d_model for
+    # SIMPLE's, with the same tolerances. For realspace_limit_ngal it models
+    # the flux limit that limit_ngal gives (SIMPLE's model ignores it, see
+    # LIMIT_NGAL_MODEL), so it must pass there too.
+    (P0, P2), _ = jax_model_multipoles(expected, tracer)
+    E0, E2 = expected[f"{tracer}_P0"], expected[f"{tracer}_P2"]
+    tolerance = 1e-4 if expected["config"] == "realspace_paper_small_undetected" else 3e-5
+    assert np.max(np.abs(P0 - E0) / E0) < tolerance
+    assert np.max(np.abs(P2 - E2) / E0) < tolerance
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("tracer", ["n_gal", "intensity", "cross"])
+def test_noise_matches_jax_model(expected, tracer):
+    # simple-jax's model class, as test_noise_matches_pk_3d_model for SIMPLE's
+    _, (P0, P2) = jax_model_multipoles(expected, tracer)
+    E0, E2 = expected[f"noise_{tracer}_P0"], expected[f"noise_{tracer}_P2"]
+    scale = E0 if np.any(E0) else expected[f"{tracer}_P0"]
+    assert np.max(np.abs(P0 - E0) / scale) < 3e-5
+    assert np.max(np.abs(P2 - E2) / scale) < 3e-5

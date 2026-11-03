@@ -8,7 +8,8 @@ and quadrupole of get_models(), its k bins and mode counts, and its P_shot
 and S_bar. The setups are configs 1, 2 and 3 (all three selections) and
 config 3 with top-hat spectral smoothing, the sky-subtracted intensity and
 cross, and all galaxies in the galaxy map but detected ones in the intensity,
-and realspace_probabilistic (min_flux a 3D mesh, with a detection probability).
+realspace_probabilistic (min_flux a 3D mesh, with a detection probability)
+and rsd_full (config 3 with RSD: the Kaiser P_m with the config's f(k)).
 Nothing is random, so the model must reproduce them to rounding error.
 
 The window convolution (convolve_window) runs in float32, since make_map
@@ -31,6 +32,9 @@ SIMPLE's float32 rounding, not the port's accuracy. JAX's P_shot and S_bar
 are compared to JAX_RTOL = 1e-7 instead of 1e-10: they depend on the slice
 redshifts, which SIMPLE finds with astropy's z_at_value to about 1e-8
 (9e-9 from the JAX ones), so they differ from SIMPLE's by up to 6e-9.
+SIMPLE's class on top of it (simple_jax.model.Power_Spectrum_Model) is
+compared to the same references with the same tolerances, from what its
+get_models() writes to its output file.
 """
 import astropy.units as u
 import h5py
@@ -98,8 +102,9 @@ def jax_inputs(config):
     k, mu, w = power_spectrum.k_grid(N_mesh, box_size)
     k_par, k_perp = smoothing.wavevectors(N_mesh, box_size)
     k_table, P_table = np.loadtxt(config["input_pk_filename"], unpack=True)
+    f_k = None  # the growth rate f(k) on the grid, with RSD only
     if config["RSD"]:
-        raise NotImplementedError("the references have no RSD")
+        f_k = pk_model.interpolate(k, *np.loadtxt(config["f_growth_filename"], unpack=True)[:2])
 
     # the smoothing lengths at z_mid, in Mpc/h
     lambda_0 = evaluate(config["lambda_restframe"]).to_value(u.AA)
@@ -163,7 +168,7 @@ def jax_inputs(config):
         with h5py.File(config["sigma_noise"], "r") as f:
             sigma = (f["sigma_noise"][()] * u.Unit(f["sigma_noise"].attrs["unit"])).to_value(I_UNIT)
     a2_pixel = (sigma / I_mean)**2 * np.prod(box_size) / np.prod(N_mesh)
-    return dict(k=k, mu=mu, w=w, k_par=k_par, k_perp=k_perp, bias=config["bias"], f=None,
+    return dict(k=k, mu=mu, w=w, k_par=k_par, k_perp=k_perp, bias=config["bias"], f=f_k,
                 P_lin=pk_model.interpolate(k, k_table, P_table), s_par=s_par, s_perp=s_perp,
                 s_perp_sky=s_perp_sky, z=z, I_over_mean=I / I_mean,
                 W_I=mask * (I / I_mean)[:, None, None], W_g=mask, mask=mask,
@@ -284,6 +289,35 @@ def test_jax_noise_matches_reference(setup):
                 f"{tracer} {key}"
 
 
+@pytest.mark.parametrize("setup", SETUPS)
+def test_model_class_matches_reference(setup, tmp_path):
+    # simple_jax.model.Power_Spectrum_Model, SIMPLE's class on top of
+    # simple_jax.pk_model: what get_models() writes to out_filename (the
+    # monopole and quadrupole of signal plus noise, k_bins, n_modes, P_shot
+    # and S_bar) against the references, with the tolerances above
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.model import Power_Spectrum_Model
+
+    stored, _ = load_model_reference(setup)
+    out_filename = str(tmp_path / "model.h5")
+    Power_Spectrum_Model(model_config(setup), out_filename=out_filename).get_models()
+    with h5py.File(out_filename, "r") as f:
+        written = {tracer: {key: f[tracer][key][()] for key in f[tracer]} for tracer in f}
+    assert sorted(written) == sorted(stored)
+    for tracer, expected in stored.items():
+        result = written[tracer]
+        scale = np.abs(expected["signal_P0"]) + np.abs(expected["noise_P0"])
+        np.testing.assert_array_equal(result["n_modes"], expected["n_modes"])
+        np.testing.assert_allclose(result["k_bins"], expected["k"], rtol=RTOL, atol=0)
+        for key in ["P_shot", "S_bar"]:
+            np.testing.assert_allclose(result[key], expected[key], rtol=JAX_RTOL, atol=0,
+                                       err_msg=f"{tracer} {key}")
+        for written_key, ell in [("monopole", "P0"), ("quadrupole", "P2")]:
+            total = expected["signal_" + ell] + expected["noise_" + ell]
+            assert np.all(np.abs(result[written_key] - total) <= MULTIPOLE_RTOL * scale), \
+                f"{tracer} {written_key}"
+
+
 def test_jax_interpolate():
     # pk_model.interpolate against scipy's interp1d with extrapolation (as
     # SIMPLE reads P_lin and f), inside and beyond an uneven table; the
@@ -300,9 +334,8 @@ def test_jax_interpolate():
 
 
 def test_jax_kaiser():
-    # the RSD signal is (b + f mu^2)^2 P_lin, as SIMPLE's kaiser_pkmu; the
-    # references have no RSD (SIMPLE and JAX agree to 2e-15 with RSD, in the
-    # comparison outside this repository named in the module docstring)
+    # the RSD signal is (b + f mu^2)^2 P_lin, as SIMPLE's kaiser_pkmu (the
+    # reference rsd_full checks it on the k grid of config 3)
     pytest.importorskip("jax")
     from simple_jax import pk_model
 
