@@ -21,9 +21,9 @@ must reproduce these to rounding error, which is below 1e-6 for the
 multipoles, since SIMPLE's window convolution is float32
 (tests/test_model_regression.py).
 
-The model is linear in the input P(k), Pm_kspec = b^2 P_lin(k) (no RSD here),
-so the noise is the model with Pm_kspec = 0, and the signal is the full model
-minus the noise.
+The model is linear in the input P(k), Pm_kspec = b^2 P_lin(k), or with RSD
+(setup rsd_full) the Kaiser (b + f(k) mu^2)^2 P_lin(k), so the noise is the
+model with Pm_kspec = 0, and the signal is the full model minus the noise.
 
 References are only remade on purpose: an existing file is kept unless
 --overwrite is given, and each remake gets a line in references/CHANGELOG.md.
@@ -62,6 +62,9 @@ SETUPS = {
     # probability p(flux / min_flux): the expected n_bar, I and Poisson noise
     # of each slice from the mesh and p (SIMPLE #20 and #21)
     "realspace_probabilistic": ("realspace_probabilistic", {}),
+    # config 3 with RSD: the Kaiser P_m = (b + f(k) mu^2)^2 P_lin(k), with the
+    # growth rate f(k) of the config's table
+    "rsd_full": ("rsd_full", {}),
 }
 
 
@@ -81,12 +84,15 @@ def get_models(config, tmp_dir, noise_only=False):
     output file: {tracer: {key: array}}."""
     from simple.pk_3d_model import Power_Spectrum_Model
 
-    # the model reads a growth-rate table even without RSD; it is not used here
-    np.savetxt(os.path.join(tmp_dir, "fnu.txt"), [[1e-5, 1.0], [10.0, 1.0]])
+    # the model reads a growth-rate table even without RSD, where it is not
+    # used: a constant f = 1 if the config gives none
+    f_file = config.get("f_growth_filename")
+    if f_file is None:
+        f_file = os.path.join(tmp_dir, "fnu.txt")
+        np.savetxt(f_file, [[1e-5, 1.0], [10.0, 1.0]])
     out_filename = os.path.join(tmp_dir, f"model_{noise_only}.h5")
-    model = Power_Spectrum_Model(
-        dict(config, out_dir=tmp_dir + "/", f_growth_filename=os.path.join(tmp_dir, "fnu.txt")),
-        do_model_shot_noise=False, out_filename=out_filename)
+    model = Power_Spectrum_Model(dict(config, out_dir=tmp_dir + "/", f_growth_filename=f_file),
+                                 do_model_shot_noise=False, out_filename=out_filename)
     model.get_kspec()
     if model.sigma_noise is None:
         model.sigma_noise = 0 * model.mean_intensity  # no pixel noise; None is not accepted

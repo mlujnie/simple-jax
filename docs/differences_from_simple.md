@@ -262,9 +262,7 @@ class and the step after it):
   an array or a number);
 * the luminosity function, `min_flux` and `limit_ngal` as Python functions;
   the cosmology by name (`Planck18`) or as a dict; `voxel_length` instead
-  of `N_mesh`; default `kmin`, `kmax` and `nkbin`;
-* the power spectrum model as SIMPLE's `Power_Spectrum_Model` class, and
-  its `model_shot_noise` (`do_model_shot_noise`).
+  of `N_mesh`; default `kmin`, `kmax` and `nkbin`.
 
 ## Dropped options
 
@@ -299,6 +297,26 @@ the same results. Most are on the project's list of items to check later
   off by 1.2 % rms and 4.0 % at most per 8 Mpc/h slice (64³, 512 Mpc/h);
   `realspace_paper_small_*` use a smooth table instead (project files
   `paper-small/slice_average_check.py`).
+* **The sky-subtracted pixel noise of the model, for a sigma mesh and,
+  with `do_model_shot_noise`, for a mask.** The
+  default model of the sky-subtracted intensity convolves (1 - D_sky)^2
+  with the window W a, a^2 = (sigma / <I>)^2 V_cell, which is exact only if
+  sigma is the same in every cell of a slice. For config 3's sigma mesh,
+  which changes from cell to cell (rms / mean 0.71), 200 Monte Carlo
+  realizations of the pixel noise through the estimator give a P0 of 0.45
+  of the model on average without the mask (exact there: S_bar V
+  (1 - D_sky)^2, the `do_model_shot_noise` form) and 1.03 to 2.08 times it
+  with the mask (setup `sky_subtracted_tophat`; found in step P13, project
+  files `model-class/sky-pixel-noise/`). With a mask, the
+  `do_model_shot_noise` form is far off at low k even for a constant sigma:
+  it adds S_bar V (1 - D_sky)^2 after the window, and (1 - D_sky)^2 is
+  about 0 at low k_perp, while the masked map leaks power there (measured /
+  model 8100 in the lowest bin, 31 in bin 5, 1.5 in bin 18; setup
+  `sky_subtracted_tophat` with the mask, 200 realizations; independent
+  review of P13, project files `model-class/review/pixel_noise_controls*`).
+  Its Poisson term P_shot D^2 (1 - D_sky)^2, also added after the window,
+  is affected in the same way (inferred, not measured). Not fixed yet
+  (to be decided).
 * Smaller ones: `selection_function` ignored unless `min_flux` is a mesh;
   L_lim not clipped to [Lmin, Lmax]; 'undetected' without a flux limit; in
   the model (`simple_jax.pk_model`), the cross noise c(z) on the intensity
@@ -316,10 +334,6 @@ model class; they are listed so that those steps decide them.
   caller.
 * **aH** (above): the JAX pipeline could use a H(z) of the cosmology it
   uses for the displacement.
-* **`limit_ngal` in the model.** SIMPLE's power spectrum model ignores
-  `limit_ngal` (models every galaxy as detected; won't fix in SIMPLE).
-  `simple_jax.pk_model` gets its windows from the caller, so the model class
-  decides which flux limit it passes.
 
 ## Interface differences
 
@@ -490,4 +504,89 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
 
 A partial run (only the catalog with velocities and luminosities, and the
 intensity mesh) is shown in `examples/partial_run.py`. Planned: SIMPLE's
-other input forms and defaults (P14b); `Power_Spectrum_Model` (P13).
+other input forms and defaults (P14b).
+
+### The power spectrum model
+
+`simple_jax.model.Power_Spectrum_Model` is SIMPLE's class of the same name
+(`simple/pk_3d_model.py`): a subclass of the mock with SIMPLE's
+constructor (`input_dict`, `do_model_shot_noise`, `out_filename`,
+`galaxy_mask`, `intensity_mask`), `from_file`, `get_model`, `get_models`,
+`get_intensity_model`, `get_n_gal_model`, `get_cross_model` and
+`model_shot_noise`, and SIMPLE's output file (step P13). It computes the
+model with `simple_jax.pk_model` in float64; on the stored setups of
+`validation/tests/test_model_regression.py` (configs 1, 2, 3 with all
+three selections, top-hat smoothing with the sky-subtracted tracers, a
+min_flux mesh with a detection probability, and RSD) its monopole and
+quadrupole are SIMPLE's to at most 7e-7 of |signal P0| + |noise P0|, which
+is SIMPLE's float32 rounding. It differs from SIMPLE a064a48's class in
+these ways:
+
+* **`limit_ngal`.** The model uses the flux limit that `limit_ngal` gives,
+  the one the mock selects with. SIMPLE's model ignores `limit_ngal` and
+  models all galaxies (for `realspace_limit_ngal` its intensity and cross
+  signal are 40 and 19 % off, its n_gal and cross noise 53 and 42 %, and its
+  intensity noise stops with a TypeError; not fixed in SIMPLE, since
+  `limit_ngal` is hardly used). Here the model passes the same comparisons
+  with the expectation as for the other configs
+  (`test_signal_matches_jax_model`, `test_noise_matches_jax_model`).
+* **Means.** As in SIMPLE's model, `mean_intensity_per_redshift` gives the
+  expected means also for a min_flux mesh (`use_mesh_means=False` by
+  default), and so do `mean_intensity_per_redshift_mesh`,
+  `mean_ngal_per_redshift_mesh` and `mean_intensity`: the model has no
+  painted meshes to measure. They equal the I(z), n̄(z) and ⟨I⟩ the model
+  uses (`test_model_class_means`). As the mock's aliases, the two `_mesh`
+  names have the shape (N_mesh[0], 1, 1), not the full mesh.
+* **`model_shot_noise`.** The positions and the shuffles are drawn with
+  `jax.random` from `seed_lognormal` (stage `catalog.SHOT_NOISE_STAGE`),
+  where SIMPLE draws them from numpy's global random state, so a given seed
+  gives other (statistically equivalent) random catalogs. As in SIMPLE, the
+  luminosities are those the mock draws with `seed_lognormal`. The random
+  catalog follows `single_redshift` (SIMPLE's always gets redshifts along
+  the line of sight). It changes nothing on the instance but the three
+  noise attributes; SIMPLE's replaces `cat` by the random catalog, deletes
+  `intensity_mesh` and `n_gal_mesh` and switches the smoothing off
+  (`do_angular_smooth`, `do_spectral_smooth`). `im_shot_noise_model`,
+  `ngal_shot_noise_model` and `cross_shot_noise_model` are real numpy
+  arrays in (Mpc/h)^3 (SIMPLE: complex quantities, of which only the real
+  part enters the model).
+* **Input tables.** `f_growth_filename` is read only with RSD (SIMPLE
+  reads it always and stops without it). Without `input_pk_filename` or,
+  with RSD, `f_growth_filename`, P(k) and f(k) are computed from the
+  cosmology as `run_lognormal_simulation` does (SIMPLE's model then stops).
+  `Plin` and `f_growth` are functions of k as in SIMPLE (linear
+  interpolation, extrapolated beyond the table).
+* **No pixel noise** can be `sigma_noise: None` (SIMPLE's model needs a
+  quantity, e.g. 0 times the mean intensity).
+* **Output file.** The same groups and datasets, in float64. The unit
+  attributes are the same units, written as astropy simplifies them (e.g.
+  `1.0 1.45198e-44 Mpc3 erg2 / (Angstrom2 s2 arcsec4 cm4)` for the
+  intensity, where SIMPLE with astropy 5.2 writes `1.0 2.38267e+81 erg2 m2 /
+  (Angstrom2 km2 Mpc s2 sr2)`, the same to 1e-6), and `k_bins` gets the
+  unit h/Mpc (`1.0 0.6766 / Mpc` for h = 0.6766; SIMPLE writes the number
+  1.0); project files `model-class/file_format*`. With `out_filename`
+  None, nothing is written (SIMPLE stops).
+* **Return values.** `get_model` takes `return_3d` too; the 3D model is
+  real (SIMPLE: complex, with the rounding of its convolution as the
+  imaginary part). `get_models` returns nothing, as in SIMPLE.
+* **`from_file`.** Loads the mock with `LognormalIntensityMock.from_file`
+  and keeps the meshes named in `only_meshes` (none with `only_params`);
+  the model itself needs only the inputs. The catalog is always kept, as in
+  SIMPLE. The mask is part of the inputs and is always kept; SIMPLE sets
+  `obs_mask` to None when `"obs_mask"` is not in `only_meshes`.
+* **Not in the class.** SIMPLE's steps of the model are the pure
+  functions of `simple_jax.pk_model` (in brackets): `kaiser_pkmu` and
+  `Pm_kspec` (`matter_power`), `D_sq_par_of_k`, `D_sq_perp_of_k` and
+  `D_of_k` (`damping`), `sky_subtraction_factor`, `removed_modes`,
+  `convolve_window`, `white_noise_through_window`, `get_intensity_noise`
+  (`intensity_noise`), `get_cross_noise` (`cross_noise`),
+  `get_3d_pk_model` (`signal`, and `simple_jax.power_spectrum.
+  bin_multipoles`), `intensity_shot_noise_per_slice`,
+  `cross_shot_noise_per_slice`, `get_intensity_shot_noise`,
+  `get_cross_shot_noise`, `luminosity_function_times_Lsq` and
+  `integrate_luminosity_function_times_Lsq` (`slice_inputs()` of the
+  class), `get_S_bar`, `get_Q_bar`, `get_observed_volume`, `weight_mesh_im`,
+  `weight_mesh_ngal`, `k_N`, and the CIC corrections `D_cic_of_k` and
+  `D_cic_corr` and `D_sq_tophat_of_k`, which no model of SIMPLE uses. So a
+  script that sets `Pm_kspec` (as the validation does with SIMPLE) sets
+  `Plin` instead.
