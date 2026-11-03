@@ -12,7 +12,8 @@ dictionaries of validation/simple_input_forms.py.
 * test_forms: the same values on the JAX side against what they are made
   from (CI): the cosmology, N_mesh, the k bins as SIMPLE's formulas, the
   luminosity function's table (n_bar_gal against the function's integral to
-  1e-8), the min_flux table, limit_ngal as a function and as a table give the
+  1e-8 at the table's nodes; n_bar and rho_L above 5 and 20 L* between them
+  to 5e-8 and 2e-7), the min_flux table, limit_ngal as a function and as a table give the
   same flux limit, sigma of each slice, and errors for missing N_mesh and
   limit_ngal out of range.
 * test_save_and_load: a mock with functions is saved and loaded with its
@@ -51,6 +52,7 @@ def test_against_simple(tmp_path):
 
 def test_forms(tmp_path):
     mock = pytest.importorskip("simple_jax.mock")
+    from simple_jax import mean_intensity
     configs = forms.configs(str(tmp_path))
     lim = mock.LognormalIntensityMock(configs["functions"])
     # Planck18 by name; N_mesh from voxel_length, rounded down; SIMPLE's default k bins
@@ -63,6 +65,13 @@ def test_forms(tmp_path):
     L = np.logspace(np.log10(0.2), np.log10(0.2e10), 100000)
     n_bar = np.trapezoid(forms.luminosity_function(L), L)
     assert lim.n_bar_gal.to_value(u.Mpc**-3) == pytest.approx(n_bar, rel=1e-8)
+    # between the table's nodes: n_bar and rho_L above L_lim = 5 and 20 L* (L* = 4.87) as the
+    # function's, on the same 1e4 trapezoid nodes (the table is off by about 4.4e-9 L_lim / L*)
+    for L_lim, rtol in [(5 * 4.87, 5e-8), (20 * 4.87, 2e-7)]:
+        L = np.logspace(np.log10(L_lim), np.log10(0.2e10), 10000)
+        for m in [0, 1]:
+            exact = np.trapezoid(forms.luminosity_function(L) * L**m, L)
+            assert float(mean_intensity.integral(L_lim, 0.2e10, m, lim.lf)) == pytest.approx(exact, rel=rtol)
     # min_flux(z) tabulated on N_Z redshifts, exact at them
     z, S = lim.S_lim_table
     assert len(z) == mock.N_Z and z[0] < lim.z_mid - lim.delta_redshift and z[-1] > lim.z_mid + lim.delta_redshift

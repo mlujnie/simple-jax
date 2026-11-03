@@ -266,8 +266,8 @@ is made, where SIMPLE calls them where it needs them:
   luminosities spaced evenly in log L from Lmin to Lmax (1e10 Lmin for
   Lmax = inf, as SIMPLE) and interpolated in log L and log dn/dL like a CSV
   table. For the Schechter function of SIMPLE's tutorial, n̄ and ρ_L of the
-  galaxies above a luminosity limit up to 20 L* are off by at most 1.5e-8
-  (project files `input-forms/lf_table_accuracy.py`).
+  galaxies above a luminosity limit L_lim are off by about 4.4e-9 L_lim/L*,
+  e.g. 2.6e-8 for L_lim = 5 L* and 9.2e-8 for 20 L* (project files `input-forms/lf_table_accuracy.py`).
 * **`min_flux` as a function of z** is tabulated at 1000 redshifts from
   z_mid − dz − 0.01 to z_mid + dz + 0.1 (dz the box's half depth in z) and
   interpolated linearly like an ECSV table: off by at most 1.4e-7 for
@@ -289,7 +289,7 @@ is made, where SIMPLE calls them where it needs them:
   `<filename>_min_flux.ecsv`, as SIMPLE writes the one it makes from a
   `limit_ngal` table.
 * **`dk`** (deprecated) as a plain number is in h/Mpc, as kmin and kmax;
-  SIMPLE stops with a TypeError on a plain `dk` when `kmax` is its default
+  SIMPLE stops with an error (an AttributeError) on a plain `dk` when `kmax` is its default
   (a quantity).
 * **`verbose`** is accepted, but simple-jax prints nothing (SIMPLE logs its
   steps unless `verbose` is False).

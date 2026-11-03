@@ -131,8 +131,10 @@ GALAXY_TRACERS = ["n_gal", "cross", "sky_subtracted_cross"]  # the tracers with 
 # interpolation is off by at most h^2/8 times the second derivative, h the
 # spacing. N_LF: h = 2.3e-4 in ln L over Lmin to 1e10 Lmin. For the Schechter
 # function of SIMPLE's tutorial (the second derivative of ln f in ln L is
-# -L/L*) the table is off by 6.6e-9 L/L* relative, and n_bar and rho_L of
-# the galaxies above L_lim <= 20 L* by at most 1.5e-8 (1e-6 with 10^4 points).
+# -L/L*) the table is off by at most 6.6e-9 L/L* relative, 4.4e-9 L/L* on
+# average over a table interval (h^2/12), so n_bar and rho_L of the galaxies
+# above L_lim are off by about 4.4e-9 L_lim/L*: 2.6e-8 for L_lim = 5 L*,
+# 9.2e-8 for 20 L* (9e-6 with 10^4 points).
 # N_Z: h = 6e-4 in z for a 512 Mpc/h box at z = 2 (0.62 deep with the
 # margins), where S_lim(z) = L_0 / (4 pi D_L(z)^2) is off by at most 1.4e-7
 # relative. (Measured in the project files input-forms/*_accuracy.py.)
