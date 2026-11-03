@@ -37,6 +37,7 @@ SIMPLE's step methods, run(), its files, from_file and the deprecated names
 """
 import importlib.util
 import os
+import subprocess
 
 import astropy.units as u
 import h5py
@@ -84,6 +85,14 @@ def test_steps_as_run_from_catalog(name):
     assert sorted(lim.cat) == sorted(set(expected) & set(lim.cat))
     np.testing.assert_allclose(lim.mean_intensity.to_value(lim.unit), expected["mean_intensity"],
                                rtol=1e-15)
+    # SIMPLE's names of the means, which need the catalog or the meshes
+    assert lim.n_gal_detected == lim.N_gal_detected / lim.box_volume
+    assert lim.n_bar_gal_mesh == np.mean(lim.n_gal_mesh)
+    z = lim.redshift_mesh_axis
+    I_z = lim.mean_intensity_per_redshift(z, lim.galaxy_selection["intensity"]).to_value(lim.unit)
+    np.testing.assert_allclose(np.mean(I_z), expected["mean_intensity"], rtol=1e-6)  # float32 meshes
+    n_bar = lim.mean_ngal_per_redshift_mesh.to_value(u.Mpc**-3)[:, 0, 0]
+    np.testing.assert_allclose(n_bar, lim.means(lim.intensity_mesh.value)[1], rtol=1e-12)
 
     # the P(k) of each tracer in run_pk, and of the others the inputs allow
     for tracer in TRACERS:
@@ -209,6 +218,40 @@ def test_yaml_and_defaults(tmp_path):
     assert mock.LognormalIntensityMock(dict(config, outfile_prefix="m")).input_dict["outfile_prefix"] == "m"
     assert lim.box_size.unit == lim.Mpch
     np.testing.assert_allclose(lim.box_size.to_value(u.Mpc), 512 / lim.astropy_cosmo.h, rtol=1e-15)
+
+
+def test_simple_names(tmp_path):
+    mock = pytest.importorskip("simple_jax.mock")
+    from validation import simple_names
+    # the inputs under SIMPLE's names, and SIMPLE's defaults for those not given
+    config = load_config("realspace_paper_small_detected")
+    del config["do_spectral_tophat_smooth"], config["footprint_radius"]
+    lim = mock.LognormalIntensityMock(dict(config, run_pk={"n_gal": True}))
+    assert lim.dlambda == 5.41 * u.AA and lim.sigma_beam == 1.8076 * u.arcmin  # as in the config
+    assert lim.do_spectral_smooth is True and lim.do_spectral_tophat_smooth is False
+    assert lim.footprint_radius is None and lim.dnu is None and lim.limit_ngal_file is None
+    assert lim.min_flux_file == config["min_flux"] and lim.obs_mask is lim.mask
+    assert lim.run_pk == {t: t == "n_gal" for t in TRACERS} and list(lim.LOS) == [1, 0, 0]
+    assert lim.voxel_volume.to_value(u.Mpc**3) == pytest.approx(lim.V_cell, rel=1e-14)
+    # SIMPLE a064a48's values of the names (validation/simple_names.py), with
+    # SIMPLE in the Python named by SIMPLE_PYTHON; skipped without it, as in CI
+    if "SIMPLE_PYTHON" not in os.environ:
+        pytest.skip("set SIMPLE_PYTHON to a Python with SIMPLE")
+    subprocess.run([os.environ["SIMPLE_PYTHON"], "-m", "validation.simple_names", str(tmp_path / "simple.npz")],
+                   check=True, cwd=backends.REPOSITORY_DIR)
+    expected = np.load(tmp_path / "simple.npz")
+    for name in simple_names.CONFIGS:
+        values = simple_names.names(simple_names.make_mock(mock.LognormalIntensityMock, name, tmp_path))
+        assert sorted(values) == sorted(key.split("/")[1] for key in expected.files if key.startswith(name + "/"))
+        for key, value in values.items():
+            b = expected[name + "/" + key]
+            if b.dtype.kind == "U":  # the file names
+                assert str(value) == str(b), (name, key)
+            else:  # None (nan) in both, else to 1e-7 of the largest |value|
+                given = ~np.isnan(b)
+                np.testing.assert_array_equal(~np.isnan(value), given, err_msg=f"{name} {key}")
+                if np.any(given):
+                    assert_close(value[given], b[given], 1e-7, f"{name} {key}")
 
 
 def test_deprecated_names():

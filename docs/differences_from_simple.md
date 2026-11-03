@@ -310,10 +310,6 @@ the same results. Most are on the project's list of items to check later
 These are not differences yet, because simple-jax has no user class or
 model class; they are listed so that those steps decide them.
 
-* **`delta_redshift` in single-redshift mode.** SIMPLE (since cda6b27)
-  gives the box's true half width in z. simple-jax has no such output yet;
-  the validation's JAX path returns 0 (`validation/tests/test_catalog.py`,
-  simple-jax #40).
 * **σ(z) given as a function in the noise model.** SIMPLE's
   `get_intensity_model` then uses the standard deviation of the drawn noise
   mesh in every cell; `simple_jax.pk_model` takes σ per cell from the
@@ -394,53 +390,72 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   Mpc/h as numbers next to the quantity `box_size`; an infinite `Lmax`
   stays infinite (SIMPLE sets it to 1e10 `Lmin`; the luminosity draws and
   integrals are the same, see `simple_jax.mean_intensity`).
-* **Not in the class.** These methods and attributes of SIMPLE a064a48's
-  `LognormalIntensityMock` and `BasicBoxCalculator` are not there; where
-  simple-jax computes the same, it is named in brackets:
-  * the box: `redshift_mesh_axis` (`slice_redshifts()`), `mean_redshift`,
-    `delta_redshift`, `minimum_distance`,
-    `get_comoving_distance_per_delta_z`, `voxel_length`, `voxel_volume`
-    (`V_cell`, a number in Mpc^3), `k_Nyquist`, `get_kspec` and
-    `get_mesh_positions` (`simple_jax.power_spectrum` and
-    `simple_jax.smoothing.wavevectors` make the k grids it needs);
-  * the inputs: `luminosity_function` and `log10_luminosity_function` as
-    functions (the table in `lf`), `input_power_spectrum` and
-    `_input_power_spectrum` (the table is read from `input_pk_filename`),
-    `min_flux` (`S_lim`, `S_lim_table` or `S_lim_mesh`, in erg/s/cm^2),
-    `min_flux_is_mesh` (`S_lim_mesh is not None`), `sigma_par` and
-    `sigma_perp` (`s_par`, `s_perp`, numbers in Mpc/h), `copy_info` and
-    `_convert_input_dictionary` (the evaluated inputs are in `input_dict`),
-    logging (`verbose`);
+* **SIMPLE's other names.** The class also has, as thin aliases at the
+  end of `simple_jax/mock.py`, SIMPLE a064a48's other attributes and
+  methods that hold something simple-jax computes anyway:
+  * the inputs, as SIMPLE keeps them: `lambda_restframe`, `nu_restframe`,
+    `dlambda`, `dnu`, `sigma_beam`, `do_spectral_smooth`,
+    `do_angular_smooth`, `do_spectral_tophat_smooth`, `footprint_radius`,
+    `min_flux_file`, `limit_ngal_file`, `sigma_noise_file`, `run_pk` (a
+    dict over the five tracers, from `tracers`), `obs_mask` (`mask`),
+    `LOS`, `nuObs_mean`, `detection_probability` (from `p_table`),
+    `min_flux` (from `S_lim`, `S_lim_table` or `S_lim_mesh`),
+    `min_flux_is_mesh`, `sigma_par()` and `sigma_perp()` (`s_par`,
+    `s_perp`), `copy_info()` and `_convert_input_dictionary()`;
+  * the box: `voxel_length`, `voxel_volume`, `k_Nyquist`,
+    `redshift_mesh_axis` (`slice_redshifts()`), `mean_redshift`,
+    `delta_redshift`, `minimum_distance` and
+    `get_comoving_distance_per_delta_z()`;
+  * the luminosity function and the input P(k): `luminosity_function()`,
+    `log10_luminosity_function()`, `luminosity_function_times_L()` and
+    `input_power_spectrum()`;
   * the means: `n_bar_gal_mesh`, `n_gal_detected`,
-    `intensity_per_luminosity_density` (`intensity(L, z, 1.0)`),
-    `luminosity_function_times_L`, `mean_selected_luminosity_moment`,
-    `mean_intensity_per_redshift`, `mean_intensity_per_redshift_mesh` and
-    `mean_ngal_per_redshift_mesh` (`means()`, `mesh_n_bar()` and
-    `simple_jax.mean_intensity`);
-  * the maps and P(k): `get_sky_background`, `_get_prepared_intensity_mesh`
-    and `_get_prepared_n_gal_mesh` (`simple_jax.prepare`), `bin_scipy` and
-    `prepare_k_values` (`simple_jax.power_spectrum`);
-  * the inputs SIMPLE keeps as attributes under their input names, here in
-    `input_dict` and, where the pipeline uses them, under other names:
-    `run_pk` (`tracers`), `obs_mask` (`mask`), `lambda_restframe` and
-    `nu_restframe` (`lambda_0`, `nu_0`, numbers in AA and Hz), `dlambda`,
-    `dnu`, `sigma_beam`, `do_spectral_smooth`, `do_angular_smooth` and
-    `do_spectral_tophat_smooth` (`s_par`, `s_perp`, `tophat`),
-    `footprint_radius` (`sky_R`, the sky radius in Mpc/h),
-    `detection_probability` (`p_table`), `LOS` (always the x axis here),
-    `nuObs_mean`, and the file names `min_flux_file`, `limit_ngal_file` and
-    `sigma_noise_file` (as given in `input_dict`);
-  * the intermediate grids SIMPLE keeps: `kspec`, `muspec`, `indep`, `kx`,
-    `ky`, `kz`, `k_par`, `k_perp` and `mesh_position` (`get_kspec`,
-    `get_mesh_positions`), `sky_intensity_mesh` and the Fourier-space
-    prepared meshes `prepared_intensity_mesh_ft`,
-    `prepared_skysub_intensity_mesh_ft` and `prepared_n_gal_mesh_ft`: made
-    inside the jitted steps and not kept, which saves memory.
+    `intensity_per_luminosity_density()`,
+    `mean_selected_luminosity_moment()`, `mean_intensity_per_redshift()`,
+    `mean_intensity_per_redshift_mesh` and `mean_ngal_per_redshift_mesh`
+    (`simple_jax.mean_intensity`).
 
-  So a script that uses one of them, such as SIMPLE's tutorial notebook
-  (`redshift_mesh_axis`, `delta_redshift`, `min_flux`,
-  `luminosity_function`, `mean_intensity_per_redshift_mesh`,
-  `mean_ngal_per_redshift_mesh`), stops there with an AttributeError.
+  Each gives what SIMPLE's of the same name gives, in a unit of the same
+  dimension (e.g. `voxel_volume` in (Mpc/h)³, `nu_restframe` in Hz). On
+  the ten validation configs with maps, without a catalog, the values of
+  SIMPLE a064a48 and simple-jax agree to 4.6e-8 of the largest value or
+  better, name by name (`test_simple_names`, with SIMPLE in
+  `SIMPLE_PYTHON`, so not in CI; 2026-11-03, `validation/simple_names.py`):
+  most to 3e-14, `min_flux` from `limit_ngal` to 7.4e-10 (inferred cause: another root
+  finder, and the slice redshifts), the slice redshifts to 7.2e-9 (entry 7)
+  and the means per slice, which take them, to 4.6e-8. Where they still differ:
+  * all are computed on each access (SIMPLE caches most of them), so they
+    follow later changes of the inputs or the meshes;
+  * `dlambda`, `dnu`, `sigma_beam`, `nuObs_mean` and the `*_file` names
+    are None where SIMPLE has no such attribute (AttributeError);
+  * `nu_restframe` of a T_b map of a line given by `lambda_restframe` is
+    c / λ₀ from the start (SIMPLE sets it only when it paints), and
+    `min_flux` with `limit_ngal` is the S_lim of the box from the start
+    (SIMPLE sets it in `apply_selection_function`);
+  * `detection_probability` is None without a `min_flux` mesh (SIMPLE
+    keeps it, but uses it only with a mesh);
+  * `input_power_spectrum` reads `input_pk_filename`, or without it the
+    P(k) that `run_lognormal_simulation` computed and saved
+    (`<outfile_prefix>_pk.h5`), and is constant beyond the table (SIMPLE
+    reads `out_dir/inputs/<outfile_prefix>_pk.txt` and raises there);
+  * `delta_redshift` is the box's half width in z also with
+    `single_redshift`, as in SIMPLE since cda6b27.
+* **Not in the class.** SIMPLE's Fourier-space grids and the helpers that
+  make them or use them: `get_kspec`, `get_mesh_positions`, `kspec`,
+  `muspec`, `indep`, `kx`, `ky`, `kz`, `k_par`, `k_perp`, `mesh_position`
+  (`simple_jax.power_spectrum.k_grid` and `simple_jax.smoothing.wavevectors`
+  make the k grids the steps need), `sky_intensity_mesh`,
+  `get_sky_background` (`simple_jax.prepare.sky_background`), the
+  Fourier-space prepared meshes `prepared_intensity_mesh_ft`,
+  `prepared_skysub_intensity_mesh_ft` and `prepared_n_gal_mesh_ft` with
+  `_get_prepared_intensity_mesh` and `_get_prepared_n_gal_mesh`
+  (`simple_jax.prepare`), `bin_scipy` and `prepare_k_values`
+  (`simple_jax.power_spectrum`). They are made inside the jitted steps and
+  not kept, which saves memory, so they are not simple aliases; a script
+  that uses one stops there with an AttributeError. The names that SIMPLE's
+  tutorial notebook uses (`redshift_mesh_axis`, `delta_redshift`,
+  `min_flux`, `luminosity_function`, `mean_intensity_per_redshift_mesh`,
+  `mean_ngal_per_redshift_mesh`) all exist.
 * **Arguments.** `from_file` takes only `filename` and `catalog_filename`
   (SIMPLE also `only_params` and `only_meshes`); `assign_flux` has no
   `luminosity` argument (SIMPLE: the catalog column to use); and
