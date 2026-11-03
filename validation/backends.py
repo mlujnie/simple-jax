@@ -192,12 +192,15 @@ def run_jax(config, seed, generator):
     # luminosities) and N_gal (rounded down), which the generator is given
     N_exp = (mock.n_bar_gal * mock.box_volume).to_value(1)
     if generator == "jax":  # the class's generator (simple_jax.lognormal_catalog.generate)
-        # the validation gives the generator the configs' tables: without them the class
-        # would compute P(k) and f(k) from the cosmology instead, which no config means
-        for key in ["input_pk_filename"] + (["f_growth_filename"] if mock.RSD else []):
-            if not os.path.exists(config.get(key) or ""):
-                raise ValueError(f"the JAX generator needs an existing {key} in the config")
-        mock.run_lognormal_simulation()
+        # the validation gives the generator the configs' P(k) table: without it the class
+        # would compute P(k) from the cosmology instead, which no config means. f(k) for
+        # the velocities comes from f_growth_filename, or else from the cosmology
+        # (simple_jax.linear_power); only RSD uses the velocities
+        if not os.path.exists(config.get("input_pk_filename") or ""):
+            raise ValueError("the JAX generator needs an existing input_pk_filename in the config")
+        with tempfile.TemporaryDirectory() as tmp_dir:  # for the generator's table files
+            mock.out_dir = tmp_dir
+            mock.run_lognormal_simulation()
         position, velocity = (mock.cat[key].value for key in ["Position", "Velocity"])
         k_G, P_G = mock.pkG
     else:
@@ -358,6 +361,9 @@ def run_jax_injected(config, catalog):
     results = mock.run_from_catalog(catalog["Position"], catalog["luminosity"], noise_mesh,
                                     velocity=catalog["Velocity"])
     inputs = ["Position", "Velocity", "luminosity", "noise_mesh"]  # given, not results
+    if not mock.RSD:  # made from the velocities in every run, but compared only with
+        # RSD, where SIMPLE's run_injected also returns them
+        inputs += ["RSD_Position", "RSD_redshift"]
     return {key: np.asarray(value) for key, value in results.items() if key not in inputs}
 
 

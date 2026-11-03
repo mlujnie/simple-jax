@@ -341,24 +341,22 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   warns (FutureWarning) and runs it; `load_lognormal_catalog_cpp` warns and
   does nothing; `lognormal_bin_filename` is None. The galaxies' Gaussian
   P_G table is kept in `pkG`, not written to `inputs/<prefix>_pkG.dat`.
-* **Velocities only with RSD.** The galaxy velocities are computed only
-  with RSD and are 0 otherwise, as the validation's JAX path has always
-  done. SIMPLE's catalog always has the velocities that lognormal_galaxies
-  writes, but its maps use them only with RSD. Saves a lognormal matter
-  field and its velocity FFTs per run.
-* **Input tables.** Without `input_pk_filename` (or, with RSD, without
-  `f_growth_filename`), P(k) and f(k) come from `simple_jax.linear_power`
+* **Input tables.** Without `input_pk_filename` or `f_growth_filename`,
+  P(k) and f(k) come from `simple_jax.linear_power`
   (A_s at 0.05/Mpc, entry 5) and are written to
   `out_dir/inputs/<prefix>_pk.h5` (HDF5, datasets k, P, f with units).
   SIMPLE writes text files `_pk.txt` and `_fnu.txt` and stores those paths
   in `input_pk_filename` and `f_growth_filename`; here they stay None, and
   the file holds both tables even when only one of them is used.
-* **RSD columns only with RSD.** `RSD_Position`, `RSD_redshift` and
-  `RSD_indices` are made only with RSD (SIMPLE's
-  `assign_redshift_along_axis` always makes the first two), there is no
+* **RSD columns.** As in SIMPLE, the galaxy velocities are computed in
+  every run (Maja, 2026-11-03), and `assign_redshift_along_axis` makes
+  `RSD_Position` and `RSD_redshift` with or without RSD; `run` makes
+  `RSD_indices` only with RSD, as SIMPLE's `run` does. There is no
   `RSD_redshift_factor`, and `paint_intensity_mesh` and `paint_galaxy_mesh`
   paint at `RSD_Position` with RSD and at `Position` otherwise by default
-  (SIMPLE: `RSD_Position` always).
+  (SIMPLE: `RSD_Position` always, which in real space would paint the
+  galaxies where only RSD should put them; `run` gives both the position
+  explicitly, so its maps are the same).
 * **`run`.** Returns the P(k) (`k`, `<tracer>_P0`, `_P2`; SIMPLE returns
   nothing) and computes all tracers in one call. It finds the real-space
   and, with RSD, the RSD cells (SIMPLE's `run` only those it paints in).

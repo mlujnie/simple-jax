@@ -5,11 +5,12 @@ It chains the simple_jax modules:
 
     1. catalog stage (catalog): each galaxy's redshift z along the line of
        sight (z_mid for all with single_redshift), luminosity L (drawn, or
-       given), flux and cell. With RSD, also its RSD position
-       x + v_x (1 + z) / H(z) along the line of sight x (RSD_Position, not
-       wrapped), its cell (RSD_indices, wrapped into the periodic box) and
-       its observed redshift (1 + z)(1 + v_x / c) - 1 (RSD_redshift, which
-       nothing else uses, as in SIMPLE)
+       given), flux and cell. With velocities (as SIMPLE, with or without
+       RSD), also its RSD position x + v_x (1 + z) / H(z) along the line of
+       sight x (RSD_Position, not wrapped) and its observed redshift
+       (1 + z)(1 + v_x / c) - 1 (RSD_redshift, which nothing else uses, as
+       in SIMPLE); with RSD its RSD cell (RSD_indices, wrapped into the
+       periodic box), where the maps are painted
     2. selection (selection): detected if the flux is above the flux limit
        S_lim: a table of S_lim(z), a number, or a 3D mesh with one S_lim per
        cell (the galaxy's cell, its RSD cell with RSD, as in SIMPLE). With a
@@ -302,8 +303,9 @@ class LognormalIntensityMock:
 
     def redshifts(self, position, velocity, single):
         """Step 1's redshifts of galaxies at `position` (N, 3): cosmo_redshift
-        along the line of sight (z_mid for all if `single`), and with RSD,
-        from `velocity` (N, 3), RSD_Position and RSD_redshift."""
+        along the line of sight (z_mid for all if `single`), and, if
+        `velocity` (N, 3) is given, RSD_Position and RSD_redshift, as SIMPLE
+        makes them with or without RSD (only RSD paints at RSD_Position)."""
         position = jnp.asarray(position, dtype=float)
         if single:  # as SIMPLE's assign_single_redshift
             z = jnp.full(len(position), self.z_mid)
@@ -311,7 +313,7 @@ class LognormalIntensityMock:
             z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box[0],
                                               self.N_mesh[0], self.cosmo)
         results = {"cosmo_redshift": z}
-        if self.RSD:  # move each galaxy along x by its velocity; z and flux stay
+        if velocity is not None:  # move each galaxy along x by its velocity; z and flux stay
             x_RSD, z_RSD = catalog.rsd(position[:, 0], jnp.asarray(velocity, dtype=float)[:, 0],
                                        z, self.cosmo)
             results.update(RSD_Position=position.at[:, 0].set(x_RSD), RSD_redshift=z_RSD)
@@ -323,8 +325,9 @@ class LognormalIntensityMock:
 
     def catalog(self, position, luminosity, velocity=None, seed=None):
         """Steps 1-2 for galaxies at `position` (N, 3) with `luminosity` (N,)
-        and, with RSD, `velocity` (N, 3): their redshift, flux, cell and
-        detection, and with RSD their RSD position, redshift and cell. The
+        and `velocity` (N, 3; needed with RSD only): their redshift, flux,
+        cell and detection, with velocities their RSD position and redshift,
+        and with RSD their RSD cell. The
         seed is needed only for a detection probability (selection_function)."""
         results = {"Position": jnp.asarray(position, dtype=float), "luminosity": luminosity}
         if velocity is not None:
@@ -521,21 +524,19 @@ class LognormalIntensityMock:
     def run_lognormal_simulation(self):
         """The lognormal catalog of the JAX generator for seed_lognormal, with
         N_gal galaxies expected: self.cat = {Position (Mpc/h), Velocity (km/s)}.
-        The velocities are computed only with RSD (else 0), which alone uses
-        them. Without input_pk_filename, or with RSD without f_growth_filename,
-        P(k) and f(k) are computed from the cosmology with n_s and lnAs
+        The velocities are computed in every run, as SIMPLE's lognormal_galaxies
+        does (Maja, 2026-11-03), though only RSD uses them. Without
+        input_pk_filename or f_growth_filename, P(k) and f(k) are computed from the cosmology with n_s and lnAs
         (simple_jax.linear_power; A_s at 0.05/Mpc, not SIMPLE's 0.002/Mpc) and
         saved to out_dir/inputs/<outfile_prefix>_pk.h5."""
         pk_file, f_file = self.input_pk_filename, self.f_growth_filename
-        if pk_file is None or self.RSD and f_file is None:
+        if pk_file is None or f_file is None:
             k, P, f = linear_power.compute_pk_simple(self.astropy_cosmo, self.n_s, self.lnAs, self.z_mid)
             folder = os.path.join(self.out_dir, "inputs")
             os.makedirs(folder, exist_ok=True)
             linear_power.save_tables(os.path.join(folder, self.outfile_prefix + "_pk.h5"), k, P, f)
         pk = (k, P) if pk_file is None else np.loadtxt(pk_file, unpack=True)[:2]
-        f_table = None  # zero velocities
-        if self.RSD:
-            f_table = (k, f) if f_file is None else np.loadtxt(f_file, unpack=True)[:2]
+        f_table = (k, f) if f_file is None else np.loadtxt(f_file, unpack=True)[:2]
         # aH in km/s/(Mpc/h) as SIMPLE gives it to lognormal_galaxies (see
         # validation.backends.lognormal_aH: Om0 + Ode0 only, kept on purpose)
         z, Om0, Ode0 = self.z_mid, self.astropy_cosmo.Om0, self.astropy_cosmo.Ode0
@@ -547,7 +548,8 @@ class LognormalIntensityMock:
 
     def assign_redshift_along_axis(self, single=False):
         """Each galaxy's cosmo_redshift from its distance along the line of
-        sight (z_mid if single), and with RSD its RSD_Position and RSD_redshift."""
+        sight (z_mid if single), and its RSD_Position and RSD_redshift (as
+        SIMPLE, with or without RSD)."""
         cat = self.numbers(self.cat)
         self.cat.update(self.quantities(self.redshifts(cat["Position"], cat.get("Velocity"), single)))
 

@@ -76,8 +76,8 @@ def test_round_trip(name, tmp_path):
     keys = ["intensity_mesh", "n_gal_mesh", "mean_intensity", "cosmo_redshift", "flux",
             "detected", "realspace_indices", "luminosity", "Velocity"]
     keys += ["noise_mesh"] if np.ndim(results["noise_mesh"]) == 3 else []
-    keys += ["RSD_redshift", "RSD_indices"] if lim.RSD else []
-    positions = ["Position", "RSD_Position"] if lim.RSD else ["Position"]
+    keys += ["RSD_redshift"] + (["RSD_indices"] if lim.RSD else [])  # RSD columns from the velocities
+    positions = ["Position", "RSD_Position"]
     assert sorted(loaded) == sorted(keys + positions)
     for key in keys:
         np.testing.assert_array_equal(loaded[key], results[key], err_msg=key)

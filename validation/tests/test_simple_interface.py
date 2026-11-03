@@ -22,6 +22,10 @@ SIMPLE's step methods, run(), its files, from_file and the deprecated names
 * test_tables_from_the_cosmology: without input_pk_filename and
   f_growth_filename, run_lognormal_simulation computes P(k) and f(k) with
   simple_jax.linear_power and saves them to out_dir/inputs/.
+* test_velocities_without_rsd: without RSD and without f_growth_filename,
+  the catalog has the velocities of f(k) from the cosmology (Maja,
+  2026-11-03: in every run, as SIMPLE), the same positions as without them,
+  and assign_redshift_along_axis makes RSD_Position and RSD_redshift.
 * test_yaml_and_defaults, test_deprecated_names: a YAML file name gives the
   same mock as its dictionary; SIMPLE's defaults; the C++ generator's
   methods warn and forward.
@@ -155,6 +159,30 @@ def test_tables_from_the_cosmology(tmp_path):
     assert abs(len(x) - lim.N_gal) < 5 * np.sqrt(lim.N_gal)
     assert np.all((x >= 0) & (x <= np.array(lim.box)))
     assert np.all(np.isfinite(v)) and np.std(v) > 10
+
+
+def test_velocities_without_rsd(tmp_path):
+    mock = pytest.importorskip("simple_jax.mock")
+    from simple_jax import linear_power, lognormal_catalog
+    config = dict(load_config("realspace_unsmoothed"), seed_lognormal=1, out_dir=str(tmp_path))
+    assert not config["RSD"] and "f_growth_filename" not in config
+    lim = mock.LognormalIntensityMock(config)
+    lim.run_lognormal_simulation()
+    x, v = lim.cat["Position"].to_value(lim.Mpch), lim.cat["Velocity"].to_value(u.km / u.s)
+    assert np.all(np.isfinite(v)) and np.std(v) > 10  # velocities in every run, as SIMPLE
+
+    # those of f(k) from the cosmology, and the positions do not depend on them
+    k, _, f = linear_power.compute_pk_simple(lim.astropy_cosmo, lim.n_s, lim.lnAs, lim.z_mid)
+    inputs = (*np.loadtxt(config["input_pk_filename"], unpack=True)[:2], config["bias"], list(lim.box),
+              max(lim.N_mesh), lim.N_gal, 1)
+    aH = backends.lognormal_aH(lim.astropy_cosmo, lim.z_mid)
+    np.testing.assert_array_equal(v, lognormal_catalog.generate(*inputs, (k, f), aH)[2])
+    np.testing.assert_array_equal(x, lognormal_catalog.generate(*inputs)[1])
+
+    # RSD_Position and RSD_redshift without RSD too, as SIMPLE's assign_redshift_along_axis
+    lim.assign_redshift_along_axis()
+    assert {"RSD_Position", "RSD_redshift"} <= set(lim.cat)
+    assert np.any(lim.cat["RSD_Position"] != lim.cat["Position"])
 
 
 def test_yaml_and_defaults(tmp_path):
