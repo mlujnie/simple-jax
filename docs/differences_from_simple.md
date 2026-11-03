@@ -253,16 +253,64 @@ re-opened for this page.
 
 ## Not translated yet
 
-Input forms and options of SIMPLE that simple-jax does not read yet, from
-`simple_jax/mock.py` and the master plan (planned for the SIMPLE-style
-class and the step after it):
+Nothing since steps P13 and P14b: simple-jax reads every input form and
+option of SIMPLE a064a48 except the ones under "Dropped options" below.
 
-* `limit_ngal` as a table of z (`NotImplementedError`);
-* `sigma_noise` as an ECSV table of z or as a function (only an HDF5 mesh,
-  an array or a number);
-* the luminosity function, `min_flux` and `limit_ngal` as Python functions;
-  the cosmology by name (`Planck18`) or as a dict; `voxel_length` instead
-  of `N_mesh`; default `kmin`, `kmax` and `nkbin`.
+## Input forms
+
+simple-jax reads every input form of SIMPLE a064a48 (step P14b). Python
+functions are turned into the tables the JAX steps use, once, when the mock
+is made, where SIMPLE calls them where it needs them:
+
+* **The luminosity function as a function** is tabulated at 10⁵
+  luminosities spaced evenly in log L from Lmin to Lmax (1e10 Lmin for
+  Lmax = inf, as SIMPLE) and interpolated in log L and log dn/dL like a CSV
+  table. For the Schechter function of SIMPLE's tutorial, n̄ and ρ_L of the
+  galaxies above a luminosity limit L_lim are off by about 4.4e-9 L_lim/L*,
+  e.g. 2.6e-8 for L_lim = 5 L* and 9.2e-8 for 20 L* (project files `input-forms/lf_table_accuracy.py`).
+  Zeros of the function (a cut, or an underflow) are tabulated as the
+  smallest float, so the table falls to about 0 within one table interval
+  (2.3e-4 in ln L) above the last nonzero luminosity; a CSV table's zero rows
+  are dropped instead, and its last slope carried on. So a cut moves by up
+  to that interval: the integrals change by up to the integrand at the cut
+  times 2.3e-4, 1.3e-4 relative for a power law cut at 10 L_unit
+  (`test_input_forms.py`). SIMPLE calls the function at the 10⁴ luminosities
+  of its integrals, so where one of them falls in that interval SIMPLE's
+  value differs by up to one quadrature step there (up to 1.2e-3 for that
+  power law above L_lim = 1; found in the review of #78).
+* **`min_flux` as a function of z** is tabulated at 1000 redshifts from
+  z_mid − dz − 0.01 to z_mid + dz + 0.1 (dz the box's half depth in z) and
+  interpolated linearly like an ECSV table: off by at most 1.4e-7 for
+  S_lim ∝ 1/D_L(z)² in a 512 Mpc/h box at z = 2 (project files
+  `input-forms/z_table_accuracy.py`).
+* **A function of z** (`min_flux`, `limit_ngal`, `sigma_noise`) is called
+  with one redshift at a time and must return a quantity. SIMPLE calls
+  `min_flux` and `sigma_noise` with arrays of redshifts too.
+* **`sigma_noise` as a function or ECSV table of z** becomes the mesh of
+  σ(z) at each slice's redshift (a read-only view, the same in every cell of
+  a slice), which is what SIMPLE draws the noise with. The power spectrum
+  model therefore gets σ of each slice; SIMPLE's model uses the standard
+  deviation of the drawn noise mesh in every cell (see "To be decided"
+  below).
+* **Saving.** SIMPLE cannot save a mock whose `min_flux`, `limit_ngal` or
+  `sigma_noise` is a function. simple-jax writes the luminosity function as
+  its table, `sigma_noise` of z as the σ mesh, and a flux-limit table made
+  from `min_flux(z)` or from `limit_ngal` of z as `min_flux` in the file
+  `<filename>_min_flux.ecsv`, as SIMPLE writes the one it makes from a
+  `limit_ngal` table.
+* **`dk`** (deprecated) as a plain number is in h/Mpc, as kmin and kmax;
+  SIMPLE stops with an error (an AttributeError) on a plain `dk` when `kmax` is its default
+  (a quantity).
+* **`verbose`** is accepted, but simple-jax prints nothing (SIMPLE logs its
+  steps unless `verbose` is False).
+
+On four input dictionaries (`validation/simple_input_forms.py`: voxel_length,
+SIMPLE's default k bins and dk, Planck18 by name and a FlatwCDM dict, the
+tutorial's luminosity function and min_flux, limit_ngal and sigma_noise as
+functions and tables) the box, k bins, cosmology, n̄, slice means, flux limit,
+σ per slice and the detections of 20,000 test galaxies agree with SIMPLE
+a064a48 to 4.1e-8, the detections exactly
+(`test_input_forms.py::test_against_simple`; see its TEST_PLAN row).
 
 ## Dropped options
 
@@ -331,7 +379,9 @@ model class; they are listed so that those steps decide them.
 * **σ(z) given as a function in the noise model.** SIMPLE's
   `get_intensity_model` then uses the standard deviation of the drawn noise
   mesh in every cell; `simple_jax.pk_model` takes σ per cell from the
-  caller.
+  caller, and since P14b the mock's `sigma_noise` holds σ(z) of each slice
+  in every cell (the expected σ, which the drawn standard deviation
+  estimates).
 * **aH** (above): the JAX pipeline could use a H(z) of the cosmology it
   uses for the displacement.
 
@@ -503,8 +553,7 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   quantity in a recent astropy.
 
 A partial run (only the catalog with velocities and luminosities, and the
-intensity mesh) is shown in `examples/partial_run.py`. Planned: SIMPLE's
-other input forms and defaults (P14b).
+intensity mesh) is shown in `examples/partial_run.py`.
 
 ### The power spectrum model
 

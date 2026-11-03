@@ -42,13 +42,22 @@ Differences from SIMPLE's save_to_file, so that a loaded mock is the same mock:
   that the n_gal map is divided by (0.960-0.963 of its value per slice for
   SIMPLE a064a48 on the injected catalog of validation/tests/test_files.py
   with realspace_probabilistic's min_flux mesh and selection_function);
-* the flux limit derived from limit_ngal is written as min_flux (a number),
-  where SIMPLE writes it as a table <filename>_min_flux.ecsv; SIMPLE derives
-  it only when it selects the galaxies, so from limit_ngal alone a loaded
-  SIMPLE mock would have no flux limit.
+* the flux limit derived from a limit_ngal number is written as min_flux (a
+  number), where SIMPLE writes it as a table <filename>_min_flux.ecsv; SIMPLE
+  derives it only when it selects the galaxies, so from limit_ngal alone a
+  loaded SIMPLE mock would have no flux limit;
+* inputs given as Python functions are written as the tables or meshes the
+  mock made of them (see simple_jax.mock): the luminosity function as its
+  table, sigma_noise(z) as the sigma mesh, and a flux-limit table of z made
+  from min_flux(z) or limit_ngal(z) as min_flux in the table file
+  <filename>_min_flux.ecsv, as SIMPLE writes one from a limit_ngal table
+  (SIMPLE cannot save these functions). A sigma_noise table of z is written
+  as the sigma mesh too (SIMPLE writes its file name).
 
 Units in the results dictionary are those of simple_jax.mock.
 """
+import os
+
 import astropy.units as u
 import h5py
 import numpy as np
@@ -123,6 +132,8 @@ def save_to_file(mock, results, filename, catalog_filename=None):
                     write_quantity(f, key, sigma)
                 else:  # SIMPLE's from_file cannot read a dataset with one value
                     f.attrs[key] = str(sigma)
+            elif callable(value):  # min_flux(z) or limit_ngal(z): their S_lim table below
+                continue
             elif isinstance(value, dict):  # galaxy_selection, run_pk
                 f.create_group(key).attrs.update(value)
             elif isinstance(value, u.Quantity) and value.size > 1:
@@ -135,6 +146,12 @@ def save_to_file(mock, results, filename, catalog_filename=None):
             # the flux limit derived from limit_ngal, as SIMPLE's save_to_file writes its
             # table: SIMPLE derives it only when it selects the galaxies, so it needs it
             f.attrs["min_flux"] = str(mock.S_lim * FLUX_UNIT)
+        if mock.S_lim_table is not None and not isinstance(mock.input_dict.get("min_flux"), str):
+            # a table of S_lim(z) from min_flux(z) or limit_ngal(z), in SIMPLE's table file
+            table_filename = os.path.splitext(filename)[0] + "_min_flux.ecsv"
+            Table({"redshift": mock.S_lim_table[0], "min_flux": mock.S_lim_table[1] * FLUX_UNIT}).write(
+                table_filename, format="ascii.ecsv", overwrite=True)
+            f.attrs["min_flux"] = table_filename
         write_quantity(f, "mean_intensity", results["mean_intensity"] * unit["mean_intensity"])
         for key in MESHES:  # the noise mesh only if there is noise; SIMPLE also reads none
             if np.ndim(results[key]) == 3:

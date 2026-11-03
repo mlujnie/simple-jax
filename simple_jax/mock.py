@@ -69,15 +69,35 @@ density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
 weight with L = rho_L and V_cell = 1 Mpc^3, as in SIMPLE's
 intensity_per_luminosity_density.
 
-Of the input forms SIMPLE takes, only those of the validation configs and
-of SIMPLE's saved files (simple_jax.files.from_file) are read: the
-cosmology, luminosity function, mask, flux limit S_lim(z) or S_lim mesh,
-selection_function and pixel noise sigma from files (ECSV, CSV, HDF5, ECSV
-or HDF5, CSV and HDF5), the cosmology also as an astropy cosmology, the
-luminosity function as an astropy Table, the mask, S_lim mesh and sigma as
-arrays (quantities), the flux limit also as a number, limit_ngal as a number
-(not as a table of z: NotImplementedError), the mask, flux limit and noise
-optional, and kmin, kmax and nkbin given.
+It reads every input form of SIMPLE a064a48 (docs/input_formats.rst and the
+class docstring): the cosmology as an astropy cosmology, the name of one in
+astropy.cosmology (e.g. Planck18), an ECSV file or a dict of FlatwCDM's
+parameters; the luminosity function as a CSV file, a table or a Python
+function; the flux limit min_flux as a number, a mesh (array or HDF5 file),
+an ECSV table of z or a function of z; limit_ngal as a number, an ECSV table
+of z or a function of z; sigma_noise as a number, a mesh (array or HDF5
+file), an ECSV table of z or a function of z; N_mesh or voxel_length; and
+SIMPLE's defaults for kmin, kmax and nkbin (or the deprecated dk). The
+functions and tables are turned into the forms the JAX steps use, once, in
+__init__:
+
+* the luminosity function f(L): the table of f at N_LF luminosities spaced
+  evenly in log L from Lmin to Lmax (1e10 Lmin for Lmax = inf), interpolated
+  in log L and log f as a CSV table is (simple_jax.mean_intensity), with
+  zeros as the smallest float, so that a cut stays a cut;
+* min_flux(z): the table of S_lim at N_Z redshifts spaced evenly from
+  z_mid - dz - 0.01 to z_mid + dz + 0.1 (the box spans z_mid - dz to
+  z_mid + dz; SIMPLE's range for limit_ngal), interpolated linearly as an
+  ECSV table is;
+* limit_ngal(z) or its table: SIMPLE's flux-limit table of 100 redshifts
+  (selection.flux_limit_table_for_density);
+* sigma_noise(z) or its table: sigma at each slice's redshift, the same in
+  all cells of the slice, as SIMPLE draws the noise (exact, no table).
+
+SIMPLE evaluates a function where it needs it; the two tables of functions
+are the approximations here, see N_LF and N_Z for their accuracy. A function
+of z is called with one redshift at a time and must return a quantity, as
+SIMPLE's limit_ngal(z). verbose is accepted, but simple-jax prints nothing.
 
 Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3,
 velocities in km/s, luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in 1/Mpc^3, and the
@@ -93,7 +113,7 @@ import astropy.units as u
 import h5py
 import jax
 import numpy as np
-from astropy.cosmology import Cosmology
+from astropy.cosmology import Cosmology, FlatwCDM, realizations
 from astropy.table import Table
 
 from simple_jax import (catalog, cosmology, gaussian_power, linear_power, lognormal_catalog,
@@ -108,6 +128,19 @@ I_NU_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.Hz)
 FLUX_UNIT = u.erg / u.s / u.cm**2
 TRACERS = ["intensity", "n_gal", "cross", "sky_subtracted_intensity", "sky_subtracted_cross"]
 GALAXY_TRACERS = ["n_gal", "cross", "sky_subtracted_cross"]  # the tracers with the n_gal map
+# Points of the tables made from functions (see the module docstring). Linear
+# interpolation is off by at most h^2/8 times the second derivative, h the
+# spacing. N_LF: h = 2.3e-4 in ln L over Lmin to 1e10 Lmin. For the Schechter
+# function of SIMPLE's tutorial (the second derivative of ln f in ln L is
+# -L/L*) the table is off by at most 6.6e-9 L/L* relative, 4.4e-9 L/L* on
+# average over a table interval (h^2/12), so n_bar and rho_L of the galaxies
+# above L_lim are off by about 4.4e-9 L_lim/L*: 2.6e-8 for L_lim = 5 L*,
+# 9.2e-8 for 20 L* (9e-6 with 10^4 points).
+# N_Z: h = 6e-4 in z for a 512 Mpc/h box at z = 2 (0.62 deep with the
+# margins), where S_lim(z) = L_0 / (4 pi D_L(z)^2) is off by at most 1.4e-7
+# relative. (Measured in the project files input-forms/*_accuracy.py.)
+N_LF = 100000
+N_Z = 1000
 
 
 def evaluate(value, cosmo):
@@ -118,7 +151,7 @@ def evaluate(value, cosmo):
     if not isinstance(value, str):
         return value
     try:
-        return eval(value, {"np": np, "u": u, "cosmo": cosmo})
+        return eval(value, {"np": np, "u": u, "const": const, "cosmo": cosmo})
     except Exception:
         try:
             return u.Quantity(value)
@@ -130,6 +163,23 @@ def simple_input(key, default=None):
     """A property that gives the input `key` as given (evaluated), or
     `default` if it is not given: for SIMPLE's attributes of that name."""
     return property(lambda self: self.input_dict.get(key, default))
+
+
+def values_of_z(function, z, unit):
+    """The numbers in `unit` of a function of the redshift that returns
+    quantities, at the redshifts z, calling it once per redshift."""
+    return np.array([u.Quantity(function(float(z_i))).to_value(unit) for z_i in np.asarray(z)])
+
+
+def table_of_z(filename, column):
+    """The column of an ECSV table of z (column "redshift") as a function of
+    z that returns quantities, as SIMPLE reads it: interpolated linearly and
+    constant beyond the table's ends (the table sorted by z, see the min_flux
+    table in __init__)."""
+    table = Table.read(filename, format="ascii.ecsv")
+    order = np.argsort(table["redshift"])
+    z_table, values = table["redshift"].data[order], table[column].quantity[order]
+    return lambda z: np.interp(z, z_table, values.value) * values.unit
 
 
 def input_file(key):
@@ -159,9 +209,14 @@ class LognormalIntensityMock:
             self.seed_lognormal = np.random.randint(2**32 - 1)
         d["seed_lognormal"] = self.seed_lognormal
 
-        # cosmology from an ECSV file, or an astropy cosmology (as from_file in simple_jax.files gives)
+        # cosmology: an astropy cosmology, the name of one in astropy.cosmology
+        # (e.g. Planck18), an ECSV file of one, or a dict of FlatwCDM's parameters
         astropy_cosmo = d["cosmology"]
-        if isinstance(astropy_cosmo, str):
+        if isinstance(astropy_cosmo, dict):
+            astropy_cosmo = FlatwCDM(**astropy_cosmo)
+        elif isinstance(astropy_cosmo, str) and astropy_cosmo in realizations.available:
+            astropy_cosmo = getattr(realizations, astropy_cosmo)
+        elif isinstance(astropy_cosmo, str):
             astropy_cosmo = Cosmology.read(astropy_cosmo, format="ascii.ecsv")
         self.astropy_cosmo, self.cosmo = astropy_cosmo, cosmology.from_astropy(astropy_cosmo)
         d = {key: evaluate(value, astropy_cosmo) for key, value in d.items()}
@@ -184,7 +239,13 @@ class LognormalIntensityMock:
         self.space = "rsd" if self.RSD else "realspace"  # the output subfolder
         self.box = tuple(float(b) for b in u.Quantity(d["box_size"]).to_value(Mpch))
         self.box_size = self.box * Mpch
-        self.N_mesh = tuple(int(n) for n in d["N_mesh"])
+        if d.get("N_mesh") is not None:
+            N_mesh = d["N_mesh"]
+        elif d.get("voxel_length") is not None:  # cells per side rounded down, as SIMPLE
+            N_mesh = (self.box_size / u.Quantity(d["voxel_length"])).to_value(1).astype(int)
+        else:
+            raise ValueError("You must give either 'N_mesh' or 'voxel_length' as input.")
+        self.N_mesh = tuple(int(n) for n in N_mesh)
         self.V_cell = float(painting.cell_volume(self.N_mesh, self.box, astropy_cosmo.h))
         self.mask = d.get("obs_mask")  # None, an array, or an HDF5 file with the array "mask"
         if isinstance(self.mask, str):
@@ -195,23 +256,29 @@ class LognormalIntensityMock:
                 raise ValueError(f"obs_mask has shape {self.mask.shape}, not N_mesh = {self.N_mesh}")
 
         # luminosity function: table of L (in luminosity_unit) and dn/dL in Mpc^-3 per unit,
-        # from a CSV file or as an astropy Table
+        # from a CSV file, as an astropy Table, or a function of L tabulated (N_LF)
         self.luminosity_unit = L_unit = u.Quantity(d["luminosity_unit"])
-        table = d["luminosity_function"]
-        if isinstance(table, str):
-            table = Table.read(table, format="csv")
         self.Lmin = d["Lmin"]
         self.Lmax = u.Quantity(d.get("Lmax", np.inf * L_unit))
         Lmin, Lmax = self.Lmin.to_value(L_unit), self.Lmax.to_value(L_unit)
+        table = d["luminosity_function"]
+        if isinstance(table, str):
+            table = Table.read(table, format="csv")
+        elif callable(table):  # on Lmin to Lmax (1e10 Lmin if Lmax is inf, as SIMPLE)
+            L = np.logspace(np.log10(Lmin), np.log10(Lmax if np.isfinite(Lmax) else 1e10 * Lmin), N_LF)
+            # zeros (a cut, or an underflow) become the smallest float, so that the
+            # table falls to ~0 there: luminosity_function_table drops zero rows,
+            # and the log-log interpolation would carry the last slope past them
+            table = {"L": L, "dn/dL": np.maximum(np.asarray(table(L), dtype=float), np.finfo(float).tiny)}
         self.lf = mean_intensity.luminosity_function_table(
             table["L"], table["dn/dL"], Lmin, Lmax, L_unit.to_value(u.erg / u.s))
 
         # flux limit: None, a number in erg/s/cm^2 (a flux, as SIMPLE needs),
         # an ECSV table of S_lim(z) in erg/s/cm^2, sorted by z as SIMPLE's
-        # interp1d sorts it, or a mesh of S_lim per cell (an HDF5 file or a
-        # quantity). Beyond the table S_lim is that at its smallest or largest
-        # z; SIMPLE takes the first or last row, which differs only for an
-        # unsorted table (no config has one)
+        # interp1d sorts it, a function of z (tabulated, N_Z), or a mesh of
+        # S_lim per cell (an HDF5 file or a quantity). Beyond the table S_lim
+        # is that at its smallest or largest z; SIMPLE takes the first or last
+        # row, which differs only for an unsorted table (no config has one)
         self.S_lim, self.S_lim_table, self.S_lim_mesh = None, None, None
         min_flux = d.get("min_flux")
         if isinstance(min_flux, str) and h5py.is_hdf5(min_flux):
@@ -226,11 +293,22 @@ class LognormalIntensityMock:
             order = np.argsort(table["redshift"])
             self.S_lim_table = (table["redshift"].data[order],
                                 table["min_flux"].quantity[order].to_value(FLUX_UNIT))
+        elif callable(min_flux):  # on the redshifts of SIMPLE's limit_ngal table, but N_Z of them
+            z = np.linspace(self.z_mid - self.delta_redshift - 0.01, self.z_mid + self.delta_redshift + 0.1, N_Z)
+            self.S_lim_table = (z, values_of_z(min_flux, z, FLUX_UNIT))
         elif min_flux is not None:
             self.S_lim = float(u.Quantity(min_flux).to_value(FLUX_UNIT))
-        elif d.get("limit_ngal") is not None:  # SIMPLE uses min_flux if both are given
-            if isinstance(d["limit_ngal"], str):
-                raise NotImplementedError("limit_ngal as a table of redshift is not translated to JAX")
+        elif isinstance(d.get("limit_ngal"), str) or callable(d.get("limit_ngal")):
+            # a target density of z: SIMPLE's table of S_lim(z) (SIMPLE uses min_flux if both are given)
+            n_lim = d["limit_ngal"]
+            if isinstance(n_lim, str):
+                n_lim = table_of_z(n_lim, "limit_ngal")
+            self.S_lim_table = tuple(np.asarray(a) for a in selection.flux_limit_table_for_density(
+                lambda z: jnp.asarray(values_of_z(n_lim, z, u.Mpc**-3)),
+                self.z_mid, self.delta_redshift, self.lf, self.cosmo))
+            if not np.all(np.isfinite(self.S_lim_table[1])):  # NaN outside [0, n(>Lmin)], SIMPLE raises above
+                raise ValueError("limit_ngal(z) is outside [0, n(>Lmin)] on the box's redshifts")
+        elif d.get("limit_ngal") is not None:  # a number
             n_lim = u.Quantity(d["limit_ngal"]).to_value(u.Mpc**-3)
             self.S_lim = float(selection.flux_limit_for_mean_density(n_lim, self.slice_redshifts(),
                                                                      self.lf, self.cosmo))
@@ -279,26 +357,44 @@ class LognormalIntensityMock:
             self.s_perp = float(smoothing.sigma_perp(d["sigma_beam"].to_value(u.rad), self.z_mid, D_A))
         self.tophat = bool(d.get("do_spectral_tophat_smooth"))
 
-        # pixel noise: None, or sigma of each cell (an HDF5 mesh or a quantity) in self.unit
-        self.sigma_noise = d.get("sigma_noise")
-        if isinstance(self.sigma_noise, str):
-            with h5py.File(self.sigma_noise, "r") as f:
-                self.sigma_noise = f["sigma_noise"][:] * u.Unit(f["sigma_noise"].attrs["unit"])
-        if self.sigma_noise is not None:
-            self.sigma_noise = u.Quantity(self.sigma_noise).to_value(self.unit)
+        # pixel noise: None, or sigma in self.unit: a number, a mesh (an HDF5 file
+        # or a quantity), or sigma(z) (a function or an ECSV table) at each slice's
+        # redshift, the same in all cells of the slice (a read-only mesh), as SIMPLE
+        sigma = d.get("sigma_noise")
+        if isinstance(sigma, str) and h5py.is_hdf5(sigma):
+            with h5py.File(sigma, "r") as f:
+                sigma = f["sigma_noise"][:] * u.Unit(f["sigma_noise"].attrs["unit"])
+        elif isinstance(sigma, str):
+            sigma = table_of_z(sigma, "sigma_noise")
+        if callable(sigma):
+            sigma = np.broadcast_to(values_of_z(sigma, self.slice_redshifts(), self.unit)[:, None, None],
+                                    self.N_mesh)
+        elif sigma is not None:
+            sigma = u.Quantity(sigma).to_value(self.unit)
+        self.sigma_noise = sigma
 
-        # power spectra: tracers and nkbin k bins from kmin to kmax (h/Mpc);
-        # the sky radius R (Mpc/h) of the footprint, if a tracer is sky-subtracted
-        # or footprint_radius is given (for Pk_multipoles of a tracer not in run_pk)
+        # power spectra: tracers and nkbin k bins from kmin to kmax (h/Mpc;
+        # SIMPLE's defaults if not given); the sky radius R (Mpc/h) of the
+        # footprint, if a tracer is sky-subtracted or footprint_radius is
+        # given (for Pk_multipoles of a tracer not in run_pk)
         self.tracers = tuple(t for t in TRACERS if d.get("run_pk", {}).get(t))
         self.sky_R = None
         sky = any(t.startswith("sky_subtracted") for t in self.tracers)
         if sky or d.get("footprint_radius") is not None:
             self.sky_R = float(prepare.sky_radius(
                 self.z_mid, d["footprint_radius"].to_value(u.rad), self.cosmo))
-        self.kmin, self.kmax = [u.Quantity(d[key], 1 / Mpch).to_value(1 / Mpch)
-                                for key in ("kmin", "kmax")]
-        self.nkbin = int(d["nkbin"])
+        defaults = {"kmin": 0.0, "kmax": np.pi * min(self.N_mesh) / max(self.box)}  # as SIMPLE
+        self.kmin, self.kmax = [u.Quantity(d[key] if d.get(key) is not None else defaults[key],
+                                           1 / Mpch).to_value(1 / Mpch) for key in ("kmin", "kmax")]
+        if d.get("nkbin") is not None:
+            self.nkbin = int(d["nkbin"])
+        elif d.get("dk") is not None:  # deprecated, as SIMPLE: the old number of bins
+            dk = u.Quantity(d["dk"], 1 / Mpch).to_value(1 / Mpch)
+            self.nkbin = int(np.floor((self.kmax - self.kmin) / dk)) - 1
+            warnings.warn(f"dk is deprecated, use nkbin. Using nkbin = floor((kmax - kmin) / dk) - 1 "
+                          f"= {self.nkbin}.", FutureWarning)
+        else:  # bins as wide as the fundamental mode 2 pi / (shortest side), as SIMPLE
+            self.nkbin = int(np.round((self.kmax - self.kmin) / (2 * np.pi / min(self.box))))
 
         # the results of SIMPLE's step methods, kept on the instance (see the module docstring)
         self.cat, self.intensity_mesh, self.noise_mesh, self.n_gal_mesh = {}, None, None, None
@@ -803,6 +899,7 @@ class LognormalIntensityMock:
     do_angular_smooth = simple_input("do_angular_smooth", False)
     do_spectral_tophat_smooth = simple_input("do_spectral_tophat_smooth", False)
     footprint_radius = simple_input("footprint_radius")
+    verbose = simple_input("verbose", True)  # accepted; simple-jax prints nothing
     min_flux_file = input_file("min_flux")
     limit_ngal_file = input_file("limit_ngal")
     sigma_noise_file = input_file("sigma_noise")
