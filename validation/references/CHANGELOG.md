@@ -209,3 +209,10 @@ with, and why.
   bit-identical. The file grew from 16.3 to 21.2 MB. lognormal_galaxies
   bb7334c (not used here). Python 3.8.20, numpy 1.24.4, scipy 1.10.1,
   astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-11-03 pk_model_rsd_full: new model reference (setup rsd_full of
+  make_model_reference: config 3 all with RSD, the Kaiser P_m with the
+  config's f(k) table; get_models now passes the config's
+  f_growth_filename when it has one, f = 1 otherwise, which changes no
+  earlier setup since none has RSD), for the JAX model class of step P13.
+  SIMPLE a064a48, simple-jax 1c99dc4. Python 3.8.20, numpy 1.24.4, scipy
+  1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).

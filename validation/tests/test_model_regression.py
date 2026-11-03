@@ -318,6 +318,112 @@ def test_model_class_matches_reference(setup, tmp_path):
                 f"{tracer} {written_key}"
 
 
+def test_model_class_from_file(tmp_path):
+    # Power_Spectrum_Model.from_file of a mock saved with save_to_file
+    # (config 3, detected galaxies: mask, flux-limit table, sigma mesh) gives
+    # the same model as the class made from the config, and keeps only the
+    # meshes in only_meshes
+    pytest.importorskip("jax")  # skips the test without JAX
+    import astropy.units as u
+    from simple_jax.mock import LognormalIntensityMock
+    from simple_jax.model import Power_Spectrum_Model
+
+    config = model_config("realspace_paper_small_detected")
+    mock = LognormalIntensityMock(config)
+    mock.cat = {"Position": np.zeros((0, 3)) * mock.Mpch}  # no galaxies
+    mock.intensity_mesh = mock.noise_mesh = np.ones(mock.N_mesh) * mock.unit
+    mock.n_gal_mesh = np.ones(mock.N_mesh) / u.Mpc**3
+    mock.save_to_file(str(tmp_path / "mock.h5"))
+    loaded = Power_Spectrum_Model.from_file(str(tmp_path / "mock.h5"), str(tmp_path / "model.h5"))
+    assert loaded.noise_mesh is not None and loaded.intensity_mesh is None
+    model = Power_Spectrum_Model(config)
+    for tracer in model.tracers:
+        np.testing.assert_array_equal(loaded.get_model(tracer), model.get_model(tracer))
+
+
+def test_model_class_masks():
+    # galaxy_mask and intensity_mask: both equal to config 2's mask, without
+    # obs_mask, give the model of config 2 (realspace_masked); the galaxy
+    # mask alone gives its n_gal model and leaves the intensity as without a mask
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.model import Power_Spectrum_Model
+
+    masked = model_config("realspace_masked")
+    unmasked = {key: value for key, value in masked.items() if key != "obs_mask"}
+    with h5py.File(masked["obs_mask"], "r") as f:
+        mask = f["mask"][()]
+    expected = {name: {tracer: Power_Spectrum_Model(config).get_model(tracer)
+                       for tracer in ["intensity", "n_gal"]}
+                for name, config in [("masked", masked), ("unmasked", unmasked)]}
+    both = Power_Spectrum_Model(unmasked, galaxy_mask=mask, intensity_mask=mask)
+    galaxy = Power_Spectrum_Model(unmasked, galaxy_mask=mask)
+    for tracer in ["intensity", "n_gal"]:
+        np.testing.assert_allclose(both.get_model(tracer), expected["masked"][tracer], rtol=1e-12)
+    np.testing.assert_allclose(galaxy.get_model("n_gal"), expected["masked"]["n_gal"], rtol=1e-12)
+    np.testing.assert_allclose(galaxy.get_model("intensity"), expected["unmasked"]["intensity"],
+                               rtol=1e-12)
+
+
+def shot_noise_offsets(config):
+    """For each tracer of config (seed 1): the noise monopole and quadrupole
+    of do_model_shot_noise (P0, P2) and of the default noise model (A0, A2),
+    and the number of modes per bin."""
+    from simple_jax import power_spectrum
+    from simple_jax.model import Power_Spectrum_Model
+
+    analytic = Power_Spectrum_Model(dict(config, seed_lognormal=1))
+    shuffled = Power_Spectrum_Model(dict(config, seed_lognormal=1), do_model_shot_noise=True)
+    for model in (analytic, shuffled):
+        model.Plin = lambda k: 0 * k  # the noise alone
+    k, mu, w = power_spectrum.k_grid(analytic.N_mesh, analytic.box)
+    n_modes = np.asarray(power_spectrum.bin_multipoles(
+        0 * k, k, mu, w, analytic.kmin, analytic.kmax, analytic.nkbin)[3])
+    results = {tracer: (*shuffled.get_model(tracer)[1:], *analytic.get_model(tracer)[1:])
+               for tracer in analytic.tracers}
+    return results, n_modes, shuffled
+
+
+def test_model_shot_noise():
+    # do_model_shot_noise: the Poisson noise of shuffled random catalogs
+    # (model_shot_noise, N_real = 10 shuffles, seed 1) against the noise from
+    # the luminosity function (the default).
+    # 1. Setup sky_subtracted_tophat (all five tracers, top-hat and Gaussian
+    # smoothing, detected galaxies in the intensity map, all in the galaxy
+    # map) without the mask and with a pixel noise sigma that is the same in
+    # every cell, where both noise models are exact (with a sigma that changes
+    # across a slice the default sky-subtracted pixel noise is off; project
+    # files model-class/sky-pixel-noise/). In each bin the monopoles must
+    # agree to 10 standard errors A0 / sqrt(n_modes N_real); their means over
+    # the bins, weighted by the modes, to 1 % (3 % for the cross power, whose
+    # error is larger); the quadrupoles' weighted mean differences to 3 % of
+    # the monopole. For seeds 1-10 the largest deviations were 6.5 standard
+    # errors (cross), 0.48 % (1.3 % cross) and 1.0 % (project files
+    # model-class/shot_noise_test_margins.py).
+    # 2. Config 3 with detected galaxies, with its mask, where the two models
+    # differ (the shuffled noise is damped after the window): their weighted
+    # mean monopoles agree to 3 % (over 75 seeds, on average by 0.3 %,
+    # -0.01 % and 0.6 % for the intensity, n_gal and cross;
+    # model-class/shot_noise_compare_out.txt). This one checks the slice means
+    # that the mask makes matter.
+    # 3. The same seed gives the same noise.
+    pytest.importorskip("jax")  # skips the test without JAX
+    config = {key: value for key, value in model_config("sky_subtracted_tophat").items()
+              if key != "obs_mask"}
+    config["sigma_noise"] = "5.3e-23 * u.erg / u.s / u.cm**2 / u.arcsec**2 / u.AA"
+    results, n_modes, shuffled = shot_noise_offsets(config)
+    for tracer, (P0, P2, A0, A2) in results.items():
+        tolerance = 0.03 if tracer.endswith("cross") else 0.01
+        assert np.all(np.abs(P0 - A0) < 10 * A0 / np.sqrt(10 * n_modes)), tracer
+        assert abs(np.sum(n_modes * (P0 / A0 - 1)) / np.sum(n_modes)) < tolerance, tracer
+        assert abs(np.sum(n_modes * (P2 - A2) / A0) / np.sum(n_modes)) < 0.03, tracer
+    first = shuffled.im_shot_noise_model
+    shuffled.model_shot_noise()
+    np.testing.assert_array_equal(shuffled.im_shot_noise_model, first)
+    results, n_modes, _ = shot_noise_offsets(model_config("realspace_paper_small_detected"))
+    for tracer, (P0, P2, A0, A2) in results.items():
+        assert abs(np.sum(n_modes * (P0 / A0 - 1)) / np.sum(n_modes)) < 0.03, tracer
+
+
 def test_jax_interpolate():
     # pk_model.interpolate against scipy's interp1d with extrapolation (as
     # SIMPLE reads P_lin and f), inside and beyond an uneven table; the
