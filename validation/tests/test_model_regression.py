@@ -364,6 +364,34 @@ def test_model_class_masks():
                                rtol=1e-12)
 
 
+def test_model_class_masks_shot_noise():
+    # the same with do_model_shot_noise: the random catalog and its shuffles
+    # depend only on the seed and N_gal, not on the masks, so galaxy_mask
+    # alone gives exactly the n_gal noise of config 2 (realspace_masked) and
+    # the intensity noise without a mask (catches W and W_g swapped in
+    # model_shot_noise). The configs have no seed_lognormal, so one is set:
+    # without it each instance draws its own, as in SIMPLE.
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.model import Power_Spectrum_Model
+
+    masked = dict(model_config("realspace_masked"), seed_lognormal=1)
+    unmasked = {key: value for key, value in masked.items() if key != "obs_mask"}
+    with h5py.File(masked["obs_mask"], "r") as f:
+        mask = f["mask"][()]
+    models = {"masked": Power_Spectrum_Model(masked, do_model_shot_noise=True),
+              "unmasked": Power_Spectrum_Model(unmasked, do_model_shot_noise=True),
+              "galaxy": Power_Spectrum_Model(unmasked, do_model_shot_noise=True, galaxy_mask=mask)}
+    for model in models.values():
+        model.model_shot_noise()
+    noise = {name: {"intensity": model.im_shot_noise_model, "n_gal": model.ngal_shot_noise_model}
+             for name, model in models.items()}
+    for tracer, expected in [("n_gal", "masked"), ("intensity", "unmasked")]:
+        np.testing.assert_allclose(noise["galaxy"][tracer], noise[expected][tracer], rtol=1e-12,
+                                   atol=1e-12 * np.max(np.abs(noise[expected][tracer])))
+        np.testing.assert_allclose(models["galaxy"].get_model(tracer),
+                                   models[expected].get_model(tracer), rtol=1e-12)
+
+
 def test_model_class_tables_from_the_cosmology(tmp_path):
     # without input_pk_filename and f_growth_filename, P_lin(k) and f(k) come
     # from the cosmology (simple_jax.linear_power at z_mid): setup rsd_full

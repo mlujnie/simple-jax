@@ -297,7 +297,8 @@ the same results. Most are on the project's list of items to check later
   off by 1.2 % rms and 4.0 % at most per 8 Mpc/h slice (64³, 512 Mpc/h);
   `realspace_paper_small_*` use a smooth table instead (project files
   `paper-small/slice_average_check.py`).
-* **The sky-subtracted pixel noise of the model for a sigma mesh.** The
+* **The sky-subtracted pixel noise of the model, for a sigma mesh and,
+  with `do_model_shot_noise`, for a mask.** The
   default model of the sky-subtracted intensity convolves (1 - D_sky)^2
   with the window W a, a^2 = (sigma / <I>)^2 V_cell, which is exact only if
   sigma is the same in every cell of a slice. For config 3's sigma mesh,
@@ -306,7 +307,16 @@ the same results. Most are on the project's list of items to check later
   of the model on average without the mask (exact there: S_bar V
   (1 - D_sky)^2, the `do_model_shot_noise` form) and 1.03 to 2.08 times it
   with the mask (setup `sky_subtracted_tophat`; found in step P13, project
-  files `model-class/sky-pixel-noise/`). Not fixed yet (to be decided).
+  files `model-class/sky-pixel-noise/`). With a mask, the
+  `do_model_shot_noise` form is far off at low k even for a constant sigma:
+  it adds S_bar V (1 - D_sky)^2 after the window, and (1 - D_sky)^2 is
+  about 0 at low k_perp, while the masked map leaks power there (measured /
+  model 8100 in the lowest bin, 31 in bin 5, 1.5 in bin 18; setup
+  `sky_subtracted_tophat` with the mask, 200 realizations; independent
+  review of P13, project files `model-class/review/pixel_noise_controls*`).
+  Its Poisson term P_shot D^2 (1 - D_sky)^2, also added after the window,
+  is affected in the same way (inferred, not measured). Not fixed yet
+  (to be decided).
 * Smaller ones: `selection_function` ignored unless `min_flux` is a mesh;
   L_lim not clipped to [Lmin, Lmax]; 'undetected' without a flux limit; in
   the model (`simple_jax.pk_model`), the cross noise c(z) on the intensity
