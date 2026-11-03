@@ -39,8 +39,8 @@ It chains the simple_jax modules:
        background of an angular top-hat of radius footprint_radius
 
 LognormalIntensityMock takes SIMPLE's input dictionary, or the name of a YAML
-file of it, and is used as SIMPLE's class of the same name (see run() and the
-step methods at the end of the class). It has two layers:
+file of it, and is used as SIMPLE's class of the same name (see run(), the
+step methods and SIMPLE's other names at the end of the class). It has two layers:
 
 * the pure steps (catalog, detect, intensity_map, galaxy_map, means,
   noise_cube, run_from_catalog, multipoles): functions of the inputs and the
@@ -124,6 +124,21 @@ def evaluate(value, cosmo):
             return u.Quantity(value)
         except Exception:
             return value
+
+
+def simple_input(key, default=None):
+    """A property that gives the input `key` as given (evaluated), or
+    `default` if it is not given: for SIMPLE's attributes of that name."""
+    return property(lambda self: self.input_dict.get(key, default))
+
+
+def input_file(key):
+    """A property that gives the file name given for the input `key` (None
+    if it is not a file name): for SIMPLE's attributes <key>_file."""
+    def file_name(self):
+        value = self.input_dict.get(key)
+        return value if isinstance(value, str) else None
+    return property(file_name)
 
 
 class LognormalIntensityMock:
@@ -771,6 +786,226 @@ class LognormalIntensityMock:
         if save_results:
             self.save_power_spectra(P)
         return P
+
+    # SIMPLE's other names (SIMPLE a064a48, simple/simple.py), kept so that
+    # scripts written for SIMPLE run: each gives what SIMPLE's attribute or
+    # method of that name gives, from what this class already has. Units as
+    # in SIMPLE (quantities), but as numpy arrays and floats (see
+    # docs/differences_from_simple.md, "SIMPLE's names")
+
+    # the inputs as SIMPLE keeps them: as given, or SIMPLE's default (None
+    # where SIMPLE sets no attribute)
+    lambda_restframe = simple_input("lambda_restframe")
+    dlambda = simple_input("dlambda")
+    dnu = simple_input("dnu")
+    sigma_beam = simple_input("sigma_beam")
+    do_spectral_smooth = simple_input("do_spectral_smooth", False)
+    do_angular_smooth = simple_input("do_angular_smooth", False)
+    do_spectral_tophat_smooth = simple_input("do_spectral_tophat_smooth", False)
+    footprint_radius = simple_input("footprint_radius")
+    min_flux_file = input_file("min_flux")
+    limit_ngal_file = input_file("limit_ngal")
+    sigma_noise_file = input_file("sigma_noise")
+    LOS = property(lambda self: np.array([1, 0, 0]))  # the line of sight is the x axis
+
+    @property
+    def run_pk(self):
+        """{tracer: whether its P(k) is computed} for all five tracers (self.tracers)."""
+        return {t: t in self.tracers for t in TRACERS}
+
+    @property
+    def obs_mask(self):
+        """The mask (self.mask): None or an array of shape N_mesh."""
+        return self.mask
+
+    @property
+    def nu_restframe(self):
+        """The rest frequency nu_0 in Hz: None for an I_lambda map (SIMPLE sets
+        it to c / lambda_0 for a T_b map only once it paints the map)."""
+        return None if self.nu_0 is None else self.nu_0 * u.Hz
+
+    @property
+    def nuObs_mean(self):
+        """The observed frequency nu_0 / (1 + z_mid) in Hz (None for an I_lambda map)."""
+        return None if self.nu_0 is None else self.nu_0 / (1 + self.z_mid) * u.Hz
+
+    @property
+    def detection_probability(self):
+        """p(r), the probability to detect a galaxy of flux r S_lim, linear in
+        the table and 0 below it, 1 above it; None without it or without a
+        min_flux mesh (SIMPLE keeps it without a mesh too, but uses it only with one)."""
+        if self.p_table is None:
+            return None
+        return lambda r: np.interp(r, *self.p_table, left=0.0, right=1.0)
+
+    @property
+    def min_flux(self):
+        """The flux limit S_lim in erg/s/cm^2: a number, a function of z (from
+        a table), a mesh of shape N_mesh, or None. With limit_ngal it is the
+        S_lim of the box (SIMPLE sets it in apply_selection_function)."""
+        if self.S_lim_mesh is not None:
+            return self.S_lim_mesh * FLUX_UNIT
+        if self.S_lim_table is not None:
+            return lambda z: np.asarray(self.flux_limit(jnp.asarray(z, dtype=float))) * FLUX_UNIT
+        return None if self.S_lim is None else self.S_lim * FLUX_UNIT
+
+    @property
+    def min_flux_is_mesh(self):
+        """Whether the flux limit is a mesh, one S_lim per cell."""
+        return self.S_lim_mesh is not None
+
+    def sigma_par(self):
+        """The smoothing length along the line of sight, in Mpc/h (0: none)."""
+        return self.s_par * self.Mpch
+
+    def sigma_perp(self):
+        """The smoothing length across the line of sight, in Mpc/h (0: none)."""
+        return self.s_perp * self.Mpch
+
+    def copy_info(self):
+        """A new mock with the same inputs."""
+        return type(self)(self.input_dict)
+
+    def _convert_input_dictionary(self, data):
+        """The string values of `data` evaluated, as in __init__ (in place, and returned)."""
+        data.update({key: evaluate(value, self.astropy_cosmo) for key, value in data.items()})
+        return data
+
+    # the box
+    @property
+    def voxel_length(self):
+        """The side lengths of a cell, in Mpc/h."""
+        return self.box_size / np.array(self.N_mesh)
+
+    @property
+    def voxel_volume(self):
+        """The volume of a cell, in (Mpc/h)^3 (V_cell is the same in Mpc^3)."""
+        L = self.voxel_length
+        return L[0] * L[1] * L[2]
+
+    @property
+    def k_Nyquist(self):
+        """The Nyquist wavenumber pi / voxel_length along each axis, in h/Mpc."""
+        return np.pi / self.voxel_length
+
+    @property
+    def redshift_mesh_axis(self):
+        """The redshift of each slice along the line of sight (slice_redshifts)."""
+        return np.asarray(self.slice_redshifts())
+
+    @property
+    def mean_redshift(self):
+        """The mean of the slice redshifts."""
+        return np.mean(self.redshift_mesh_axis)
+
+    @property
+    def delta_redshift(self):
+        """Half the redshift range dz of the box: D(z_mid + dz) - D(z_mid - dz)
+        is the box length along the line of sight."""
+        return float(catalog.redshift_along_los(0.0, self.z_mid, self.box[0], self.N_mesh[0], self.cosmo)[1])
+
+    @property
+    def minimum_distance(self):
+        """The comoving distance D(z_mid - dz) of the near side of the box, in Mpc/h."""
+        return self.astropy_cosmo.comoving_distance(self.z_mid - self.delta_redshift).to(self.Mpch)
+
+    def get_comoving_distance_per_delta_z(self, mean_z, delta_z):
+        """D(mean_z + delta_z) - D(mean_z - delta_z), in Mpc."""
+        D = self.astropy_cosmo.comoving_distance
+        return D(mean_z + delta_z) - D(mean_z - delta_z)
+
+    # the luminosity function and the input P(k)
+    def luminosity_function(self, L):
+        """dn/dL in Mpc^-3 per luminosity_unit at L (in luminosity_unit),
+        interpolated in log L and log dn/dL, and extrapolated beyond the table."""
+        return np.asarray(mean_intensity.luminosity_function(jnp.asarray(L, dtype=float), self.lf))
+
+    def log10_luminosity_function(self, log10_L):
+        """dn/dlog10(L) = ln(10) L dn/dL in Mpc^-3, at log10(L / luminosity_unit)."""
+        L = 10.0 ** np.asarray(log10_L)
+        return self.luminosity_function(L) * np.log(10) * L
+
+    def luminosity_function_times_L(self, L):
+        """L dn/dL in Mpc^-3, at L in luminosity_unit."""
+        return self.luminosity_function(L) * L
+
+    def input_power_spectrum(self, k):
+        """The input P(k) in (Mpc/h)^3 at k (h/Mpc), linear in its table: the
+        file input_pk_filename, or the one run_lognormal_simulation computed and
+        saved (np.interp: constant beyond the table, where SIMPLE raises)."""
+        if self.input_pk_filename is not None:
+            k_table, P_table = np.loadtxt(self.input_pk_filename, unpack=True)[:2]
+        else:
+            with h5py.File(self.output_filename("inputs", "_pk.h5"), "r") as f:
+                k_table, P_table = f["k"][:], f["P"][:]
+        return np.interp(k, k_table, P_table) * self.Mpch**3
+
+    # the means
+    @property
+    def n_bar_gal_mesh(self):
+        """The mean of the n_gal mesh in 1/Mpc^3 (None without it)."""
+        return None if self.n_gal_mesh is None else np.mean(self.n_gal_mesh).to(u.Mpc**-3)
+
+    @property
+    def n_gal_detected(self):
+        """The number density of the detected galaxies in the catalog, in 1/Mpc^3."""
+        return (self.N_gal_detected / self.box_volume).to(u.Mpc**-3)
+
+    def intensity_per_luminosity_density(self, redshifts):
+        """The map (self.unit) that a luminosity density of 1 erg/s/Mpc^3 gives at redshifts z."""
+        z = jnp.asarray(redshifts, dtype=float)
+        return np.asarray(self.intensity(1.0, z, 1.0)) * self.unit / (u.erg / u.s / u.Mpc**3)
+
+    def mean_selected_luminosity_moment(self, L_limits, galaxy_selection, m):
+        """For a min_flux mesh: int L^m dn/dL over the 'detected' or
+        'undetected' galaxies, in Mpc^-3 luminosity_unit^m, averaged over
+        cells with the luminosity limits L_limits (in luminosity_unit), with
+        the detection probability (mean_intensity.mesh_moment_per_slice)."""
+        L_lim = jnp.reshape(jnp.asarray(L_limits, dtype=float), (1, -1))  # one slice
+        return float(mean_intensity.mesh_moment_per_slice(L_lim, galaxy_selection, m, self.lf,
+                                                          *self.thresholds)[0])
+
+    def mean_intensity_per_redshift(self, redshifts, galaxy_selection="all", tracer="intensity",
+                                    use_mesh_means=True):
+        """The expected mean intensity I(z) (tracer 'intensity', in self.unit) or
+        n_bar(z) ('n_gal', in 1/Mpc^3) of the selection at `redshifts`. With a
+        min_flux mesh: the measured mean of each slice of the painted mesh
+        (use_mesh_means), else the expected one from the mesh and p(r), with
+        `redshifts` the slice redshifts (as step 4)."""
+        if tracer not in ("intensity", "n_gal"):
+            raise ValueError("tracer must be 'intensity' or 'n_gal'")
+        if self.S_lim_mesh is not None and use_mesh_means:
+            return np.mean(self.intensity_mesh if tracer == "intensity" else self.n_gal_mesh, axis=(1, 2))
+        z = jnp.asarray(redshifts, dtype=float)
+        if self.S_lim_mesh is not None and galaxy_selection != "all":
+            if z.shape != (self.N_mesh[0],):  # as SIMPLE asserts
+                raise ValueError("with a min_flux mesh, redshifts must be one per slice")
+            L_lim = mean_intensity.mesh_luminosity_limits(z, self.S_lim_mesh, self.lf, self.cosmo)
+            m = 1 if tracer == "intensity" else 0  # rho_L or n_bar
+            mean = mean_intensity.mesh_moment_per_slice(L_lim, galaxy_selection, m, self.lf, *self.thresholds)
+            rho_L = mean * self.lf["unit"]  # erg/s/Mpc^3 (for the intensity)
+        elif tracer == "n_gal":
+            mean = mean_intensity.mean_per_redshift(z, "n_gal", galaxy_selection, self.lf, self.cosmo,
+                                                    self.flux_limit(z))
+        else:
+            rho_L = mean_intensity.luminosity_density(z, galaxy_selection, self.lf, self.cosmo,
+                                                      self.flux_limit(z))
+        if tracer == "n_gal":
+            return np.asarray(mean) * u.Mpc**-3
+        return np.asarray(self.intensity(rho_L, z, 1.0)) * self.unit  # the intensity of rho_L in 1 Mpc^3
+
+    @property
+    def mean_intensity_per_redshift_mesh(self):
+        """The expected I(z) of each slice (as mean_intensity_per_redshift), of shape (N_mesh[0], 1, 1)."""
+        return self.mean_intensity_per_redshift(self.redshift_mesh_axis, self.galaxy_selection["intensity"],
+                                                "intensity")[:, None, None]
+
+    @property
+    def mean_ngal_per_redshift_mesh(self):
+        """The expected n_bar(z) of each slice (with a min_flux mesh, from the mesh
+        and p(r), not measured), of shape (N_mesh[0], 1, 1)."""
+        return self.mean_intensity_per_redshift(self.redshift_mesh_axis, self.galaxy_selection["n_gal"],
+                                                "n_gal", use_mesh_means=False)[:, None, None]
 
     # SIMPLE's methods for its C++ generator, kept so that old scripts run
     lognormal_bin_filename = None  # no binary catalog is written
