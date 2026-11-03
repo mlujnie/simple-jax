@@ -316,4 +316,5 @@ def test_partial_run_single_redshift(tmp_path):
     example = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(example)
     lim = example.partial_run(dict(load_config("single_redshift"), seed_lognormal=1), str(tmp_path))
-    assert np.all(np.asarray(lim.cat["cosmo_redshift"]) == np.float32(lim.z_mid))
+    # z_mid to float32 rounding (along the axis z changes far more than that)
+    np.testing.assert_allclose(lim.cat["cosmo_redshift"], lim.z_mid, rtol=1e-6)
