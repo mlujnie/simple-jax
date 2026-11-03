@@ -174,6 +174,43 @@ def test_output_format():
     assert np.array_equal(rows_jax, np.hstack([x, v]))
 
 
+def test_counts_are_poisson():
+    """counts() draws exact Poisson counts, on two grids. On a grid of 7
+    means from 1e-3 to 499 (10^5 cells each; all below LAM_SPLIT, so the
+    inversion) each count is the inverse Poisson CDF of scipy at the cell's
+    uniform (the inversion is exact up to float64 rounding of the CDF). On a
+    grid of 2^17 cells at exactly LAM_SPLIT (so that N_gal / cells is exactly
+    1), which goes to jax.random.poisson, they are not. For every mean, the
+    histogram of the counts passes a chi^2 test against the Poisson
+    probabilities (bins with at least 20 expected cells, the tail merged into
+    the last one), Sidak-corrected for the number of means."""
+    key = jax.random.key(11)
+    lams = np.array([1e-3, 1e-2, 0.1, 1, 10, 100, 499])
+    lam = np.repeat(lams[:, None], 10**5, axis=1)
+    N = np.asarray(lc.counts(key, lam - 1, lam.size))  # lambda = N_gal / cells (1 + delta_g)
+    u = np.asarray(jax.random.uniform(key, lam.shape))  # the inversion's uniforms
+    np.testing.assert_array_equal(N, sps.poisson.ppf(u, lam))
+    lam_split = np.full((1, 2**17), lc.LAM_SPLIT)
+    N_split = np.asarray(lc.counts(key, lam_split - 1, lam_split.size))
+    u_split = np.asarray(jax.random.uniform(key, lam_split.shape))
+    assert np.mean(N_split == sps.poisson.ppf(u_split, lc.LAM_SPLIT)) < 0.1
+    N, lams = list(N) + list(N_split), list(lams) + [lc.LAM_SPLIT]
+    p = []
+    for row, mean in zip(N, lams):
+        n = np.arange(row.max() + 2)
+        expected = len(row) * sps.poisson.pmf(n, mean)
+        expected[-1] = len(row) * sps.poisson.sf(n[-2], mean)  # the tail above the largest count
+        edges = [0]  # first counts of bins of consecutive counts, each with >= 20 expected cells
+        for i in range(len(n)):
+            if expected[edges[-1]:i + 1].sum() >= 20 and expected[i + 1:].sum() >= 20:
+                edges.append(i + 1)
+        observed = np.add.reduceat(np.bincount(row, minlength=len(n)), edges)  # the last bin to the end
+        exp_bins = np.add.reduceat(expected, edges)
+        if len(edges) > 1:  # a mean of 1e-3 still has two bins (0, >= 1)
+            p.append(sps.chisquare(observed, exp_bins * len(row) / exp_bins.sum()).pvalue)
+    assert -np.expm1(len(p) * np.log1p(-min(p))) >= stats.ALPHA
+
+
 def test_seeds():
     """The same seed gives the same catalog, another seed another, and the
     counts and positions use the keys of their own stages. Unlike
