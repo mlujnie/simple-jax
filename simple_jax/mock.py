@@ -56,6 +56,14 @@ step methods at the end of the class). It has two layers:
   files are written in SIMPLE's out_dir layout (inputs/, lognormal/,
   lognormal/<rsd|realspace>/, pk/<rsd|realspace>/), all as HDF5.
 
+JAX compiles each operation again for every new array shape, and the number
+of galaxies N changes with the seed. So run_from_catalog and SIMPLE's step
+methods give JAX the catalog padded to catalog.padded_size(N) rows with
+copies of the last galaxy, which the maps give zero weight (padded), and keep
+the first N rows of the results: those are the same as without padding, and
+a new seed compiles nothing again unless its N needs a new size. The pure
+steps take catalogs of any number of rows.
+
 The mean intensity I(z) of a slice is the intensity that the luminosity
 density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
 weight with L = rho_L and V_cell = 1 Mpc^3, as in SIMPLE's
@@ -366,10 +374,11 @@ class LognormalIntensityMock:
         return cat["RSD_indices"] if self.RSD else cat["realspace_indices"]
 
     def selected(self, cat, tracer):
-        """1 for the galaxies in the tracer's map (galaxy_selection), else 0."""
+        """1 for the galaxies in the tracer's map (galaxy_selection), else 0,
+        and 0 for the copies in a padded catalog (cat["real"] False, see padded)."""
         detected = cat["detected"].astype(float)
         return {"all": 1.0, "detected": detected, "undetected": 1 - detected}[
-            self.galaxy_selection[tracer]]
+            self.galaxy_selection[tracer]] * cat.get("real", True)
 
     def intensity_map(self, cat, indices):
         """Step 3: the smoothed intensity mesh (self.unit) of the catalog's
@@ -381,8 +390,7 @@ class LognormalIntensityMock:
     def galaxy_map(self, cat, indices):
         """Step 3: the n_gal mesh (1/Mpc^3) of the catalog's galaxies in the
         galaxy map, painted in the cells `indices`."""
-        n_gal = jnp.broadcast_to(self.selected(cat, "n_gal") / self.V_cell, (len(indices),))
-        return painting.paint(indices, n_gal, self.N_mesh)
+        return painting.paint(indices, self.selected(cat, "n_gal") / self.V_cell, self.N_mesh)
 
     def means(self, I):
         """Step 4: I_mean in self.unit, the mean over the slices of the expected
@@ -428,24 +436,30 @@ class LognormalIntensityMock:
         (N, 3; needed with RSD only). The luminosities (erg/s) and the noise
         mesh (self.unit) are drawn with `seed` unless given, and so are the
         detections with a detection probability.
-        Returns a dictionary of JAX arrays: the catalog() entries,
-        intensity_mesh (self.unit, smoothed, without noise), noise_mesh
-        (self.unit; 0 without noise), n_gal_mesh (1/Mpc^3), mean_intensity
-        (self.unit), k and <tracer>_P0, _P2. simple_jax.files saves it in
-        SIMPLE's file format. run() does the same with SIMPLE's step methods."""
+        Returns a dictionary: the catalog() entries, as numpy arrays of N
+        rows (the steps run on the padded catalog, see padded), and, as JAX
+        arrays, intensity_mesh (self.unit, smoothed, without noise),
+        noise_mesh (self.unit; 0 without noise), n_gal_mesh (1/Mpc^3),
+        mean_intensity (self.unit), k and <tracer>_P0, _P2. simple_jax.files saves it in SIMPLE's file format. run() does the same
+        with SIMPLE's step methods."""
         if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None
                              or self.p_table is not None):
             raise ValueError("run_from_catalog needs a seed to draw the luminosities, the noise or the detections")
         if self.RSD and velocity is None:
             raise ValueError("run_from_catalog needs the velocities with RSD")
-        if luminosity is None:
-            luminosity = self.luminosities(seed, len(position))
-        luminosity = jnp.asarray(luminosity, dtype=float)
-        results = self.catalog(position, luminosity, velocity, seed)
+        N = len(position)
+        cat = self.padded({"Position": position, "Velocity": velocity, "luminosity": luminosity},
+                          ["Position", "Velocity", "luminosity"])
+        if luminosity is None:  # drawn for all rows: the first N are the same for any number of rows
+            cat["luminosity"] = self.luminosities(seed, len(cat["real"]))
+        results = self.catalog(cat["Position"], jnp.asarray(cat["luminosity"], dtype=float),
+                               cat.get("Velocity"), seed)
+        results["real"] = cat["real"]
         I = self.intensity_map(results, self.indices(results))
         n_gal = self.galaxy_map(results, self.indices(results))
         I_mean, n_bar = self.means(I)
         noise_I = self.noise_cube(seed, I_mean) if noise_mesh is None else noise_mesh / I_mean
+        results = {key: np.asarray(value)[:N] for key, value in results.items() if key != "real"}
         results.update(intensity_mesh=I, noise_mesh=noise_I * I_mean, n_gal_mesh=n_gal,
                        mean_intensity=I_mean)
         results.update(power_spectra(I, n_gal, noise_I, I_mean, n_bar, self.mask, self.box,
@@ -483,6 +497,30 @@ class LognormalIntensityMock:
         unit = self.units()
         return {key: np.asarray(value) * unit[key] if key in unit else np.asarray(value)
                 for key, value in results.items()}
+
+    def padded(self, cat, keys):
+        """The columns `keys` of the catalog `cat` of N galaxies (those in cat
+        and not None) as numbers, each with copies of its last row added up
+        to catalog.padded_size(N) rows, and "real": True for the N galaxies,
+        False for the copies. JAX compiles each operation again for every new
+        number of rows; padded, most seeds give the same number, so a new
+        seed compiles nothing again. The steps work row by row, so their first
+        N rows are the same as without the copies; the maps give the copies
+        zero weight (selected), and the copies do not widen the redshift range
+        of catalog.flux's distance table."""
+        N = len(cat["Position"])
+        size = catalog.padded_size(N)
+        cat = {key: np.asarray(value) for key, value in self.numbers(cat).items()
+               if key in keys and value is not None}
+        cat = {key: np.concatenate([value, np.repeat(value[-1:], size - N, axis=0)])
+               for key, value in cat.items()}
+        cat["real"] = np.arange(size) < N
+        return cat
+
+    def unpadded(self, results):
+        """The first N rows of the arrays of `results` (N galaxies in self.cat), as quantities()."""
+        N = len(self.cat["Position"])
+        return self.quantities({key: np.asarray(value)[:N] for key, value in results.items()})
 
     def meshes(self, tracers):
         """The intensity, n_gal and noise meshes as numbers, for the P(k) of
@@ -591,8 +629,8 @@ class LognormalIntensityMock:
         """Each galaxy's cosmo_redshift from its distance along the line of
         sight (z_mid if single), and its RSD_Position and RSD_redshift (as
         SIMPLE, with or without RSD)."""
-        cat = self.numbers(self.cat)
-        self.cat.update(self.quantities(self.redshifts(cat["Position"], cat.get("Velocity"), single)))
+        cat = self.padded(self.cat, ["Position", "Velocity"])
+        self.cat.update(self.unpadded(self.redshifts(cat["Position"], cat.get("Velocity"), single)))
 
     def assign_single_redshift(self):
         """As assign_redshift_along_axis, with z_mid for every galaxy."""
@@ -600,37 +638,39 @@ class LognormalIntensityMock:
 
     def assign_luminosity(self):
         """Each galaxy's luminosity, drawn from the luminosity function with seed_lognormal."""
-        L = self.luminosities(self.seed_lognormal, len(self.cat["Position"]))
-        self.cat.update(self.quantities({"luminosity": L}))
+        L = self.luminosities(self.seed_lognormal, catalog.padded_size(len(self.cat["Position"])))
+        self.cat.update(self.unpadded({"luminosity": L}))  # the first N, as for N rows
 
     def assign_flux(self):
         """Each galaxy's flux from its luminosity and cosmo_redshift."""
-        cat = self.numbers(self.cat)
-        self.cat.update(self.quantities({"flux": catalog.flux(cat["luminosity"], cat["cosmo_redshift"],
-                                                              self.cosmo)}))
+        cat = self.padded(self.cat, ["luminosity", "cosmo_redshift"])
+        self.cat.update(self.unpadded({"flux": catalog.flux(cat["luminosity"], cat["cosmo_redshift"],
+                                                            self.cosmo)}))
 
     def get_galaxy_indices(self, position, indices):
         """The cell of each galaxy at cat[position] (e.g. "RSD_Position") in cat[indices]."""
-        self.cat[indices] = np.asarray(self.cells(self.numbers(self.cat)[position]))
+        cat = self.padded(self.cat, [position])
+        self.cat.update(self.unpadded({indices: self.cells(cat[position])}))
 
     def apply_selection_function(self):
         """Whether each galaxy is detected (step 2), in cat["detected"]; with a
         min_flux mesh this needs the cells of get_galaxy_indices."""
-        self.cat["detected"] = np.asarray(self.detect(self.numbers(self.cat), self.seed_lognormal))
+        cat = self.padded(self.cat, ["flux", "cosmo_redshift", "realspace_indices", "RSD_indices"])
+        self.cat.update(self.unpadded({"detected": self.detect(cat, self.seed_lognormal)}))
 
     def paint_intensity_mesh(self, position=None):
         """The smoothed intensity mesh of the galaxies at cat[position] (by
         default RSD_Position with RSD, else Position), in self.intensity_mesh."""
-        cat = self.numbers(self.cat)
         position = position or ("RSD_Position" if self.RSD else "Position")
+        cat = self.padded(self.cat, [position, "luminosity", "cosmo_redshift", "detected"])
         self.intensity_mesh = np.asarray(self.intensity_map(cat, self.cells(cat[position]))) * self.unit
         return self.intensity_mesh
 
     def paint_galaxy_mesh(self, position=None):
         """The n_gal mesh of the galaxies at cat[position] (by default
         RSD_Position with RSD, else Position), in self.n_gal_mesh."""
-        cat = self.numbers(self.cat)
         position = position or ("RSD_Position" if self.RSD else "Position")
+        cat = self.padded(self.cat, [position, "detected"])
         self.n_gal_mesh = np.asarray(self.galaxy_map(cat, self.cells(cat[position]))) * u.Mpc**-3
         return self.n_gal_mesh
 
