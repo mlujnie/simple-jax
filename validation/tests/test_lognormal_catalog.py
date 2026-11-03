@@ -178,7 +178,8 @@ def test_counts_are_poisson():
     """counts() draws exact Poisson counts for means from 1e-3 to 600, below
     and above LAM_SPLIT, 10^5 cells per mean. Below LAM_SPLIT each count is
     the inverse Poisson CDF of scipy at the cell's uniform (the inversion is
-    exact up to float64 rounding of the CDF). For every mean, the histogram
+    exact up to float64 rounding of the CDF); at a mean of exactly LAM_SPLIT,
+    which goes to jax.random.poisson, they are not. For every mean, the histogram
     of the counts passes a chi^2 test against the Poisson probabilities (bins
     with at least 20 expected cells, the tail merged into the last one),
     Sidak-corrected for the number of means."""
@@ -190,6 +191,12 @@ def test_counts_are_poisson():
     u = np.asarray(jax.random.uniform(jax.random.split(key)[0], shape))  # the inversion's uniforms
     small = lams < lc.LAM_SPLIT
     np.testing.assert_array_equal(N[small], sps.poisson.ppf(u[small], lam[small]))
+    # a mean of exactly LAM_SPLIT (2^16 cells, so that N_gal / cells is exactly 1)
+    # goes to jax.random.poisson: its counts are not the inverse CDF at u
+    lam_split = np.full(2**16, lc.LAM_SPLIT)
+    u_split = np.asarray(jax.random.uniform(jax.random.split(key)[0], lam_split.shape))
+    N_split = np.asarray(lc.counts(key, lam_split - 1, lam_split.size))
+    assert np.mean(N_split == sps.poisson.ppf(u_split, lc.LAM_SPLIT)) < 0.1
     p = []
     for row, mean in zip(N, lams):
         n = np.arange(row.max() + 2)

@@ -54,7 +54,8 @@ import jax.numpy as jnp  # noqa: E402
 # transformed rejection), each drawing new random numbers for all cells until
 # the slowest cell is done; the inversion draws one uniform per cell. On
 # grids of one mean the inversion is faster up to a mean of about 250 (128^3)
-# or above 500 (64^3, 256^3) (F3b benchmark, PR text).
+# or above 500 (64^3, 256^3) (PR #77: CPU, float64, every cell with one mean,
+# median of 3 calls after compilation).
 LAM_SPLIT = 500.0
 BLOCK = 16  # terms of the CDF added per pass over the grid
 K_MAX = 704  # largest count of the inversion: P(N >= 704) < 2^-53 for a mean below 500
