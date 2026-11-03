@@ -60,6 +60,17 @@ POSITIONS_STAGE = 5  # simple_jax.lognormal_catalog
 SELECTION_STAGE = 6  # simple_jax.mock, the detection probability
 
 
+def padded_size(N):
+    """The number of rows that the arrays of N galaxies get before JAX works
+    on them: N rounded up to a multiple of 2^(k - 4), where 2^k <= N < 2^(k + 1).
+    JAX compiles each operation again for every new array shape, and N
+    changes with the seed; after rounding, all N in a range of width
+    2^(k - 4) share one shape (16 shapes for the N above 2^k up to
+    2^(k + 1)), at the cost of fewer than N / 16 extra rows."""
+    step = 2 ** max(int(N).bit_length() - 5, 0)  # 2^(k - 4), and 1 for N < 32
+    return -(-N // step) * step  # N rounded up to a multiple of step
+
+
 def redshift_along_los(x, z_mid, L_x, n_x, cosmo):
     """Redshift z of galaxies at LOS positions x (Mpc/h) in a box of length
     L_x (Mpc/h) and n_x cells along x around z_mid. Also returns dz."""

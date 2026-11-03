@@ -184,17 +184,28 @@ def mesh_moment_per_slice(L_lim, selection, moment, lf, r_g=jnp.ones(1), w_g=jnp
     L = jnp.logspace(jnp.log10(lf["Lmin"]), jnp.log10(lf["Lmax"]), n)
     f = luminosity_function(L, lf) * L**moment
     running = jnp.concatenate([jnp.zeros(1), jnp.cumsum((f[1:] + f[:-1]) / 2 * jnp.diff(L))])
-
-    def detected(L_slice):  # mean over the cells of one slice
-        L_low = jnp.ravel(L_slice)[:, None] * r_g  # each cell and threshold
-        above = running[-1] - jnp.interp(jnp.log(L_low), jnp.log(L), running)
-        return jnp.mean(above @ w_g)
-    mean_detected = jax.lax.map(detected, jnp.asarray(L_lim, dtype=float))  # one slice at a time
+    mean_detected = mean_above(jnp.asarray(L_lim, dtype=float), L, running, r_g, w_g)
     if selection == "detected":
         return mean_detected
     if selection == "undetected":  # all galaxies minus the detected ones
         return running[-1] - mean_detected
     raise ValueError("a flux-limit mesh needs the selection 'detected' or 'undetected'")
+
+
+@jax.jit
+def mean_above(L_lim, L, running, r_g, w_g):
+    """mesh_moment_per_slice's mean over the cells of each slice (axis 0 of
+    L_lim) of sum_g w_g int_{r_g L_lim}^{Lmax} L^m phi(L) dL, from the
+    running integral of L^m phi(L) from Lmin (`running`, at the luminosities
+    L). A jitted function of its own, so that it
+    is compiled once for each shape of its inputs, not again in every call
+    (jax.lax.map compiles the function it is given, which here would be new
+    in every call of mesh_moment_per_slice)."""
+    def detected(L_slice):  # mean over the cells of one slice
+        L_low = jnp.ravel(L_slice)[:, None] * r_g  # each cell and threshold
+        above = running[-1] - jnp.interp(jnp.log(L_low), jnp.log(L), running)
+        return jnp.mean(above @ w_g)
+    return jax.lax.map(detected, L_lim)  # one slice at a time
 
 
 def mesh_luminosity_limits(z, S_lim, lf, cosmo):

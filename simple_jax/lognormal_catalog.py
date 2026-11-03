@@ -40,7 +40,7 @@ import jax
 import numpy as np
 
 from simple_jax import gaussian_power, lognormal_field as lf
-from simple_jax.catalog import COUNTS_STAGE, POSITIONS_STAGE  # one key per random step
+from simple_jax.catalog import COUNTS_STAGE, POSITIONS_STAGE, padded_size  # stages: one key per random step
 
 jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
@@ -56,18 +56,19 @@ def counts(key, delta_g, N_gal):
 def positions(key, N_cell, cell):
     """Positions (N, 3) in float32, uniform within each galaxy's cell of side
     cell, cell by cell in C order (C++ L704-740), and the flat index of each
-    galaxy's cell. N_cell is the number of galaxies per cell (counts)."""
+    galaxy's cell, as numpy arrays. N_cell is the number of galaxies per cell
+    (counts). JAX makes padded_size(N) rows, so that it compiles once for
+    many N, and numpy keeps the first N."""
     N = int(N_cell.sum())
-    size = 2 ** int(np.ceil(np.log2(max(N, 1))))  # one compilation for all N up to this size
-    x, flat = padded_positions(key, N_cell, cell, size)
-    return x[:N], flat[:N]
+    x, flat = padded_positions(key, N_cell, cell, padded_size(N))
+    return np.asarray(x)[:N], np.asarray(flat)[:N]
 
 
 @functools.partial(jax.jit, static_argnames="size")
 def padded_positions(key, N_cell, cell, size):
-    """positions() with size >= N rows. A jitted function needs array sizes
-    that are known before it runs, and N is random, so the rows after the
-    first N (in the last cell of the grid) are cut off by positions().
+    """positions() with size >= N rows, as JAX arrays. A jitted function needs
+    array sizes that are known before it runs, and N is random, so the rows
+    after the first N (in the last cell of the grid) are cut off by positions().
     With JAX's default random bits (jax_threefry_partitionable = True, the
     default in jax 0.12) the first N rows are the same for any size
     (validation/tests/test_generator.py)."""
@@ -79,12 +80,12 @@ def padded_positions(key, N_cell, cell, size):
 
 def galaxies(seed, delta_g, velocity, N_gal, cell):
     """The catalog for seed_lognormal = seed: positions (N, 3) and velocities
-    (N, 3), both float32, from the galaxy density delta_g and the velocity
-    grid of shape delta_g.shape + (3,) in km/s."""
+    (N, 3), both float32 numpy arrays, from the galaxy density delta_g and
+    the velocity grid of shape delta_g.shape + (3,) in km/s."""
     key = jax.random.key(seed)
     N_cell = counts(jax.random.fold_in(key, COUNTS_STAGE), delta_g, N_gal)
     x, flat = positions(jax.random.fold_in(key, POSITIONS_STAGE), N_cell, cell)
-    return x, velocity.reshape(-1, 3)[flat].astype(jnp.float32)
+    return x, np.asarray(velocity).reshape(-1, 3)[flat].astype(np.float32)  # in numpy, see positions
 
 
 def write(filename, box, x, v):
