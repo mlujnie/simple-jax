@@ -9,7 +9,8 @@ with cubic cells of side D and N_cells cells:
 
 counts      N(x) ~ Poisson(nbar (1 + delta_g(x))) in each cell, independently,
             with nbar = N_gal / N_cells, so the total is close to, not
-            exactly, N_gal
+            exactly, N_gal (drawn by inversion of the Poisson CDF, or by
+            jax.random.poisson for means of LAM_SPLIT or more)
 positions   each galaxy at (i + u) D, with i the cell's index along each axis
             and u uniform in [0, 1), independently for the three axes
 order       galaxies cell by cell, the cells in C order (the last axis
@@ -47,11 +48,54 @@ jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
 
 
+# Cells with a mean below LAM_SPLIT get their count by inversion of the CDF,
+# the others from jax.random.poisson. jax.random.poisson (jax 0.12) runs two
+# loops over every cell (Knuth's multiplication method and Hormann's
+# transformed rejection), each drawing new random numbers for all cells until
+# the slowest cell is done; the inversion draws one uniform per cell. On
+# grids of one mean the inversion is faster up to a mean of about 250 (128^3)
+# or above 500 (64^3, 256^3) (F3b benchmark, PR text).
+LAM_SPLIT = 500.0
+BLOCK = 16  # terms of the CDF added per pass over the grid
+K_MAX = 704  # largest count of the inversion: P(N >= 704) < 2^-53 for a mean below 500
+
+
 @jax.jit
 def counts(key, delta_g, N_gal):
     """Number of galaxies in each cell, Poisson with mean nbar (1 + delta_g),
     nbar = N_gal / number of cells (C++ L684-719, gsl_ran_poisson)."""
-    return jax.random.poisson(key, N_gal / delta_g.size * (1 + delta_g))
+    lam = N_gal / delta_g.size * (1 + delta_g)
+    key_small, key_large = jax.random.split(key)
+    small = lam < LAM_SPLIT
+    N = poisson_inversion(key_small, jnp.where(small, lam, 0.0))
+    # jax.random.poisson only if a cell needs it (it costs as much for one cell as for all)
+    large = jax.lax.cond(jnp.any(~small), lambda: jax.random.poisson(key_large, jnp.where(small, 0.0, lam)),
+                         lambda: jnp.zeros(lam.shape, int))
+    return jnp.where(small, N, large)
+
+
+def poisson_inversion(key, lam):
+    """Poisson counts with means lam (each below LAM_SPLIT) by inversion of the
+    CDF F with sequential search (Devroye 1986, Sec. X.3.3, p. 505): with one
+    uniform u in [0, 1) per cell, the count is the smallest n with F(n) > u,
+    i.e. the number of n >= 0 with F(n) <= u. F is summed from
+    p(0) = exp(-lam), p(n) = p(n - 1) lam / n, BLOCK terms per pass, until
+    F > u in every cell (or K_MAX terms, see K_MAX)."""
+    u = jax.random.uniform(key, lam.shape)  # float64
+
+    def add_terms(state):  # BLOCK more terms n = k, ..., k + BLOCK - 1
+        k, p, F, N = state  # p = p(k), F = F(k), N = number of n < k with F(n) <= u
+        for j in range(BLOCK):
+            N = N + (F <= u)
+            p = p * lam / (k + j + 1)  # p(k + j + 1)
+            F = F + p
+        return k + BLOCK, p, F, N
+
+    def not_done(state):
+        return (state[0] < K_MAX) & jnp.any(state[2] <= u)
+
+    p0 = jnp.exp(-lam)
+    return jax.lax.while_loop(not_done, add_terms, (0, p0, p0, jnp.zeros(lam.shape, int)))[3]
 
 
 def positions(key, N_cell, cell):
