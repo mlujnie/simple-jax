@@ -426,14 +426,29 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   and the means per slice, which take them, to 4.6e-8. Where they still differ:
   * all are computed on each access (SIMPLE caches most of them), so they
     follow later changes of the inputs or the meshes;
-  * `dlambda`, `dnu`, `sigma_beam`, `nuObs_mean` and the `*_file` names
-    are None where SIMPLE has no such attribute (AttributeError);
+  * they are read-only: `lim.do_spectral_smooth = False` raises an
+    AttributeError (property has no setter), where SIMPLE scripts may
+    assign to `min_flux`, the `do_*smooth` flags or
+    `mean_ngal_per_redshift_mesh`; to change an input, make a new mock;
+  * `dlambda`, `dnu`, `sigma_beam` and the `*_file` names are the inputs
+    if given and None if not; `nuObs_mean` is ν₀/(1 + z) whenever ν₀ is
+    known. SIMPLE sets them only in some cases (`dlambda` and `dnu` with
+    `do_spectral_smooth`, `sigma_beam` with `do_angular_smooth`, the file
+    names for file inputs, `nuObs_mean` in `sigma_par` with
+    `nu_restframe` and `dnu`) and has no such attribute otherwise
+    (AttributeError);
+  * `copy_info()` keeps `seed_lognormal`, since `__init__` stores the
+    drawn seed in `input_dict`, so the copy makes the same realization;
+    SIMPLE's copy draws a new seed if none was given;
   * `nu_restframe` of a T_b map of a line given by `lambda_restframe` is
     c / λ₀ from the start (SIMPLE sets it only when it paints), and
     `min_flux` with `limit_ngal` is the S_lim of the box from the start
     (SIMPLE sets it in `apply_selection_function`);
   * `detection_probability` is None without a `min_flux` mesh (SIMPLE
-    keeps it, but uses it only with a mesh);
+    keeps it, but uses it only with a mesh), and is a plain function of r
+    (SIMPLE: a scipy `interp1d`, whose table `.x`, `.y` SIMPLE's
+    `mean_selected_luminosity_moment` reads; here the table is `p_table`
+    and the thresholds of the means `thresholds`);
   * `input_power_spectrum` reads `input_pk_filename`, or without it the
     P(k) that `run_lognormal_simulation` computed and saved
     (`<outfile_prefix>_pk.h5`), and is constant beyond the table (SIMPLE

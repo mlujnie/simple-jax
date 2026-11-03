@@ -978,6 +978,8 @@ class LognormalIntensityMock:
             return np.mean(self.intensity_mesh if tracer == "intensity" else self.n_gal_mesh, axis=(1, 2))
         z = jnp.asarray(redshifts, dtype=float)
         if self.S_lim_mesh is not None and galaxy_selection != "all":
+            if z.shape != (self.N_mesh[0],):  # as SIMPLE asserts
+                raise ValueError("with a min_flux mesh, redshifts must be one per slice")
             L_lim = mean_intensity.mesh_luminosity_limits(z, self.S_lim_mesh, self.lf, self.cosmo)
             m = 1 if tracer == "intensity" else 0  # rho_L or n_bar
             mean = mean_intensity.mesh_moment_per_slice(L_lim, galaxy_selection, m, self.lf, *self.thresholds)

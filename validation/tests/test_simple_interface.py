@@ -93,6 +93,9 @@ def test_steps_as_run_from_catalog(name):
     np.testing.assert_allclose(np.mean(I_z), expected["mean_intensity"], rtol=1e-6)  # float32 meshes
     n_bar = lim.mean_ngal_per_redshift_mesh.to_value(u.Mpc**-3)[:, 0, 0]
     np.testing.assert_allclose(n_bar, lim.means(lim.intensity_mesh.value)[1], rtol=1e-12)
+    if lim.S_lim_mesh is not None:  # the expected means of a mesh need one redshift per slice
+        with pytest.raises(ValueError, match="one per slice"):
+            lim.mean_intensity_per_redshift(z[:1], "detected", use_mesh_means=False)
 
     # the P(k) of each tracer in run_pk, and of the others the inputs allow
     for tracer in TRACERS:
