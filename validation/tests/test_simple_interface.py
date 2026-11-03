@@ -1,6 +1,6 @@
 """Tests of SIMPLE's interface of simple_jax.mock.LognormalIntensityMock:
 SIMPLE's step methods, run(), its files, from_file and the deprecated names
-(step P11a; SIMPLE a064a48, simple/simple.py).
+(steps P11a and P11b; SIMPLE a064a48, simple/simple.py).
 
 * test_steps_as_run_from_catalog: on the injection runs of test_files.py (a
   fixed catalog of 20,000 galaxies with fixed luminosities and noise; seed 7
@@ -29,7 +29,15 @@ SIMPLE's step methods, run(), its files, from_file and the deprecated names
 * test_yaml_and_defaults, test_deprecated_names: a YAML file name gives the
   same mock as its dictionary; SIMPLE's defaults; the C++ generator's
   methods warn and forward.
+* test_generator_outputs (P11b): output_matter and output_velocity keep the
+  generator's matter density and velocity grids, leave the catalog as it is,
+  and write them, with the Gaussian tables, as HDF5 under SIMPLE's names.
+* test_partial_run (P11b): examples/partial_run.py makes only the catalog
+  and the intensity mesh, the same as run_from_catalog's, and its files load.
 """
+import importlib.util
+import os
+
 import astropy.units as u
 import h5py
 import numpy as np
@@ -207,9 +215,106 @@ def test_deprecated_names():
     mock = pytest.importorskip("simple_jax.mock")
     lim = mock.LognormalIntensityMock(dict(load_config("realspace_unsmoothed"), seed_lognormal=1))
     calls = []
-    lim.run_lognormal_simulation = lambda: calls.append(1)  # instead of the generator
+    lim.run_lognormal_simulation = lambda *args: calls.append(args)  # instead of the generator
     with pytest.warns(FutureWarning, match="deprecated"):
-        lim.run_lognormal_simulation_cpp()
+        lim.run_lognormal_simulation_cpp(output_velocity=1)
     with pytest.warns(FutureWarning, match="deprecated"):
         lim.load_lognormal_catalog_cpp(bin_filename=lim.lognormal_bin_filename)
-    assert calls == [1]
+    assert calls == [(True, False)]  # output_velocity and output_matter forwarded
+
+
+def test_generator_outputs(tmp_path):
+    mock = pytest.importorskip("simple_jax.mock")
+    from simple_jax import gaussian_power, lognormal_field as lf
+    config = dict(load_config("rsd_full"), seed_lognormal=1, out_dir=str(tmp_path), outfile_prefix="t")
+    plain = mock.LognormalIntensityMock(config)
+    plain.run_lognormal_simulation()
+    lim = mock.LognormalIntensityMock(config)
+    lim.run_lognormal_simulation(output_velocity=True, output_matter=True)
+
+    # the grids only on request, and the same catalog with or without them
+    assert plain.matter_mesh is None and plain.velocity_mesh is None
+    for key in ["Position", "Velocity"]:
+        np.testing.assert_array_equal(lim.cat[key], plain.cat[key], err_msg=key)
+    # the velocity grid is the one lognormal_field makes from the matter grid
+    # (with the config's f(k) and SIMPLE's aH), and each galaxy has the
+    # velocity of its cell (all but those that float32 rounds onto a cell edge)
+    shape, box = lf.grid(list(lim.box), max(lim.N_mesh))
+    factor = lf.velocity_factor(*np.loadtxt(config["f_growth_filename"], unpack=True)[:2],
+                                backends.lognormal_aH(lim.astropy_cosmo, lim.z_mid), shape, box)
+    v = lf.velocity_field(lf.velocity_modes(lim.matter_mesh, factor, box), shape, box)
+    np.testing.assert_array_equal(lim.velocity_mesh.to_value(u.km / u.s), v)
+    x = lim.cat["Position"].to_value(lim.Mpch)
+    cell = tuple(np.minimum(x // (box[0] / shape[0]), np.array(shape) - 1).astype(int).T)
+    same = np.all(lim.cat["Velocity"].value == np.asarray(v)[cell].astype(np.float32), axis=1)
+    assert same.mean() > 0.999
+    assert lim.matter_mesh.shape == shape and lim.matter_mesh.min() > -1  # a lognormal delta_m
+    assert abs(lim.matter_mesh.mean()) < 0.01 and lim.matter_mesh.std() > 0.1
+
+    # the files, as HDF5 with units: the grids in out_dir/lognormal/, the tables in out_dir/inputs/
+    k_in, P_in = np.loadtxt(config["input_pk_filename"], unpack=True)[:2]
+    (r, xi), pkG, mpkG = gaussian_power.gaussian_power_tables(k_in, P_in, config["bias"])
+    expected = {"lognormal/t_density_lognormal_rlz0.h5": {"L_box": (box, "Mpc / littleh"),
+                                                          "matter_mesh": (lim.matter_mesh, "")},
+                "lognormal/t_velocity_lognormal_rlz0.h5": {"L_box": (box, "Mpc / littleh"),
+                                                           "velocity_mesh": (v, "km / s")},
+                "inputs/t_Rh_xi.h5": {"r": (r, "Mpc / littleh"), "xi": (xi, "")},
+                "inputs/t_pkG.h5": {"k": (pkG[0], "littleh / Mpc"), "P_G": (pkG[1], "Mpc3 / littleh3")},
+                "inputs/t_mpkG.h5": {"k": (mpkG[0], "littleh / Mpc"), "P_G": (mpkG[1], "Mpc3 / littleh3")}}
+    for name, datasets in expected.items():
+        with h5py.File(tmp_path / name, "r") as f:
+            assert sorted(f) == sorted(datasets), name
+            for key, (value, unit) in datasets.items():
+                np.testing.assert_array_equal(f[key][()], value, err_msg=name + key)
+                assert f[key].attrs["unit"] == unit
+    np.testing.assert_array_equal(lim.pkG, pkG)
+
+    # without RSD, output_matter alone gives the matter grid, and no velocity grid
+    real = mock.LognormalIntensityMock(dict(load_config("realspace_unsmoothed"), seed_lognormal=1,
+                                            out_dir=str(tmp_path)))
+    real.run_lognormal_simulation(output_matter=True)
+    assert real.velocity_mesh is None and real.matter_mesh.min() > -1
+    assert (tmp_path / "lognormal" / "example_density_lognormal_rlz0.h5").exists()
+
+
+def test_partial_run(tmp_path):
+    mock = pytest.importorskip("simple_jax.mock")
+    spec = importlib.util.spec_from_file_location(
+        "partial_run", os.path.join(backends.REPOSITORY_DIR, "examples", "partial_run.py"))
+    example = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(example)
+    config = dict(load_config("rsd_full"), seed_lognormal=1)
+    lim = example.partial_run(config, str(tmp_path))
+
+    # only the catalog and the intensity mesh were made
+    assert lim.n_gal_mesh is None and lim.noise_mesh is None and lim.matter_mesh is None
+    assert sorted(lim.cat) == sorted(["Position", "Velocity", "luminosity", "cosmo_redshift",
+                                      "RSD_Position", "RSD_redshift", "flux", "RSD_indices", "detected"])
+    # the intensity mesh of the pure steps on this catalog
+    expected = lim.run_from_catalog(lim.cat["Position"].value, lim.cat["luminosity"].value, seed=1,
+                                    velocity=lim.cat["Velocity"].value)
+    np.testing.assert_array_equal(lim.intensity_mesh.value, expected["intensity_mesh"])
+
+    # its files: the catalog columns, the inputs with the intensity mesh, and the velocity grid
+    new = mock.LognormalIntensityMock.from_file(str(tmp_path / "lognormal" / "rsd" / "example_lim_instance.h5"),
+                                                str(tmp_path / "lognormal" / "example_catalog.h5"))
+    assert new.n_gal_mesh is None and new.noise_mesh is None
+    np.testing.assert_array_equal(new.intensity_mesh, lim.intensity_mesh)
+    assert sorted(new.cat) == ["Position", "Velocity", "luminosity"]
+    for key in new.cat:  # positions via Mpc (see simple_jax.files)
+        assert_close(new.cat[key].value, lim.cat[key].value, 1e-15, key)
+    with h5py.File(tmp_path / "lognormal" / "example_velocity_lognormal_rlz0.h5", "r") as f:
+        np.testing.assert_array_equal(f["velocity_mesh"][()], lim.velocity_mesh.value)
+
+
+def test_partial_run_single_redshift(tmp_path):
+    """The example takes single_redshift from the config, as run(): every
+    galaxy at z_mid (validation config single_redshift, seed 1)."""
+    pytest.importorskip("simple_jax.mock")
+    spec = importlib.util.spec_from_file_location(
+        "partial_run", os.path.join(backends.REPOSITORY_DIR, "examples", "partial_run.py"))
+    example = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(example)
+    lim = example.partial_run(dict(load_config("single_redshift"), seed_lognormal=1), str(tmp_path))
+    # z_mid to float32 rounding (along the axis z changes far more than that)
+    np.testing.assert_allclose(lim.cat["cosmo_redshift"], lim.z_mid, rtol=1e-6)
