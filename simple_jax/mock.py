@@ -99,6 +99,16 @@ are the approximations here, see N_LF and N_Z for their accuracy. A function
 of z is called with one redshift at a time and must return a quantity, as
 SIMPLE's limit_ngal(z). verbose is accepted, but simple-jax prints nothing.
 
+Precision (Maja's decision of 2026-11-02, step P16): the meshes, their
+Fourier transforms, the positions and velocities and P(k) on the grid are
+float32; the other catalog columns, the tables, the means and the binned
+k, P0 and P2 are float64. jax_enable_x64 stays on (set by every module), so
+that the float64 parts can be computed in JAX. float32 holds numbers down to
+1.2e-38, and XLA sets smaller ones to 0 (numpy, as in SIMPLE, keeps them),
+but an I_nu map in erg/s/cm^2/arcsec^2/Hz is about 1e-34. So the JAX steps
+work on intensity meshes in self.mesh_unit, Jy/sr for I_nu (about 1) and
+self.unit otherwise, and to_mesh and from_mesh convert them in numpy.
+
 Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3,
 velocities in km/s, luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in 1/Mpc^3, and the
 intensity (and the noise) in self.unit: erg/s/cm^2/arcsec^2/AA (I_UNIT) for
@@ -120,7 +130,7 @@ from simple_jax import (catalog, cosmology, gaussian_power, linear_power, lognor
                         mean_intensity, noise, painting, power_spectrum, prepare, selection,
                         smoothing, tools)
 
-jax.config.update("jax_enable_x64", True)  # float64 everywhere
+jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
 
 I_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.AA)
@@ -340,6 +350,10 @@ class LognormalIntensityMock:
             self.nu_0, self.unit = nu_0, u.uK
         else:
             self.unit = I_UNIT if self.lambda_0 is not None else I_NU_UNIT
+        # the unit of the float32 intensity meshes of the JAX steps (see Precision
+        # in the module docstring), and its value in self.unit
+        self.mesh_unit = u.Jy / u.sr if self.unit == I_NU_UNIT else self.unit
+        self.mesh_scale = float(self.mesh_unit.to(self.unit))
 
         # smoothing lengths in Mpc/h (0: no smoothing), the LOS width from
         # dlambda if the line is given by lambda_0, else from dnu
@@ -453,9 +467,11 @@ class LognormalIntensityMock:
         cell and detection, with velocities their RSD position and redshift,
         and with RSD their RSD cell. The
         seed is needed only for a detection probability (selection_function)."""
-        results = {"Position": jnp.asarray(position, dtype=float), "luminosity": luminosity}
+        # positions and velocities kept in float32, as the generator makes
+        # them; the steps below compute in float64
+        results = {"Position": jnp.asarray(position, jnp.float32), "luminosity": luminosity}
         if velocity is not None:
-            results["Velocity"] = jnp.asarray(velocity, dtype=float)
+            results["Velocity"] = jnp.asarray(velocity, jnp.float32)
         results.update(self.redshifts(position, velocity, self.single_redshift))
         results["flux"] = catalog.flux(luminosity, results["cosmo_redshift"], self.cosmo)
         results["realspace_indices"] = self.cells(position)
@@ -491,10 +507,19 @@ class LognormalIntensityMock:
         return {"all": 1.0, "detected": detected, "undetected": 1 - detected}[
             self.galaxy_selection[tracer]] * cat.get("real", True)
 
+    def to_mesh(self, I):
+        """The intensity mesh I (self.unit) as a JAX mesh in self.mesh_unit,
+        converted in numpy (float64), which keeps numbers below 1.2e-38."""
+        return jnp.asarray(np.asarray(I, np.float64) / self.mesh_scale, jnp.float32)
+
+    def from_mesh(self, I):
+        """The JAX intensity mesh I (self.mesh_unit) as a float32 numpy mesh in self.unit."""
+        return (np.asarray(I, np.float64) * self.mesh_scale).astype(np.float32)
+
     def intensity_map(self, cat, indices):
-        """Step 3: the smoothed intensity mesh (self.unit) of the catalog's
+        """Step 3: the smoothed intensity mesh (self.mesh_unit) of the catalog's
         galaxies in the intensity map, painted in the cells `indices`."""
-        I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell)
+        I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell) / self.mesh_scale
         return paint_and_smooth(indices, self.selected(cat, "intensity") * I,
                                 self.N_mesh, self.box, self.s_par, self.s_perp, self.tophat)
 
@@ -505,11 +530,12 @@ class LognormalIntensityMock:
 
     def means(self, I):
         """Step 4: I_mean in self.unit, the mean over the slices of the expected
-        intensity (with a min_flux mesh the mean of the intensity mesh I), and
+        intensity (with a min_flux mesh the mean of the intensity mesh I, in
+        self.mesh_unit), and
         the expected n_bar (1/Mpc^3) of each slice."""
         z = self.slice_redshifts()
         if self.S_lim_mesh is not None:
-            return jnp.mean(I), self.mesh_n_bar(z)
+            return jnp.mean(I, dtype=jnp.float64) * self.mesh_scale, self.mesh_n_bar(z)  # summed in float64
         S_lim = self.flux_limit(z)
         rho_L = mean_intensity.luminosity_density(z, self.galaxy_selection["intensity"],
                                                   self.lf, self.cosmo, S_lim)  # erg/s/Mpc^3
@@ -548,10 +574,10 @@ class LognormalIntensityMock:
         mesh (self.unit) are drawn with `seed` unless given, and so are the
         detections with a detection probability.
         Returns a dictionary: the catalog() entries, as numpy arrays of N
-        rows (the steps run on the padded catalog, see padded), and, as JAX
-        arrays, intensity_mesh (self.unit, smoothed, without noise),
-        noise_mesh (self.unit; 0 without noise), n_gal_mesh (1/Mpc^3),
-        mean_intensity (self.unit), k and <tracer>_P0, _P2. simple_jax.files saves it in SIMPLE's file format. run() does the same
+        rows (the steps run on the padded catalog, see padded), the numpy
+        meshes intensity_mesh (self.unit, smoothed, without noise) and
+        noise_mesh (self.unit; 0 without noise), mean_intensity (a float in
+        self.unit), and, as JAX arrays, n_gal_mesh (1/Mpc^3), k and <tracer>_P0, _P2. simple_jax.files saves it in SIMPLE's file format. run() does the same
         with SIMPLE's step methods."""
         if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None
                              or self.p_table is not None):
@@ -569,12 +595,13 @@ class LognormalIntensityMock:
         I = self.intensity_map(results, self.indices(results))
         n_gal = self.galaxy_map(results, self.indices(results))
         I_mean, n_bar = self.means(I)
-        noise_I = self.noise_cube(seed, I_mean) if noise_mesh is None else noise_mesh / I_mean
+        I_mean = float(I_mean)  # self.unit; numpy then keeps the noise in self.unit (see to_mesh)
+        noise_I = self.noise_cube(seed, I_mean) if noise_mesh is None else np.asarray(noise_mesh) / I_mean
         results = {key: np.asarray(value)[:N] for key, value in results.items() if key != "real"}
-        results.update(intensity_mesh=I, noise_mesh=noise_I * I_mean, n_gal_mesh=n_gal,
-                       mean_intensity=I_mean)
-        results.update(power_spectra(I, n_gal, noise_I, I_mean, n_bar, self.mask, self.box,
-                                     self.kmin, self.kmax, self.nkbin, self.tracers, self.sky_R))
+        results.update(intensity_mesh=self.from_mesh(I), noise_mesh=np.asarray(noise_I) * np.float32(I_mean),
+                       n_gal_mesh=n_gal, mean_intensity=I_mean)
+        results.update(power_spectra(I, n_gal, noise_I, I_mean / self.mesh_scale, n_bar, self.mask,
+                                     self.box, self.kmin, self.kmax, self.nkbin, self.tracers, self.sky_R))
         return results
 
     def multipoles(self, intensity_mesh, n_gal_mesh, noise_mesh=0.0, tracers=None):
@@ -582,8 +609,10 @@ class LognormalIntensityMock:
         simple_jax.files.from_file loads: k and <tracer>_P0, _P2 of each
         tracer in `tracers` (default: those in run_pk). The intensity and
         noise meshes are in self.unit, n_gal in 1/Mpc^3."""
-        I_mean, n_bar = self.means(jnp.asarray(intensity_mesh))
-        return power_spectra(intensity_mesh, n_gal_mesh, noise_mesh / I_mean, I_mean, n_bar,
+        I = self.to_mesh(intensity_mesh)
+        I_mean, n_bar = self.means(I)
+        I_mean = float(I_mean)
+        return power_spectra(I, n_gal_mesh, np.asarray(noise_mesh) / I_mean, I_mean / self.mesh_scale, n_bar,
                              self.mask, self.box, self.kmin, self.kmax, self.nkbin,
                              self.tracers if tracers is None else tuple(tracers), self.sky_R)
 
@@ -673,7 +702,7 @@ class LognormalIntensityMock:
     def mean_intensity(self):
         """The mean intensity I_mean of the maps (step 4), a quantity in self.unit."""
         I = 0.0 if self.intensity_mesh is None else self.intensity_mesh.to_value(self.unit)
-        return float(self.means(jnp.asarray(I))[0]) * self.unit
+        return float(self.means(self.to_mesh(I))[0]) * self.unit
 
     def run_lognormal_simulation(self, output_velocity=False, output_matter=False):
         """The lognormal catalog of the JAX generator for seed_lognormal, with
@@ -774,7 +803,7 @@ class LognormalIntensityMock:
         default RSD_Position with RSD, else Position), in self.intensity_mesh."""
         position = position or ("RSD_Position" if self.RSD else "Position")
         cat = self.padded(self.cat, [position, "luminosity", "cosmo_redshift", "detected"])
-        self.intensity_mesh = np.asarray(self.intensity_map(cat, self.cells(cat[position]))) * self.unit
+        self.intensity_mesh = self.from_mesh(self.intensity_map(cat, self.cells(cat[position]))) * self.unit
         return self.intensity_mesh
 
     def paint_galaxy_mesh(self, position=None):
@@ -788,7 +817,7 @@ class LognormalIntensityMock:
     def get_intensity_noise_cube(self):
         """The pixel noise, drawn with seed_lognormal, in self.noise_mesh (None without sigma_noise)."""
         if self.sigma_noise is not None:
-            I_mean = self.mean_intensity.to_value(self.unit)
+            I_mean = float(self.mean_intensity.to_value(self.unit))  # float keeps the noise float32
             noise_I = self.noise_cube(self.seed_lognormal, I_mean)  # in units of I_mean
             self.noise_mesh = np.asarray(noise_I) * I_mean * self.unit
 

@@ -13,8 +13,13 @@ dump_intermediates.patch), for two grids:
 Both use config 1's P_G tables (references/generator_tables_realspace_unsmoothed.h5:
 galaxies with b = 1.5, from example_pk.dat at z = 2.2245, and matter). The
 deterministic steps (G~ to G to delta, the P_G spline, the matter modes) are
-compared with the C++ to 1e-12; the random modes are tested by their symmetries
-and statistics, on the C++ modes and on the JAX ones.
+compared with the C++; the random modes are tested by their symmetries and
+statistics, on the C++ modes and on the JAX ones. The JAX grids are float32
+(step P16), so the JAX code is tested to TOL32 = 1e-5, of the scale each test
+states; the largest deviations measured are 2.5e-6 (the rfftn's Hermitian
+symmetry, cubic grid), 1.3e-6 (delta from the C++ modes, relative to
+1 + delta) and 1.8e-7 (the matter-galaxy link). The C++ against itself and
+its float64 spline values stay at TOL = 1e-12.
 
 Finding: for an odd number of cells n along x or y, the C++ code gives the
 modes with index (n - 1)/2 the frequency -(n + 1)/2 instead of (n - 1)/2
@@ -44,7 +49,8 @@ lf = pytest.importorskip("simple_jax.lognormal_field")  # skips the module if ja
 pytestmark = pytest.mark.fast
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOL = 1e-12  # float64 FFTs
+TOL = 1e-12  # float64: the C++ against itself and the spline
+TOL32 = 1e-5  # the JAX float32 grids (see the top)
 SEEDS = range(50)  # for the ensemble tests of the JAX code
 
 
@@ -149,7 +155,7 @@ def test_modes_symmetry(code, grid):
     for G in modes(code, grid):
         if G is None:
             continue
-        tol = 0 if code == "cpp" else TOL * np.sqrt(np.mean(np.abs(G)**2))
+        tol = 0 if code == "cpp" else TOL32 * np.sqrt(np.mean(np.abs(G)**2))
         assert G[0, 0, 0] == 0
         p = G[:, :, planes(shape)]
         assert np.max(np.abs(p - np.conj(partner(p)))) <= tol
@@ -168,7 +174,8 @@ def test_matter_galaxy_link(code, grid):
     shape, _, P_g, P_m, _ = setup(grid)
     G_g, G_m = modes(code, grid)
     on = (P_g > 0) & (cpp_k_correct(shape) if code == "cpp" else True)
-    assert np.allclose(G_m[on], G_g[on] * np.sqrt(P_m[on] / P_g[on]), rtol=TOL, atol=0)
+    assert np.allclose(G_m[on], G_g[on] * np.sqrt(P_m[on] / P_g[on]), rtol=TOL if code == "cpp" else TOL32,
+                       atol=0)
 
 
 def test_cpp_k_on_odd_axes():
@@ -193,7 +200,7 @@ def test_density_from_cpp_modes(grid, tracer):
     G = ref["modes_" + tracer] if tracer == "g" or grid == "odd" else ref["modes_g"] * np.sqrt(
         np.divide(P_m, P_g, out=np.zeros(P_g.shape), where=P_g > 0))
     delta = np.asarray(lf.lognormal(lf.gaussian_field(G, shape, box)))
-    assert np.allclose(1 + delta, 1 + ref["delta_" + tracer], rtol=TOL, atol=0)
+    assert np.allclose(1 + delta, 1 + ref["delta_" + tracer], rtol=TOL32, atol=0)
 
 
 @pytest.mark.parametrize("code, grid, n_seeds", [("cpp", "cubic", 1), ("jax", "cubic", 1), ("jax", "odd", 20)])
@@ -248,13 +255,14 @@ def test_grid_variance():
 
 
 def test_lognormal_transform():
-    """ln(1 + delta) = G - sigma^2/2 cell by cell, with sigma^2 the variance of
-    this G, so 1 + delta is lognormal since G is Gaussian (no separate PDF
-    test); and the grid mean of delta is 0 within its scatter over 50 seeds
-    (t test)."""
+    """delta = exp(G - sigma^2/2) - 1 cell by cell, with sigma^2 the variance
+    of this G, so 1 + delta is lognormal since G is Gaussian (no separate PDF
+    test), to TOL32 (1 + |delta|): delta is float32 (measured: at most 1.5e-7);
+    and the grid mean of delta is 0 within its scatter over 50 seeds (t test)."""
     shape, box, P_g, P_m, _ = setup("cubic")
-    G = lf.gaussian_field(lf.gaussian_modes(0, shape, box, P_g, P_m)[0], shape, box)
-    assert np.allclose(np.log1p(lf.lognormal(G)), G - np.var(G) / 2, rtol=0, atol=TOL)
+    G = lf.gaussian_field(lf.gaussian_modes(0, shape, box, P_g, P_m)[0], shape, box)  # float32
+    G64 = np.asarray(G, float)
+    assert np.allclose(lf.lognormal(G), np.expm1(G64 - np.var(G64) / 2), rtol=TOL32, atol=TOL32)
     assert sps.ttest_1samp(jax_ensemble()["mean"], 0).pvalue >= stats.ALPHA
 
 

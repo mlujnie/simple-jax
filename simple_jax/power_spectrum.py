@@ -16,15 +16,19 @@ with 0 < k_z < k_N stands for itself and -k and gets weight 2; on the k_z = 0
 and k_z = k_N planes both k and -k are stored, so each gets weight 1. This is SIMPLE b7dbdf2's get_kspec_cython
 (simple/tools.pyx, which comes from https://github.com/cblakeastro/intensitypower),
 half_grid_weights and bin_scipy (simple/tools_python.py) and Pk_multipoles
-(simple/simple.py), in float64; bin_Pk_2d and bin_Pk_mu are those of SIMPLE
+(simple/simple.py); bin_Pk_2d and bin_Pk_mu are those of SIMPLE
 a064a48 (simple/tools_python.py, with the half-grid weights of SIMPLE #12).
+
+Precision: the Fourier transforms and P(k) on the grid are float32 (as
+SIMPLE's pmesh fields); the k grid, mu, the weights and the sums over the
+bins are float64, so the bins and their means are those of float64 k.
 
 All k are in h/Mpc, lengths in Mpc/h and power spectra in (Mpc/h)^3.
 """
 import jax
 import numpy as np
 
-jax.config.update("jax_enable_x64", True)  # float64 everywhere
+jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
 
 
@@ -78,8 +82,10 @@ def bin_sums(w, *bins):
 
     def sums(values):
         # modes with no weight are left out, so a nan or inf there does not
-        # enter a sum (0 * nan = nan), as scipy leaves out values outside the bins
-        weighted = jnp.where(w > 0, w * values, 0.0)
+        # enter a sum (0 * nan = nan), as scipy leaves out values outside the bins;
+        # summed in float64 also for float32 values, as numpy's bincount in
+        # scipy's binned_statistic
+        weighted = jnp.where(w > 0, w * jnp.asarray(values, jnp.float64), 0.0)
         return jnp.bincount(flat.ravel(), weighted.ravel(), length=int(np.prod(shape))).reshape(shape)
     return sums
 
@@ -117,10 +123,11 @@ def bin_Pk_mu(P, k, mu, w, k_bins, mu_bins):
 
 def power(delta_1, delta_2, box_size):
     """P(k) = V Re[delta~_1(k) delta~_2(k)^*] on the rfft half grid of the real
-    fields delta_1 and delta_2 (an auto power spectrum if delta_2 is None)."""
-    V = np.prod(box_size)
-    t1 = jnp.fft.rfftn(jnp.asarray(delta_1)) / delta_1.size
-    t2 = t1 if delta_2 is None else jnp.fft.rfftn(jnp.asarray(delta_2)) / delta_2.size
+    fields delta_1 and delta_2 (an auto power spectrum if delta_2 is None),
+    in float32 (the fields are rounded to float32)."""
+    V = float(np.prod(box_size))  # a Python float, which keeps the float32 of the fields
+    t1 = jnp.fft.rfftn(jnp.asarray(delta_1, jnp.float32)) / delta_1.size
+    t2 = t1 if delta_2 is None else jnp.fft.rfftn(jnp.asarray(delta_2, jnp.float32)) / delta_2.size
     return V * jnp.real(t1 * jnp.conj(t2))
 
 

@@ -12,7 +12,9 @@ SIMPLE's step methods, run(), its files, from_file and the deprecated names
 * test_run: run() of rsd_full from seed_lognormal = 1 (generator, catalog
   steps, drawn noise) makes the catalog of backends.jax_catalog with the
   config's inputs exactly and gives the P(k) of backends.run_jax, which
-  calls the pure steps on that catalog, to 1e-12; it writes SIMPLE's files
+  calls the pure steps on that catalog, to 1e-6 of the largest |P| (run()
+  keeps the drawn noise mesh in self.unit, as float32 since step P16, and
+  divides it by I_mean again: 2.8e-7 measured); it writes SIMPLE's files
   in out_dir's layout, and from_file of them gives the catalog, the meshes
   and the same P(k). (Painting the loaded catalog again is not exact: its
   positions come back 1e-16 off, see simple_jax.files, which moves a galaxy
@@ -133,7 +135,7 @@ def test_run(tmp_path):
     np.testing.assert_array_equal(lim.cat["Velocity"].to_value(u.km / u.s), v)
     np.testing.assert_array_equal(P["k"], expected["k"])
     for key in [tracer + P for tracer in lim.tracers for P in ["_P0", "_P2"]]:
-        assert_close(P[key], expected[key], 1e-12, key)
+        assert_close(P[key], expected[key], 1e-6, key)  # float32 noise mesh, see the top
 
     # SIMPLE's files in out_dir: lognormal/rsd/<prefix>_lim_instance.h5, the
     # catalog lognormal/<prefix>_lognormal_rlz0.h5 and the P(k) pk/rsd/<prefix>_pk.h5

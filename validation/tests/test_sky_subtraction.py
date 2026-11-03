@@ -66,8 +66,9 @@ simple_jax.cosmology; the mask read from config 2's file), each where it is
 installed. SIMPLE's meshes are float32: |I~_SIMPLE - I~_expected| is at most
 4.5e-5 of the rms of |I~| in these cases, so the test uses 2e-4, as
 test_smoothing. An R too large by 0.1% gives 3.0e-3, and by 0.03% gives
-9.1e-4. The JAX meshes are float64 and differ by at most 1.7e-13, so the
-JAX test uses 1e-12.
+9.1e-4. The JAX meshes are float32 too (step P16; as float64 they differed
+by at most 1.7e-13) and differ by at most 5.7e-5, so the JAX test also uses
+2e-4.
 """
 import astropy.units as u
 import h5py
@@ -84,7 +85,7 @@ N, BOX = 64, 512  # cells per side, Mpc/h
 # Footprint radius: R = 20 Mpc/h at z = 2.22, so that D < 0 from
 # k_perp = 3.83 / R = 0.19 h/Mpc to 7.02 / R = 0.35 h/Mpc, below k_N = 0.39 h/Mpc.
 FOOTPRINT = 18.076 * u.arcmin
-TOL = {"simple": 2e-4, "jax": 1e-12}  # of the rms of |I~|; SIMPLE's meshes are float32
+TOL = {"simple": 2e-4, "jax": 2e-4}  # of the rms of |I~|; both codes' meshes are float32
 # config 2 is config 1 (64^3 cells, 512 Mpc/h, z = 2.22) with a mask
 CONFIGS = {False: "realspace_unsmoothed", True: "realspace_masked"}
 

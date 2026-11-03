@@ -5,8 +5,10 @@ sky_subtraction_factor, removed_modes, convolve_window, get_3d_pk_model and
 the noise (white_noise_through_window, get_intensity_noise, get_cross_noise,
 the shot noise per slice and the n_gal shot noise of get_n_gal_model)
 (simple/pk_3d_model.py, SIMPLE 5b792a5), as pure functions on the rfft half
-grid, in float64. For the fields divided by their mean (k in h/Mpc, lengths
-in Mpc/h, P in (Mpc/h)^3):
+grid. The factors on the grid (P_m, D, ...) are computed in float64, the
+window convolutions (FFTs) in float32, as SIMPLE's pmesh fields, and the
+binned sums in float64 (simple_jax.power_spectrum). For the fields divided
+by their mean (k in h/Mpc, lengths in Mpc/h, P in (Mpc/h)^3):
 
     P_m(k, mu)  = b^2 P_lin(k), or (b + f(k) mu^2)^2 P_lin(k) with RSD (Kaiser),
     P_X(k)      = P_m(k) T_X(k), 0 in the modes the estimator removes,
@@ -52,7 +54,7 @@ import jax
 
 from simple_jax import smoothing
 
-jax.config.update("jax_enable_x64", True)  # float64 everywhere
+jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
 
 
@@ -102,11 +104,12 @@ def convolve_window(P, W1, W2=None):
     axis) convolved with the windows W1 and W2 (meshes; W2 = W1 if None): the
     correlation function xi(r) is multiplied by the mean over x of
     W1(x + r) W2(x) and transformed back (SIMPLE paper,
-    Eqs. 11 and 13). With W1 = W2 = 1 this returns P. SIMPLE does this with
-    pmesh in float32; the result is the same up to that rounding."""
+    Eqs. 11 and 13). With W1 = W2 = 1 this returns P. In float32 (P and
+    the windows are rounded to float32), as SIMPLE does it with pmesh."""
     shape = jnp.shape(W1)
+    P, W1 = jnp.asarray(P, jnp.float32), jnp.asarray(W1, jnp.float32)
     W1_tilde = jnp.fft.rfftn(W1)
-    W2_tilde = W1_tilde if W2 is None else jnp.fft.rfftn(W2)
+    W2_tilde = W1_tilde if W2 is None else jnp.fft.rfftn(jnp.asarray(W2, jnp.float32))
     # mean over x of W1(x + r) W2(x)
     window_correlation = jnp.fft.irfftn(W1_tilde * jnp.conj(W2_tilde), s=shape) / jnp.size(W1)
     P = jnp.broadcast_to(P, W1_tilde.shape)
@@ -134,8 +137,9 @@ def white_noise_through_window(W, a2):
                [2 Re(tilde(W a^2) conj(tilde(W))) - mean_perp(a^2) |tilde(W)|^2](k_perp),
 
     tilde the 2D Fourier transform of a slice divided by its number of cells.
-    For noise that is not smoothed, like the pixel noise."""
-    a2 = jnp.broadcast_to(a2, jnp.shape(W))
+    For noise that is not smoothed, like the pixel noise. In float32."""
+    W = jnp.asarray(W, jnp.float32)
+    a2 = jnp.broadcast_to(jnp.asarray(a2, jnp.float32), jnp.shape(W))
     n_perp = W.shape[1] * W.shape[2]
     W_tilde = jnp.fft.rfft2(W) / n_perp  # each slice, on the k_perp half grid
     Wa2_tilde = jnp.fft.rfft2(W * a2) / n_perp

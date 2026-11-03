@@ -1,8 +1,9 @@
 """Preparation of the intensity and galaxy meshes for the power spectrum in
 JAX, as SIMPLE cda6b27's get_sky_background, _get_prepared_intensity_mesh and
-_get_prepared_n_gal_mesh (simple/simple.py), in float64. The functions return
-the prepared real fields; their Fourier transforms are taken in
-power_spectrum.multipoles.
+_get_prepared_n_gal_mesh (simple/simple.py). The prepared maps are float32;
+the intensity is prepared in float32, n_gal / n_bar - 1 in float64. The
+functions return the prepared real fields; their Fourier transforms are taken
+in power_spectrum.multipoles.
 
 The intensity map I (painted and smoothed, without noise) is prepared in
 SIMPLE's order, with I_mean the mean intensity, n the pixel noise in units of
@@ -28,7 +29,7 @@ import jax
 
 from simple_jax import cosmology, smoothing
 
-jax.config.update("jax_enable_x64", True)  # float64 everywhere
+jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
 
 
@@ -51,18 +52,21 @@ def prepared_intensity(intensity, mean_intensity, box_size, noise=None, mask=Non
     """Steps 1-5 above: intensity and mean_intensity in the same unit, noise
     in units of mean_intensity, box_size in Mpc/h and sky_R the sky radius
     R in Mpc/h (None for no sky subtraction)."""
-    m = jnp.asarray(intensity) / mean_intensity  # 1
-    n = 0.0 if noise is None else jnp.asarray(noise)
+    m = jnp.asarray(intensity, jnp.float32) / jnp.asarray(mean_intensity, jnp.float32)  # 1
+    n = 0.0 if noise is None else jnp.asarray(noise, jnp.float32)
     if sky_R is not None:
         m = m - sky_background(m + n, box_size, sky_R)  # 2
     m = m + n  # 3
     m = m - jnp.mean(m, axis=(1, 2), keepdims=True)  # 4
-    return m if mask is None else m * mask  # 5
+    return m if mask is None else m * jnp.asarray(mask, jnp.float32)  # 5
 
 
 def prepared_n_gal(n_gal, n_bar, mask=None):
     """W (n_gal / n_bar - 1), 0 where not finite, with n_bar one density per
     slice along the line of sight, in the unit of n_gal."""
-    delta = jnp.asarray(n_gal) / jnp.asarray(n_bar)[:, None, None] - 1
-    delta = jnp.where(jnp.isfinite(delta), delta, 0.0)
-    return delta if mask is None else delta * mask
+    # n_gal / n_bar - 1 in float64, then rounded to float32 (as SIMPLE): in
+    # float32 the rounding of n_bar would shift each slice by a constant of
+    # up to 6e-8, which the mask spreads to low k
+    delta = jnp.asarray(n_gal, jnp.float64) / jnp.asarray(n_bar)[:, None, None] - 1
+    delta = jnp.where(jnp.isfinite(delta), delta, 0.0).astype(jnp.float32)
+    return delta if mask is None else delta * jnp.asarray(mask, jnp.float32)

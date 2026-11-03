@@ -149,32 +149,36 @@ re-opened for this page.
   project files `linear-power/omega_k_and_sigma8.py` (+ `_out.txt`),
   `linear-power/compare_compute_pk.py`.
 
-### 6. float64 meshes, FFTs and k
+### 6. float32 meshes and FFTs, float64 k and tables
 
-* **What.** simple-jax computes everything in float64: every JAX module
-  turns on `jax_enable_x64` when it is imported (the table modules use
-  numpy in float64). SIMPLE casts its meshes to float32 pmesh fields
-  (`make_map`), sums D_min + x in float32 for the redshifts, and computes
-  the cell size L/n of the k grid in float32 (`get_kspec_cython` takes the
-  box lengths as C floats, `simple/tools.pyx:545`). The generator's
-  positions and velocities stay float32 in both, as lognormal_galaxies
-  writes them.
-* **Why.** float64 first, to validate the port at float32 rounding; float32
-  meshes and FFTs are planned (Maja's decision, 2026-11-02, step P16).
+* **What.** Since step P16 (Maja's decision, 2026-11-02), the meshes, their
+  FFTs, the generator's fields, the positions and velocities and P(k) on
+  the grid are float32, as in SIMPLE; the k grid, the binned sums, the
+  tables and integrals and the other catalog columns are float64, as is
+  the generator's Poisson inversion. Every JAX module turns on
+  `jax_enable_x64` when it is imported, for the float64 parts. SIMPLE
+  sums D_min + x in float32 for the redshifts, and computes the cell size
+  L/n of the k grid in float32 (`get_kspec_cython` takes the box lengths
+  as C floats, `simple/tools.pyx:545`). XLA sets float32 numbers below
+  1.2e-38 to 0, where numpy keeps them, so the JAX steps work on I_nu
+  meshes in Jy/sr (about 1; SIMPLE's erg/s/cm²/arcsec²/Hz is about
+  1e-34), converted from and to SIMPLE's unit in numpy (`to_mesh`,
+  `from_mesh`); the meshes they return are in SIMPLE's unit.
+* **Why.** Memory and speed of the large meshes (the plan's step P16); the
+  port was first validated in float64.
 * **Size.** On the injected catalog of `validation/references/injection.h5`,
-  JAX and SIMPLE agree to at most 9.6e-7 of the largest value in the meshes
-  and P(k) (the maximum over `realspace_paper_small_all`, `_detected` and
-  `_undetected`), and per galaxy to 2.3e-7 relative in z and 5.5e-7 in
-  flux. SIMPLE's float32 sum moves z by 5.6e-7 (absolute). k agrees to
-  about 1e-16 where L/n is exact in float32 (512/64, 622/311) and differs
-  by up to about 3e-8 relative where it is not (e.g. 512/31). The global
-  switch also turns float64
-  on for the user's own JAX code in the same Python, which is slow on many
-  GPUs.
-* **Source.** simple-jax #50, #56; `simple_jax/power_spectrum.py`
-  (`k_grid`); project files `mock-pipeline/diffs_out.txt`,
-  `mock-pipeline/README.md`, `mock-pipeline/review/per_galaxy_out.txt`;
-  master plan, decision 3.
+  JAX and SIMPLE agree to at most 1.0e-6 of the largest value in the
+  meshes and P(k) over all thirteen injection runs (9.6e-7 in float64
+  before P16), and per galaxy to 2.2e-7 relative in z and 4.5e-7 in flux.
+  SIMPLE's float32 sum moves z by 5.6e-7 (absolute). k agrees to about
+  1e-16 where L/n is exact in float32 (512/64, 622/311) and differs by up
+  to about 3e-8 relative where it is not (e.g. 512/31). The global switch
+  also turns float64 on for the user's own JAX code in the same Python,
+  which is slow on many GPUs.
+* **Source.** simple-jax #50, #56 and the P16 pull request;
+  `simple_jax/power_spectrum.py` (`k_grid`); project files
+  `float32/injection_diffs_branch_out.txt`, `mock-pipeline/diffs_out.txt`,
+  `mock-pipeline/review/per_galaxy_out.txt`; master plan, decision 3.
 
 ### 7. Distances and slice redshifts from JAX, not astropy
 
@@ -563,12 +567,13 @@ constructor (`input_dict`, `do_model_shot_noise`, `out_filename`,
 `galaxy_mask`, `intensity_mask`), `from_file`, `get_model`, `get_models`,
 `get_intensity_model`, `get_n_gal_model`, `get_cross_model` and
 `model_shot_noise`, and SIMPLE's output file (step P13). It computes the
-model with `simple_jax.pk_model` in float64; on the stored setups of
+model with `simple_jax.pk_model`, in float64 except the float32 window
+convolutions (P16); on the stored setups of
 `validation/tests/test_model_regression.py` (configs 1, 2, 3 with all
 three selections, top-hat smoothing with the sky-subtracted tracers, a
 min_flux mesh with a detection probability, and RSD) its monopole and
 quadrupole are SIMPLE's to at most 7e-7 of |signal P0| + |noise P0|, which
-is SIMPLE's float32 rounding. It differs from SIMPLE a064a48's class in
+is SIMPLE's float32 rounding (signal 3.7e-7 after P16, 7.0e-7 before). It differs from SIMPLE a064a48's class in
 these ways:
 
 * **`limit_ngal`.** The model uses the flux limit that `limit_ngal` gives,

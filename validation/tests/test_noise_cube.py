@@ -155,18 +155,20 @@ def test_sigma(backend, kind, tmp_path, monkeypatch):
         monkeypatch.setattr(da.random, "normal", lambda loc, scale, size: loc + scale * da.ones(size))
     else:
         jax = pytest.importorskip("jax")
-        monkeypatch.setattr(jax.random, "normal", lambda key, shape: jax.numpy.ones(shape))
+        monkeypatch.setattr(jax.random, "normal", lambda key, shape, dtype: jax.numpy.ones(shape, dtype))
     draw = noise_mock(backend, kind, tmp_path)[0]
     np.testing.assert_allclose(draw(1), expected_sigma(kind), rtol=2e-6, atol=0)
 
 
 def test_jax_key():
     # the JAX cube is drawn with its own key, fold_in(key(seed), NOISE_STAGE),
-    # so that it never repeats the numbers of another random step
+    # so that it never repeats the numbers of another random step; float32
     jax = pytest.importorskip("jax")
     from simple_jax import catalog, noise
     key = jax.random.fold_in(jax.random.key(1), catalog.NOISE_STAGE)
-    assert np.array_equal(noise.noise_cube(1, 2.0, (4, 4, 4)), 2.0 * jax.random.normal(key, (4, 4, 4)))
+    expected = 2.0 * jax.random.normal(key, (4, 4, 4), jax.numpy.float32)
+    assert expected.dtype == jax.numpy.float32
+    assert np.array_equal(noise.noise_cube(1, 2.0, (4, 4, 4)), expected)
 
 
 @pytest.mark.parametrize("backend", BACKENDS)

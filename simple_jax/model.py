@@ -8,8 +8,9 @@ the model of one tracer as SIMPLE's get_intensity_model, get_n_gal_model or
 get_cross_model do: the per-slice means and noise from the luminosity
 function (luminosity_moment), the windows from the masks, then the signal
 and noise on the rfft half grid with simple_jax.pk_model, binned into the
-monopole and quadrupole with simple_jax.power_spectrum.bin_multipoles. All
-in float64, for the fields divided by their mean: k in h/Mpc, P in (Mpc/h)^3.
+monopole and quadrupole with simple_jax.power_spectrum.bin_multipoles, for
+the fields divided by their mean: k in h/Mpc, P in (Mpc/h)^3. The window
+convolutions are float32 and the rest float64, see simple_jax.pk_model.
 
 get_model and get_models write each tracer to out_filename (HDF5) as SIMPLE
 does: the group <tracer> with monopole, quadrupole (signal plus noise),

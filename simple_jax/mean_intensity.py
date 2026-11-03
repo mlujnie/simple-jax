@@ -49,7 +49,7 @@ import numpy as np
 
 from simple_jax import cosmology
 
-jax.config.update("jax_enable_x64", True)  # float64 everywhere
+jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
 
 MPC_CM = u.Mpc.to(u.cm)  # one Mpc in cm

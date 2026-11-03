@@ -59,7 +59,9 @@ case below), and 4.8e-5 for the sky-background top-hat, so the test uses
 on the wrong axis, the top-hat's |sinc| or a top-hat twice as wide.
 Smoothing lengths too large by 0.1% give 1.9e-3 or more, and by 0.03% give
 5.7e-4 or more; a top-hat radius R too large by 0.1% gives 3.0e-3. The JAX
-code is in float64, deviates by at most 5.4e-14 and is tested to 1e-10.
+code smooths in float32 too (step P16; in float64 before, it deviated by at
+most 5.4e-14): at most 1.5e-5 for the cases below, 4.6e-6 for the top-hat
+and 1.7e-7 on the small odd mesh, so it is tested to 2e-4 as SIMPLE.
 """
 import astropy.constants as const
 import astropy.units as u
@@ -75,7 +77,7 @@ pytestmark = pytest.mark.fast
 BOX = 512  # Mpc/h
 CONFIG = dict(load_config("realspace_unsmoothed"),  # 64^3 cells, BOX, z = 2.22
               lambda_restframe=1215.67 * u.angstrom)  # Lyman alpha, as in the config
-TOL = {"simple": 2e-4, "jax": 1e-10}  # of the rms of |I~|; SIMPLE's meshes are float32
+TOL = {"simple": 2e-4, "jax": 2e-4}  # of the rms of |I~|; both codes' meshes are float32
 
 # Smoothing settings for each case. dlambda = 5.41 A and sigma_beam = 1.8076
 # arcmin are config 3's (s_par = 4.0 and s_perp = 2.0 Mpc/h at z = 2.22). The

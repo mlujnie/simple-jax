@@ -25,10 +25,12 @@ exactly.
 The JAX port (simple_jax.pk_model) is compared to the same references with
 the same tolerances, its inputs computed from the config by the JAX modules
 alone (jax_inputs), so the test also checks the chain from the config to the
-model. Its signal and noise agree with SIMPLE's with a float64 window
-convolution, on the same inputs, to about 1e-14 (SIMPLE cda6b27 and
-5b792a5; comparisons run outside this repository), so the 1e-5 here is
-SIMPLE's float32 rounding, not the port's accuracy. JAX's P_shot and S_bar
+model. In float64, its signal and noise agreed with SIMPLE's with a float64
+window convolution, on the same inputs, to about 1e-14 (SIMPLE cda6b27 and
+5b792a5; comparisons run outside this repository), so the 1e-5 here is set
+by float32 rounding, not by the port's accuracy. Since step P16 the JAX
+window convolution is float32 too; its signal is then within 3.7e-7 of the
+stored one (7.0e-7 in float64). JAX's P_shot and S_bar
 are compared to JAX_RTOL = 1e-7 instead of 1e-10: they depend on the slice
 redshifts, which SIMPLE finds with astropy's z_at_value to about 1e-8
 (9e-9 from the JAX ones), so they differ from SIMPLE's by up to 6e-9.
@@ -254,8 +256,11 @@ def test_jax_signal_matches_reference(setup):
 def test_jax_gradient():
     # jax.grad of the intensity signal P0 in one bin (config 3, all galaxies)
     # with respect to the bias and the smoothing lengths, against central
-    # finite differences with steps of 1e-4 of each value (truncation error
-    # about 1e-8 of the derivative)
+    # finite differences with steps of 1e-2 of each value. The window
+    # convolution is float32 (step P16), so steps of 1e-4 would leave the
+    # differences dominated by float32 rounding (up to 5e-4 of the
+    # derivative); with 1e-2 they differ from the gradient by at most 1.6e-5
+    # (rounding and truncation), and the exact d P0 / d bias = 2 P0 / bias by 4e-7
     jax = pytest.importorskip("jax")
     config = model_config("realspace_paper_small_all")
     inputs = jax_inputs(config)
@@ -266,10 +271,10 @@ def test_jax_gradient():
     params = {"bias": 1.5, "s_par": float(inputs["s_par"]), "s_perp": float(inputs["s_perp"])}
     grad = jax.grad(P0)(params)
     for key, value in params.items():
-        step = 1e-4 * value
+        step = 1e-2 * value
         finite = (P0(dict(params, **{key: value + step}))
                   - P0(dict(params, **{key: value - step}))) / (2 * step)
-        assert grad[key] == pytest.approx(float(finite), rel=1e-6), key
+        assert grad[key] == pytest.approx(float(finite), rel=1e-4), key
 
 
 @pytest.mark.parametrize("setup", SETUPS)
@@ -539,10 +544,11 @@ def test_jax_tophat_cross_keeps_the_sign():
     model = pk_model.signal("cross", P_m, D, removed, np.ones(N_mesh), np.ones(N_mesh))
     expected = np.where(removed, 0.0, P_m * D)
     assert np.any(expected < 0)
-    np.testing.assert_allclose(model, expected, rtol=0, atol=1e-12 * np.max(np.abs(expected)))
+    # to 1e-6: the window convolution is float32 (measured: 6.9e-8 and 1.6e-7 x 2 (Mpc/h)^3)
+    np.testing.assert_allclose(model, expected, rtol=0, atol=1e-6 * np.max(np.abs(expected)))
     # the same for the cross noise, P_m replaced by a cross noise c = 2 (Mpc/h)^3
     noise = pk_model.cross_noise(D, removed, np.ones(N_mesh), np.ones(N_mesh), np.full(8, 2.0))
-    np.testing.assert_allclose(noise, np.where(removed, 0.0, 2.0 * D), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(noise, np.where(removed, 0.0, 2.0 * D), rtol=0, atol=1e-6 * 2.0)
 
 
 def test_jax_galaxy_noise():
@@ -606,8 +612,9 @@ def test_jax_convolve_window():
     expected = np.zeros(shape)
     for q in np.ndindex(shape):  # W~(k - q) on the grid is W~ rolled by q
         expected += P[q] * np.real(np.roll(W1_tilde * np.conj(W2_tilde), q, axis=(0, 1, 2)))
+    # to 1e-6: convolve_window is float32 (measured: 2.3e-7)
     np.testing.assert_allclose(pk_model.convolve_window(P[:, :, :3], W1, W2), expected[:, :, :3],
-                               rtol=0, atol=1e-13 * np.max(np.abs(expected)))
+                               rtol=0, atol=1e-6 * np.max(np.abs(expected)))
     # a P that depends only on k_perp may be passed without the k_par axis
     P_perp = np.broadcast_to(P[:1], shape)
     np.testing.assert_allclose(pk_model.convolve_window(P_perp[:1, :, :3], W1, W2),

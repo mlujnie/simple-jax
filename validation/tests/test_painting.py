@@ -25,8 +25,11 @@ The redshifts and luminosities are drawn independently of the positions:
 painting only adds per-galaxy values, so they need not be consistent.
 SIMPLE needs Python 3.8 and JAX a recent Python, so the two never run in the
 same test; both are compared with the same numpy expectation. SIMPLE paints
-in float64 but casts the mesh to float32 (make_map), hence its rtol of 1e-6;
-the JAX mesh is float64 and compared to 1e-12.
+in float64 but casts the mesh to float32 (make_map), hence its rtol of 1e-6.
+The JAX mesh is float32 too (step P16): each weight is rounded to float32 and
+the weights of a cell are summed in float32, so a cell of n galaxies can be
+off by about n times 6e-8 (here 50,000 galaxies in 32,768 or more
+cells); also rtol 1e-6.
 """
 import astropy.constants as const
 import astropy.units as u
@@ -50,7 +53,7 @@ UNITS = {"lambda": u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.AA),
 LINES = {"I_lambda": ("lambda", False), "I_nu": ("nu", False),
          "T_b-lambda": ("lambda", True), "T_b-nu": ("nu", True)}
 CODES = ["simple-indices", "simple-positions", "jax"]
-RTOL = {"simple-indices": 1e-6, "simple-positions": 1e-6, "jax": 1e-12}
+RTOL = {"simple-indices": 1e-6, "simple-positions": 1e-6, "jax": 1e-6}
 
 
 def cosmology():
