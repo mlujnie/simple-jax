@@ -83,7 +83,8 @@ __init__:
 
 * the luminosity function f(L): the table of f at N_LF luminosities spaced
   evenly in log L from Lmin to Lmax (1e10 Lmin for Lmax = inf), interpolated
-  in log L and log f as a CSV table is (simple_jax.mean_intensity);
+  in log L and log f as a CSV table is (simple_jax.mean_intensity), with
+  zeros as the smallest float, so that a cut stays a cut;
 * min_flux(z): the table of S_lim at N_Z redshifts spaced evenly from
   z_mid - dz - 0.01 to z_mid + dz + 0.1 (the box spans z_mid - dz to
   z_mid + dz; SIMPLE's range for limit_ngal), interpolated linearly as an
@@ -265,7 +266,10 @@ class LognormalIntensityMock:
             table = Table.read(table, format="csv")
         elif callable(table):  # on Lmin to Lmax (1e10 Lmin if Lmax is inf, as SIMPLE)
             L = np.logspace(np.log10(Lmin), np.log10(Lmax if np.isfinite(Lmax) else 1e10 * Lmin), N_LF)
-            table = {"L": L, "dn/dL": np.asarray(table(L), dtype=float)}
+            # zeros (a cut, or an underflow) become the smallest float, so that the
+            # table falls to ~0 there: luminosity_function_table drops zero rows,
+            # and the log-log interpolation would carry the last slope past them
+            table = {"L": L, "dn/dL": np.maximum(np.asarray(table(L), dtype=float), np.finfo(float).tiny)}
         self.lf = mean_intensity.luminosity_function_table(
             table["L"], table["dn/dL"], Lmin, Lmax, L_unit.to_value(u.erg / u.s))
 

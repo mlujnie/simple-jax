@@ -268,6 +268,16 @@ is made, where SIMPLE calls them where it needs them:
   table. For the Schechter function of SIMPLE's tutorial, n̄ and ρ_L of the
   galaxies above a luminosity limit L_lim are off by about 4.4e-9 L_lim/L*,
   e.g. 2.6e-8 for L_lim = 5 L* and 9.2e-8 for 20 L* (project files `input-forms/lf_table_accuracy.py`).
+  Zeros of the function (a cut, or an underflow) are tabulated as the
+  smallest float, so the table falls to about 0 within one table interval
+  (2.3e-4 in ln L) above the last nonzero luminosity; a CSV table's zero rows
+  are dropped instead, and its last slope carried on. So a cut moves by up
+  to that interval: the integrals change by up to the integrand at the cut
+  times 2.3e-4, 1.3e-4 relative for a power law cut at 10 L_unit
+  (`test_input_forms.py`). SIMPLE calls the function at the 10⁴ luminosities
+  of its integrals, so where one of them falls in that interval SIMPLE's
+  value differs by up to one quadrature step there (up to 1.2e-3 for that
+  power law above L_lim = 1; found in the review of #78).
 * **`min_flux` as a function of z** is tabulated at 1000 redshifts from
   z_mid − dz − 0.01 to z_mid + dz + 0.1 (dz the box's half depth in z) and
   interpolated linearly like an ECSV table: off by at most 1.4e-7 for

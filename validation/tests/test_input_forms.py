@@ -13,7 +13,7 @@ dictionaries of validation/simple_input_forms.py.
   from (CI): the cosmology, N_mesh, the k bins as SIMPLE's formulas, the
   luminosity function's table (n_bar_gal against the function's integral to
   1e-8 at the table's nodes; n_bar and rho_L above 5 and 20 L* between them
-  to 5e-8 and 2e-7), the min_flux table, limit_ngal as a function and as a table give the
+  to 5e-8 and 2e-7; a function that is 0 above a cut, to 2e-4), the min_flux table, limit_ngal as a function and as a table give the
   same flux limit, sigma of each slice, and errors for missing N_mesh and
   limit_ngal out of range.
 * test_save_and_load: a mock with functions is saved and loaded with its
@@ -72,6 +72,19 @@ def test_forms(tmp_path):
         for m in [0, 1]:
             exact = np.trapezoid(forms.luminosity_function(L) * L**m, L)
             assert float(mean_intensity.integral(L_lim, 0.2e10, m, lim.lf)) == pytest.approx(exact, rel=rtol)
+    # a function that is 0 above a cut (a power law below L_c = 10, Lmax = inf): the table
+    # falls to ~0 within one table interval (h = 2.3e-4 in ln L) above the last nonzero
+    # node, so the integrals above L_lim = 0.2 and 1 are the exact ones to at most the
+    # integrand at the cut times h: 1.3e-4 relative (without the floor at the smallest
+    # float the table carried the power law past the cut: n_bar +5 %, rho_L x 83)
+    def cut(L):
+        return 3.37e-4 * (L / 4.87)**-1.8 / 4.87 * (L < 10)
+    lf = mock.LognormalIntensityMock(dict(configs["functions"], luminosity_function=cut)).lf
+    for L_lim in [0.2, 1.0]:
+        for m in [0, 1]:
+            exact = 3.37e-4 * 4.87**0.8 * (10**(m - 0.8) - L_lim**(m - 0.8)) / (m - 0.8)
+            fine = float(mean_intensity.integral(L_lim, 0.2e10, m, lf, n=3000000))  # quadrature error < 1e-5
+            assert fine == pytest.approx(exact, rel=2e-4)
     # min_flux(z) tabulated on N_Z redshifts, exact at them
     z, S = lim.S_lim_table
     assert len(z) == mock.N_Z and z[0] < lim.z_mid - lim.delta_redshift and z[-1] > lim.z_mid + lim.delta_redshift
