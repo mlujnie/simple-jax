@@ -1,30 +1,39 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "simple-jax"
-version = "0.0.1"
-description = "A JAX port of SIMPLE, and its validation against the current code"
+dynamic = ["version"]  # from simple_jax/__init__.py
+description = "A JAX port of SIMPLE, the Simple Intensity Map Producer for Line Emission"
 readme = "README.md"
 license = {file = "LICENSE"}
-# The validation code runs both in the environment of the current SIMPLE,
-# which needs Python 3.8 with numpy 1.x for pmesh, and in a recent Python with
-# numpy 2 next to the JAX code, so it must work in both.
+# The library (simple_jax/) needs a recent Python with jax. The validation
+# (validation/) also runs in the environment of the current SIMPLE, which
+# needs Python 3.8 with numpy 1.x for pmesh, where jax cannot be installed.
+# So Python 3.8 is allowed, and jax is a dependency only from Python 3.10 on:
+# in Python 3.8 this installs the validation's dependencies without jax.
 requires-python = ">=3.8"
-# matplotlib draws the plots of the HTML report (validation/report.py)
-dependencies = ["numpy", "scipy", "astropy", "h5py", "pyyaml", "pytest", "matplotlib"]
+dependencies = [
+    "numpy", "scipy", "astropy", "h5py", "pyyaml",
+    "jax; python_version >= '3.10'",
+]
 
-# The JAX code (simple_jax/) needs a recent Python, so jax is optional:
-# pip install -e ".[jax]"
+# The validation adds pytest, and matplotlib for the plots of its HTML report
+# (validation/report.py): pip install -e ".[validation]"
 [project.optional-dependencies]
-jax = ["jax"]
+validation = ["pytest", "matplotlib"]
 
 [tool.setuptools]
-packages = ["validation", "simple_jax"]
+# Only the library is installed as a package. validation/ is not: it runs from
+# a git checkout. package-dir maps the packages to the checkout's root folder,
+# so an editable install (pip install -e .) puts that folder on the Python
+# path, and `import validation` works there as before.
+packages = ["simple_jax"]
+package-dir = {"" = "."}
 
-[tool.setuptools.package-data]
-validation = ["configs/*.yaml", "inputs/*"]
+[tool.setuptools.dynamic]
+version = {attr = "simple_jax.__version__"}
 
 [tool.pytest.ini_options]
 testpaths = ["validation/tests"]

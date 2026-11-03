@@ -30,10 +30,12 @@ jobs:
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # An editable install with the validation's extra, as for development.
+      # In Python 3.8 it has no jax (see pyproject.toml).
       - name: Install simple-jax in Python ${{ matrix.python }}
         run: |
           uv venv --python ${{ matrix.python }}
-          uv pip install -e .
+          uv pip install -e ".[validation]"
 
       # The JAX code needs a recent Python, so only the 3.12 leg tests it.
       # The JAX tests skip when a simple_jax module cannot be imported, so
@@ -41,16 +43,31 @@ jobs:
       # (found by pkgutil, so a new module is included without editing this
       # file): a broken jax install or module fails this leg instead of
       # skipping its tests.
-      - name: Install jax
+      - name: Import every simple_jax module
         if: matrix.python == '3.12'
         run: |
-          uv pip install -e ".[jax]"
           .venv/bin/python -c "
           import importlib, pkgutil, jax, simple_jax
           print('jax', jax.__version__)
           for module in pkgutil.walk_packages(simple_jax.__path__, 'simple_jax.'):
               importlib.import_module(module.name)
               print('imported', module.name)
+          "
+
+      # The library as a user installs it (pip install git+https://...): not
+      # editable and without extras, in its own environment, run outside the
+      # repository. It must import without the validation, pytest and
+      # matplotlib, which it must not install.
+      - name: Install the library alone
+        if: matrix.python == '3.12'
+        run: |
+          uv venv --python 3.12 /tmp/library
+          uv pip install --python /tmp/library .
+          cd /tmp && /tmp/library/bin/python -c "
+          import importlib.util, simple_jax.mock
+          print('simple_jax', simple_jax.__version__, 'from', simple_jax.__file__)
+          for name in ['validation', 'pytest', 'matplotlib']:
+              assert importlib.util.find_spec(name) is None, name + ' is installed'
           "
 
       # SIMPLE itself is not installed, so the tests that need it are skipped.

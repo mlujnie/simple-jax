@@ -11,6 +11,31 @@ If you use SIMPLE, please cite the paper
 [ApJ 958 4](https://iopscience.iop.org/article/10.3847/1538-4357/acfef4)) or the
 code on Zenodo (http://doi.org/10.5281/zenodo.8319528).
 
+## Install
+
+simple-jax is not on PyPI yet. Install it from GitHub, in Python 3.10 or
+later (tested in 3.12 and 3.13):
+
+    pip install git+https://github.com/mlujnie/simple-jax
+
+This installs the library (`simple_jax`, version in `simple_jax.__version__`,
+now 0.1.0.dev0: not released yet) with numpy, scipy, astropy, h5py, pyyaml
+and JAX for CPUs. For an NVIDIA GPU, add JAX's CUDA build in the same
+environment, as in [JAX's installation guide](https://docs.jax.dev/en/latest/installation.html):
+
+    pip install -U "jax[cuda13]"   # or "jax[cuda12]" if the driver is too old for CUDA 13
+
+On a GPU, JAX reserves 75 % of the total GPU memory when its first operation
+runs ([GPU memory allocation](https://docs.jax.dev/en/latest/gpu_memory_allocation.html)).
+To change that, set one of these before starting Python:
+
+    export XLA_PYTHON_CLIENT_PREALLOCATE=false   # take memory as needed (more fragmentation)
+    export XLA_PYTHON_CLIENT_MEM_FRACTION=.50    # reserve 50 % instead of 75 %
+
+The validation (`validation/`, with pytest and matplotlib) is not part of
+this install; it runs from a clone of the repository (see
+[Validation](#validation)).
+
 ## Usage
 
 `simple_jax.mock.LognormalIntensityMock` is used as SIMPLE's class of the
@@ -91,11 +116,13 @@ The tests come in three tiers, chosen with pytest markers:
    stored reference need; #22 made the flux limit derived from `limit_ngal`
    exact (it was 3.4e-4 high), which the `limit_ngal` tests of
    `test_selection.py` and `test_paper_small.py` need.
-2. In the same environment, run `pip install -e .` in this folder.
+2. In the same environment, run `pip install -e ".[validation]"` in this
+   folder. In Python 3.8 this installs no jax.
 
 The JAX code in `simple_jax/` needs a recent Python, so it cannot share
-SIMPLE's Python 3.8 environment. Install it in a second environment with
-`pip install -e ".[jax]"`. The tests of the JAX code then run there, and the
+SIMPLE's Python 3.8 environment. Install it in a second environment
+(Python 3.10 or later) with the same `pip install -e ".[validation]"`, which
+there includes jax. The tests of the JAX code then run there, and the
 tests that need SIMPLE are skipped.
 
 On macOS (an osx-64 conda environment with Python 3.8, and pfft-python and
@@ -129,7 +156,7 @@ that a compiled package was built against an older numpy; they are harmless.
 
 The third line runs SIMPLE (in its Python 3.8 environment) on catalogs of the
 JAX generator. `SIMPLE_JAX_PYTHON` is the Python of the second environment
-above, the one with `pip install -e ".[jax]"` of this same folder. The next
+above, the one with jax, from this same folder. The next
 two lines run SIMPLE-JAX in that environment, on catalogs of the JAX
 generator or of lognormal_galaxies, which SIMPLE (in its Python 3.8
 environment, `SIMPLE_PYTHON`) makes. The JAX pipeline runs every config;
