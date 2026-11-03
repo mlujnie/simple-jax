@@ -28,7 +28,7 @@ def partial_run(config, out_dir):
     saved under out_dir. Returns the mock."""
     lim = LognormalIntensityMock(dict(config, out_dir=out_dir))
     lim.run_lognormal_simulation(output_velocity=True)  # also keep the velocity grid
-    lim.assign_redshift_along_axis()
+    lim.assign_redshift_along_axis(single=lim.single_redshift)  # as run()
     lim.assign_luminosity()
     lim.assign_flux()  # needed for the selection
     position = "RSD_Position" if lim.RSD else "Position"  # where the galaxies are painted

@@ -245,7 +245,7 @@ def test_generator_outputs(tmp_path):
     v = lf.velocity_field(lf.velocity_modes(lim.matter_mesh, factor, box), shape, box)
     np.testing.assert_array_equal(lim.velocity_mesh.to_value(u.km / u.s), v)
     x = lim.cat["Position"].to_value(lim.Mpch)
-    cell = tuple(np.minimum(x // (box[0] / shape[0]), shape[0] - 1).astype(int).T)
+    cell = tuple(np.minimum(x // (box[0] / shape[0]), np.array(shape) - 1).astype(int).T)
     same = np.all(lim.cat["Velocity"].value == np.asarray(v)[cell].astype(np.float32), axis=1)
     assert same.mean() > 0.999
     assert lim.matter_mesh.shape == shape and lim.matter_mesh.min() > -1  # a lognormal delta_m
@@ -279,7 +279,6 @@ def test_generator_outputs(tmp_path):
 
 def test_partial_run(tmp_path):
     mock = pytest.importorskip("simple_jax.mock")
-    files = pytest.importorskip("simple_jax.files")
     spec = importlib.util.spec_from_file_location(
         "partial_run", os.path.join(backends.REPOSITORY_DIR, "examples", "partial_run.py"))
     example = importlib.util.module_from_spec(spec)
@@ -306,3 +305,15 @@ def test_partial_run(tmp_path):
         assert_close(new.cat[key].value, lim.cat[key].value, 1e-15, key)
     with h5py.File(tmp_path / "lognormal" / "example_velocity_lognormal_rlz0.h5", "r") as f:
         np.testing.assert_array_equal(f["velocity_mesh"][()], lim.velocity_mesh.value)
+
+
+def test_partial_run_single_redshift(tmp_path):
+    """The example takes single_redshift from the config, as run(): every
+    galaxy at z_mid (validation config single_redshift, seed 1)."""
+    pytest.importorskip("simple_jax.mock")
+    spec = importlib.util.spec_from_file_location(
+        "partial_run", os.path.join(backends.REPOSITORY_DIR, "examples", "partial_run.py"))
+    example = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(example)
+    lim = example.partial_run(dict(load_config("single_redshift"), seed_lognormal=1), str(tmp_path))
+    assert np.all(np.asarray(lim.cat["cosmo_redshift"]) == np.float32(lim.z_mid))
