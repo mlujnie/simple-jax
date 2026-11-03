@@ -10,6 +10,11 @@ simple_jax.mock.LognormalIntensityMock.padded).
   for the detections with a detection probability), run_from_catalog, which
   pads, gives exactly the catalog of the pure step catalog() on the
   unpadded columns and the meshes painted from it.
+* test_draws_keep_their_first_rows: the luminosity draw of n rows gives the
+  first n rows of a draw of padded_size(n) rows, which assign_luminosity and
+  run_from_catalog rely on (jax.random with threefry partitionable, the
+  default in jax 0.12; the detection draw is covered by
+  test_padding_changes_nothing's run with a detection probability).
 * test_no_compilation_for_new_N: run_from_catalog on 19,999 galaxies of
   that catalog after 20,000 compiles nothing (both pad to 20,480 rows). The
   compilations are counted with jax.monitoring's compile-time events.
@@ -56,6 +61,16 @@ def test_padding_changes_nothing(name):
     np.testing.assert_array_equal(results["n_gal_mesh"], lim.galaxy_map(cat, lim.indices(cat)))
 
 
+def test_draws_keep_their_first_rows():
+    mock = pytest.importorskip("simple_jax.mock")
+    from simple_jax import catalog as jax_catalog
+
+    lim = mock.LognormalIntensityMock(run_config("realspace_paper_small_all"))
+    for n in [20000, 19999]:
+        np.testing.assert_array_equal(lim.luminosities(7, n),
+                                      lim.luminosities(7, jax_catalog.padded_size(n))[:n])
+
+
 def test_no_compilation_for_new_N():
     pytest.importorskip("simple_jax.mock")
     import jax
@@ -64,14 +79,21 @@ def test_no_compilation_for_new_N():
     from simple_jax.mock import LognormalIntensityMock
 
     compilations = []
-    monitoring.register_event_duration_secs_listener(
-        lambda event, duration, **kwargs: compilations.append(event) if "compile" in event else None)
+
+    def listener(event, duration, **kwargs):
+        if "compile" in event:
+            compilations.append(event)
+
     catalog, _ = load_injection()
     assert jax_catalog.padded_size(20000) == jax_catalog.padded_size(19999) == 20480
     lim = LognormalIntensityMock(run_config("detected_min_flux_mesh_rsd"))  # RSD and a mesh
-    run(lim, catalog, 20000)
-    jax.jit(lambda x: x + 1)(np.arange(3))  # a new function compiles, so the events are counted
-    assert compilations
-    compilations.clear()
-    run(lim, catalog, 19999)
-    assert compilations == []
+    monitoring.register_event_duration_secs_listener(listener)
+    try:
+        run(lim, catalog, 20000)
+        jax.jit(lambda x: x + 1)(np.arange(3))  # a new function compiles, so the events are counted
+        assert compilations
+        compilations.clear()
+        run(lim, catalog, 19999)
+        assert compilations == []
+    finally:  # the listener would otherwise stay for the rest of the session
+        monitoring.unregister_event_duration_listener(listener)
