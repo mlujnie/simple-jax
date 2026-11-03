@@ -168,7 +168,7 @@ re-opened for this page.
   port was first validated in float64.
 * **Size.** On the injected catalog of `validation/references/injection.h5`,
   JAX and SIMPLE agree to at most 1.0e-6 of the largest value in the
-  meshes and P(k) over all thirteen injection runs (9.6e-7 in float64
+  meshes and P(k) over all thirteen injection runs (1.2e-6 in float64
   before P16), and per galaxy to 2.2e-7 relative in z and 4.5e-7 in flux.
   SIMPLE's float32 sum moves z by 5.6e-7 (absolute). k agrees to about
   1e-16 where L/n is exact in float32 (512/64, 622/311) and differs by up
