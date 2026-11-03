@@ -13,7 +13,7 @@ code on Zenodo (http://doi.org/10.5281/zenodo.8319528).
 
 ## Install
 
-simple-jax is not on PyPI yet. Install it from GitHub, in Python 3.10 or
+simple-jax is not on PyPI yet. Install it from GitHub, in Python 3.12 or
 later (tested in 3.12 and 3.13):
 
     pip install git+https://github.com/mlujnie/simple-jax
@@ -121,7 +121,7 @@ The tests come in three tiers, chosen with pytest markers:
 
 The JAX code in `simple_jax/` needs a recent Python, so it cannot share
 SIMPLE's Python 3.8 environment. Install it in a second environment
-(Python 3.10 or later) with the same `pip install -e ".[validation]"`, which
+(Python 3.12 or later) with the same `pip install -e ".[validation]"`, which
 there includes jax. The tests of the JAX code then run there, and the
 tests that need SIMPLE are skipped.
 

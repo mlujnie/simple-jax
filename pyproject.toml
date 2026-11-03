@@ -11,12 +11,13 @@ license = {file = "LICENSE"}
 # The library (simple_jax/) needs a recent Python with jax. The validation
 # (validation/) also runs in the environment of the current SIMPLE, which
 # needs Python 3.8 with numpy 1.x for pmesh, where jax cannot be installed.
-# So Python 3.8 is allowed, and jax is a dependency only from Python 3.10 on:
-# in Python 3.8 this installs the validation's dependencies without jax.
+# So Python 3.8 is allowed, and jax is a dependency only from Python 3.12 on
+# (the version CI tests; current jax needs it too): in Python 3.8 this
+# installs the validation's dependencies without jax.
 requires-python = ">=3.8"
 dependencies = [
     "numpy", "scipy", "astropy", "h5py", "pyyaml",
-    "jax; python_version >= '3.10'",
+    "jax; python_version >= '3.12'",
 ]
 
 # The validation adds pytest, and matplotlib for the plots of its HTML report
