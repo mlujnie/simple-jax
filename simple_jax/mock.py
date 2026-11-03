@@ -436,12 +436,11 @@ class LognormalIntensityMock:
         (N, 3; needed with RSD only). The luminosities (erg/s) and the noise
         mesh (self.unit) are drawn with `seed` unless given, and so are the
         detections with a detection probability.
-        Returns a dictionary of JAX arrays: the catalog() entries,
-        intensity_mesh (self.unit, smoothed, without noise), noise_mesh
-        (self.unit; 0 without noise), n_gal_mesh (1/Mpc^3), mean_intensity
-        (self.unit), k and <tracer>_P0, _P2; the catalog() entries are numpy
-        arrays of N rows, as the steps run on the padded catalog (see padded).
-        simple_jax.files saves it in SIMPLE's file format. run() does the same
+        Returns a dictionary: the catalog() entries, as numpy arrays of N
+        rows (the steps run on the padded catalog, see padded), and, as JAX
+        arrays, intensity_mesh (self.unit, smoothed, without noise),
+        noise_mesh (self.unit; 0 without noise), n_gal_mesh (1/Mpc^3),
+        mean_intensity (self.unit), k and <tracer>_P0, _P2. simple_jax.files saves it in SIMPLE's file format. run() does the same
         with SIMPLE's step methods."""
         if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None
                              or self.p_table is not None):

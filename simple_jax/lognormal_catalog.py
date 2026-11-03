@@ -40,7 +40,8 @@ import jax
 import numpy as np
 
 from simple_jax import gaussian_power, lognormal_field as lf
-from simple_jax.catalog import COUNTS_STAGE, POSITIONS_STAGE, padded_size  # stages: one key per random step
+# the stages (one key per random step) and the padded number of rows
+from simple_jax.catalog import COUNTS_STAGE, POSITIONS_STAGE, padded_size
 
 jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
