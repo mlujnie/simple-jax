@@ -1,0 +1,215 @@
+"""Tests of SIMPLE's interface of simple_jax.mock.LognormalIntensityMock:
+SIMPLE's step methods, run(), its files, from_file and the deprecated names
+(step P11a; SIMPLE a064a48, simple/simple.py).
+
+* test_steps_as_run_from_catalog: on the injection runs of test_files.py (a
+  fixed catalog of 20,000 galaxies with fixed luminosities and noise; seed 7
+  for the detections with a detection probability), SIMPLE's steps
+  (assign_*, get_galaxy_indices, apply_selection_function, paint_*_mesh,
+  Pk_multipoles) give the catalog and meshes of the pure run_from_catalog
+  exactly, and its P(k) to 1e-12 of the largest |P| (the noise mesh is kept
+  in self.unit, so it is divided by I_mean once more: rounding).
+* test_run: run() of rsd_full from seed_lognormal = 1 (generator, catalog
+  steps, drawn noise) makes the catalog of backends.jax_catalog with the
+  config's inputs exactly and gives the P(k) of backends.run_jax, which
+  calls the pure steps on that catalog, to 1e-12; it writes SIMPLE's files
+  in out_dir's layout, and from_file of them gives the catalog, the meshes
+  and the same P(k). (Painting the loaded catalog again is not exact: its
+  positions come back 1e-16 off, see simple_jax.files, which moves a galaxy
+  that the generator put exactly on a cell edge, float32 rounding, into the
+  next cell: 8 cells of the n_gal mesh differ for this seed, pairs of
+  neighbouring cells, which is why we infer this cause.)
+* test_tables_from_the_cosmology: without input_pk_filename and
+  f_growth_filename, run_lognormal_simulation computes P(k) and f(k) with
+  simple_jax.linear_power and saves them to out_dir/inputs/.
+* test_velocities_without_rsd: without RSD and without f_growth_filename,
+  the catalog has the velocities of f(k) from the cosmology (Maja,
+  2026-11-03: in every run, as SIMPLE), the same positions as without them,
+  and assign_redshift_along_axis makes RSD_Position and RSD_redshift.
+* test_yaml_and_defaults, test_deprecated_names: a YAML file name gives the
+  same mock as its dictionary; SIMPLE's defaults; the C++ generator's
+  methods warn and forward.
+"""
+import astropy.units as u
+import h5py
+import numpy as np
+import pytest
+import yaml
+
+from validation import backends
+from validation.configs import load_config
+from validation.simple_files import run_config
+from validation.tests.test_files import NEW_RUNS, RUNS
+from validation.tests.test_injection import assert_close, load_injection
+
+pytestmark = pytest.mark.fast
+TRACERS = ["intensity", "n_gal", "cross", "sky_subtracted_intensity", "sky_subtracted_cross"]
+
+
+@pytest.mark.parametrize("name", RUNS + NEW_RUNS)
+def test_steps_as_run_from_catalog(name):
+    mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
+    catalog, _ = load_injection()
+    config = dict(run_config(name), seed_lognormal=7)
+    noise = catalog["noise_mesh"] if config.get("sigma_noise") is not None else None
+    lim = mock.LognormalIntensityMock(config)
+    expected = lim.run_from_catalog(catalog["Position"], catalog["luminosity"], noise, seed=7,
+                                    velocity=catalog["Velocity"])
+
+    # SIMPLE's steps, as in its run(), with the given luminosities and noise
+    lim.cat = lim.quantities({key: catalog[key] for key in ["Position", "Velocity", "luminosity"]})
+    lim.assign_redshift_along_axis(single=lim.single_redshift)
+    lim.assign_flux()
+    lim.get_galaxy_indices("Position", "realspace_indices")
+    if lim.RSD:
+        lim.get_galaxy_indices("RSD_Position", "RSD_indices")
+    lim.apply_selection_function()
+    lim.paint_intensity_mesh()
+    lim.paint_galaxy_mesh()
+    if noise is not None:
+        lim.noise_mesh = noise * mock.I_UNIT
+
+    # the catalog and the meshes exactly, as quantities in the units of lim.units()
+    for key, value in lim.numbers(dict(lim.cat, intensity_mesh=lim.intensity_mesh,
+                                       n_gal_mesh=lim.n_gal_mesh)).items():
+        np.testing.assert_array_equal(value, np.asarray(expected[key]), err_msg=key)
+    assert sorted(lim.cat) == sorted(set(expected) & set(lim.cat))
+    np.testing.assert_allclose(lim.mean_intensity.to_value(lim.unit), expected["mean_intensity"],
+                               rtol=1e-15)
+
+    # the P(k) of each tracer in run_pk, and of the others the inputs allow
+    for tracer in TRACERS:
+        if tracer.startswith("sky") and lim.sky_R is None:
+            continue
+        k, P0, P2 = lim.Pk_multipoles(tracer)
+        if tracer in lim.tracers:
+            np.testing.assert_array_equal(k, expected["k"])
+            assert_close(P0, np.asarray(expected[tracer + "_P0"]), 1e-12, tracer)
+            assert_close(P2, np.asarray(expected[tracer + "_P2"]), 1e-12, tracer)
+        assert np.all(np.isfinite(P0)) and np.all(np.isfinite(P2)), tracer
+    # a P(k) of a map that was not painted is an error, not 0
+    lim.intensity_mesh = None
+    with pytest.raises(ValueError, match="paint_intensity_mesh"):
+        lim.Pk_multipoles("cross")
+    P0 = lim.Pk_multipoles("n_gal")[1]  # n_gal needs only its own map
+    assert np.all(np.isfinite(P0)) and np.any(P0 != 0)
+
+
+def test_run(tmp_path):
+    mock = pytest.importorskip("simple_jax.mock")
+    files = pytest.importorskip("simple_jax.files")
+    config = load_config("rsd_full")
+    lim = mock.LognormalIntensityMock(dict(config, seed_lognormal=1, out_dir=str(tmp_path),
+                                           outfile_prefix="test"))
+    P = lim.run(save_meshes=True)
+    expected = backends.run(config, 1, "jax", "jax")
+    assert len(lim.cat["Position"]) == expected["N_gal"] and lim.N_gal == int(expected["N_exp"])
+    # the class gives the generator SIMPLE's inputs: the same catalog as backends.jax_catalog
+    # with the config's files, the box, N_gal, the seed and SIMPLE's aH
+    _, x, v, _ = backends.jax_catalog(config["input_pk_filename"], config["bias"], [512.0] * 3, 64,
+                                      int(expected["N_exp"]), 1, config["f_growth_filename"],
+                                      backends.lognormal_aH(lim.astropy_cosmo, lim.z_mid))
+    np.testing.assert_array_equal(lim.cat["Position"].to_value(lim.Mpch), x)
+    np.testing.assert_array_equal(lim.cat["Velocity"].to_value(u.km / u.s), v)
+    np.testing.assert_array_equal(P["k"], expected["k"])
+    for key in [tracer + P for tracer in lim.tracers for P in ["_P0", "_P2"]]:
+        assert_close(P[key], expected[key], 1e-12, key)
+
+    # SIMPLE's files in out_dir: lognormal/rsd/<prefix>_lim_instance.h5, the
+    # catalog lognormal/<prefix>_lognormal_rlz0.h5 and the P(k) pk/rsd/<prefix>_pk.h5
+    instance = tmp_path / "lognormal" / "rsd" / "test_lim_instance.h5"
+    catalog = tmp_path / "lognormal" / "test_lognormal_rlz0.h5"
+    assert lim.catalog_filename == str(catalog)
+    saved = files.read_power_spectra(tmp_path / "pk" / "rsd" / "test_pk.h5")
+    assert sorted(saved) == sorted(lim.tracers)
+    for tracer in lim.tracers:
+        for value, key in zip(saved[tracer], ["k", "_P0", "_P2"]):
+            np.testing.assert_array_equal(value, P[key if key == "k" else tracer + key])
+
+    # from_file gives the catalog, the meshes, the seed and the P(k)
+    new = mock.LognormalIntensityMock.from_file(str(instance), catalog_filename=str(catalog))
+    assert new.seed_lognormal == 1 and new.out_dir == str(tmp_path) and new.outfile_prefix == "test"
+    assert sorted(new.cat) == sorted(lim.cat)
+    for key in new.cat:  # positions via Mpc (see simple_jax.files)
+        assert_close(new.cat[key].astype(float), lim.cat[key].astype(float), 1e-15, key)
+    for key in ["intensity_mesh", "noise_mesh", "n_gal_mesh"]:
+        np.testing.assert_array_equal(getattr(new, key), getattr(lim, key), err_msg=key)
+    for tracer in lim.tracers:
+        for value, key in zip(new.Pk_multipoles(tracer), ["k", "_P0", "_P2"]):
+            assert_close(value, P[key if key == "k" else tracer + key], 1e-12, tracer + key)
+    # run(skip_lognormal=True) keeps the catalog and paints the same maps again
+    n_gal_mesh = lim.n_gal_mesh
+    assert_close(lim.run(skip_lognormal=True, save_results=False)["n_gal_P0"], P["n_gal_P0"], 1e-12)
+    np.testing.assert_array_equal(lim.n_gal_mesh, n_gal_mesh)
+
+
+def test_tables_from_the_cosmology(tmp_path):
+    mock = pytest.importorskip("simple_jax.mock")
+    from simple_jax import linear_power
+    config = {key: value for key, value in load_config("rsd_full").items()
+              if key not in ["input_pk_filename", "f_growth_filename"]}
+    lim = mock.LognormalIntensityMock(dict(config, seed_lognormal=1, out_dir=str(tmp_path)))
+    lim.run_lognormal_simulation()
+    k, P, f = linear_power.compute_pk_simple(lim.astropy_cosmo, lim.n_s, lim.lnAs, lim.z_mid)
+    with h5py.File(tmp_path / "inputs" / "example_pk.h5", "r") as table:  # SIMPLE's default prefix
+        for key, value in [("k", k), ("P", P), ("f", f)]:
+            np.testing.assert_array_equal(table[key][()], value)
+    # a catalog of about N_gal galaxies in the box, with velocities (RSD)
+    x, v = lim.cat["Position"].to_value(lim.Mpch), lim.cat["Velocity"].to_value(u.km / u.s)
+    assert abs(len(x) - lim.N_gal) < 5 * np.sqrt(lim.N_gal)
+    assert np.all((x >= 0) & (x <= np.array(lim.box)))
+    assert np.all(np.isfinite(v)) and np.std(v) > 10
+
+
+def test_velocities_without_rsd(tmp_path):
+    mock = pytest.importorskip("simple_jax.mock")
+    from simple_jax import linear_power, lognormal_catalog
+    config = dict(load_config("realspace_unsmoothed"), seed_lognormal=1, out_dir=str(tmp_path))
+    assert not config["RSD"] and "f_growth_filename" not in config
+    lim = mock.LognormalIntensityMock(config)
+    lim.run_lognormal_simulation()
+    x, v = lim.cat["Position"].to_value(lim.Mpch), lim.cat["Velocity"].to_value(u.km / u.s)
+    assert np.all(np.isfinite(v)) and np.std(v) > 10  # velocities in every run, as SIMPLE
+
+    # those of f(k) from the cosmology, and the positions do not depend on them
+    k, _, f = linear_power.compute_pk_simple(lim.astropy_cosmo, lim.n_s, lim.lnAs, lim.z_mid)
+    inputs = (*np.loadtxt(config["input_pk_filename"], unpack=True)[:2], config["bias"], list(lim.box),
+              max(lim.N_mesh), lim.N_gal, 1)
+    aH = backends.lognormal_aH(lim.astropy_cosmo, lim.z_mid)
+    np.testing.assert_array_equal(v, lognormal_catalog.generate(*inputs, (k, f), aH)[2])
+    np.testing.assert_array_equal(x, lognormal_catalog.generate(*inputs)[1])
+
+    # RSD_Position and RSD_redshift without RSD too, as SIMPLE's assign_redshift_along_axis
+    lim.assign_redshift_along_axis()
+    assert {"RSD_Position", "RSD_redshift"} <= set(lim.cat)
+    assert np.any(lim.cat["RSD_Position"] != lim.cat["Position"])
+
+
+def test_yaml_and_defaults(tmp_path):
+    mock = pytest.importorskip("simple_jax.mock")
+    config = load_config("realspace_paper_small_all")
+    with open(tmp_path / "config.yaml", "w") as f:
+        yaml.safe_dump(dict(config, seed_lognormal=3), f)
+    from_yaml = mock.LognormalIntensityMock(str(tmp_path / "config.yaml"))
+    from_dict = mock.LognormalIntensityMock(dict(config, seed_lognormal=3))
+    for key in ["seed_lognormal", "box", "N_mesh", "tracers", "S_lim_table", "s_par", "sigma_noise"]:
+        np.testing.assert_array_equal(getattr(from_yaml, key), getattr(from_dict, key), err_msg=key)
+    # SIMPLE's defaults: out_dir, outfile_prefix, and a random seed_lognormal, kept in the inputs
+    lim = mock.LognormalIntensityMock(config)
+    assert (lim.out_dir, lim.outfile_prefix) == ("./data", "example")
+    assert 0 <= lim.seed_lognormal < 2**32 - 1 and lim.input_dict["seed_lognormal"] == lim.seed_lognormal
+    assert mock.LognormalIntensityMock(dict(config, outfile_prefix="m")).input_dict["outfile_prefix"] == "m"
+    assert lim.box_size.unit == lim.Mpch
+    np.testing.assert_allclose(lim.box_size.to_value(u.Mpc), 512 / lim.astropy_cosmo.h, rtol=1e-15)
+
+
+def test_deprecated_names():
+    mock = pytest.importorskip("simple_jax.mock")
+    lim = mock.LognormalIntensityMock(dict(load_config("realspace_unsmoothed"), seed_lognormal=1))
+    calls = []
+    lim.run_lognormal_simulation = lambda: calls.append(1)  # instead of the generator
+    with pytest.warns(FutureWarning, match="deprecated"):
+        lim.run_lognormal_simulation_cpp()
+    with pytest.warns(FutureWarning, match="deprecated"):
+        lim.load_lognormal_catalog_cpp(bin_filename=lim.lognormal_bin_filename)
+    assert calls == [1]

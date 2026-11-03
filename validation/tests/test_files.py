@@ -59,8 +59,8 @@ def jax_run(name):
     config = run_config(name)
     lim = mock.LognormalIntensityMock(config)
     noise = catalog["noise_mesh"] if config.get("sigma_noise") is not None else None
-    results = lim.run(catalog["Position"], catalog["luminosity"], noise, seed=7,
-                      velocity=catalog["Velocity"])
+    results = lim.run_from_catalog(catalog["Position"], catalog["luminosity"], noise, seed=7,
+                                   velocity=catalog["Velocity"])
     return lim, {key: np.asarray(value) for key, value in results.items()}
 
 
@@ -76,8 +76,8 @@ def test_round_trip(name, tmp_path):
     keys = ["intensity_mesh", "n_gal_mesh", "mean_intensity", "cosmo_redshift", "flux",
             "detected", "realspace_indices", "luminosity", "Velocity"]
     keys += ["noise_mesh"] if np.ndim(results["noise_mesh"]) == 3 else []
-    keys += ["RSD_redshift", "RSD_indices"] if lim.RSD else []
-    positions = ["Position", "RSD_Position"] if lim.RSD else ["Position"]
+    keys += ["RSD_redshift"] + (["RSD_indices"] if lim.RSD else [])  # RSD columns from the velocities
+    positions = ["Position", "RSD_Position"]
     assert sorted(loaded) == sorted(keys + positions)
     for key in keys:
         np.testing.assert_array_equal(loaded[key], results[key], err_msg=key)
@@ -181,7 +181,7 @@ def test_jax_reads_simple_file(name, tmp_path):
         # S_lim from limit_ngal depends on the luminosity function, which
         # SIMPLE saves evaluated on its own luminosities: 1.1e-8 off
         assert_same(vars(new)[key], vars(lim)[key], key, rtol=1e-7 if key == "S_lim" else 1e-12)
-    for key in ["box_size", "s_par", "s_perp", "sky_R"]:  # via Mpc/h, written with 6 digits by SIMPLE
+    for key in ["box", "s_par", "s_perp", "sky_R"]:  # via Mpc/h, written with 6 digits by SIMPLE
         assert_same(vars(new)[key], vars(lim)[key], key, rtol=5e-6)
 
     # and the stored P(k) from the loaded meshes

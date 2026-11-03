@@ -1,5 +1,6 @@
 """The galaxy catalog of lognormal_galaxies, in JAX: Poisson counts per cell,
-positions within the cells, and the output arrays.
+positions within the cells, and the output arrays; generate() runs the whole
+generator (simple_jax.gaussian_power, lognormal_field, then this module).
 
 A copy of stages 6 and 7 of gen_Poisson_mock_LogNormal.cpp (branch
 intensity-mapping, bb7334c; Agrawal et al. 2017, JCAP 10, 003), L620-802, with
@@ -38,6 +39,7 @@ import functools
 import jax
 import numpy as np
 
+from simple_jax import gaussian_power, lognormal_field as lf
 from simple_jax.catalog import COUNTS_STAGE, POSITIONS_STAGE  # one key per random step
 
 jax.config.update("jax_enable_x64", True)  # float64 everywhere
@@ -102,3 +104,27 @@ def read(filename):
     N = int(np.fromfile(filename, dtype=np.uint64, count=1, offset=24)[0])  # after 3 float64
     rows = np.fromfile(filename, dtype=np.float32, count=6 * N, offset=32).reshape(N, 6)
     return box, rows[:, :3], rows[:, 3:]
+
+
+def generate(k_in, P_in, bias, lengths, nmax, N_gal, seed, f_table=None, aH=None):
+    """The whole JAX generator, the steps SIMPLE runs lognormal_galaxies for:
+    from the input P(k) table (k_in in h/Mpc, P_in in (Mpc/h)^3), the bias,
+    the box lengths (Mpc/h), the largest number of cells along an axis, the
+    expected number of galaxies and seed_lognormal, to the catalog. The
+    velocities need the growth rate table f_table = (k, f) and aH in
+    km/s/(Mpc/h); without f_table they are 0 (SIMPLE uses them only with RSD).
+    Returns the box (D n_i, Mpc/h), positions (N, 3) in Mpc/h and velocities
+    (N, 3) in km/s, both float32, and the galaxies' Gaussian P_G table (k_G, P_G)."""
+    # the Gaussian P(k) of the galaxies (g) and the matter (m), then their modes on the grid
+    _, (k_g, P_g), (k_m, P_m) = gaussian_power.gaussian_power_tables(k_in, P_in, bias)
+    shape, box = lf.grid(lengths, nmax)
+    modes_g, modes_m = lf.gaussian_modes(seed, shape, box, lf.power_on_grid(k_g, P_g, shape, box),
+                                         lf.power_on_grid(k_m, P_m, shape, box))
+    delta_g = lf.lognormal(lf.gaussian_field(modes_g, shape, box))
+    velocity = np.zeros(shape + (3,))
+    if f_table is not None:  # the velocities from the lognormal matter field
+        delta_m = lf.lognormal(lf.gaussian_field(modes_m, shape, box))
+        v_modes = lf.velocity_modes(delta_m, lf.velocity_factor(*f_table, aH, shape, box), box)
+        velocity = lf.velocity_field(v_modes, shape, box)
+    x, v = galaxies(seed, delta_g, velocity, N_gal, box[0] / shape[0])
+    return box, np.asarray(x), np.asarray(v), (k_g, P_g)

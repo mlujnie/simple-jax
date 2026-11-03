@@ -184,24 +184,25 @@ def run_jax(config, seed, generator):
     luminosities and the noise drawn with jax.random from `seed`. Returns
     what run() returns. Needs JAX, so a recent Python."""
     import jax
-    from astropy.cosmology import Cosmology
     from simple_jax import lognormal_catalog
-    from simple_jax.mean_intensity import integral
     from simple_jax.mock import LognormalIntensityMock
 
-    mock = LognormalIntensityMock(config)
-    cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
+    mock = LognormalIntensityMock(dict(config, seed_lognormal=seed))
     # the expected number of galaxies n_bar V, as SIMPLE's n_bar_gal (on 10^5
     # luminosities) and N_gal (rounded down), which the generator is given
-    V = np.prod(mock.box_size) / cosmo.h**3  # Mpc^3
-    N_exp = float(integral(mock.lf["Lmin"], mock.lf["Lmax"], 0, mock.lf, n=100000)) * V
-    if generator == "jax":
-        f_file = config.get("f_growth_filename") if mock.RSD else None  # velocities only with RSD
-        if mock.RSD and (f_file is None or not os.path.exists(f_file)):
-            raise ValueError("the JAX generator needs an existing f_growth_filename in the config for RSD")
-        _, position, velocity, (k_G, P_G) = jax_catalog(
-            config["input_pk_filename"], config["bias"], list(mock.box_size), max(mock.N_mesh),
-            int(N_exp), seed, f_file, lognormal_aH(cosmo, mock.z_mid))
+    N_exp = (mock.n_bar_gal * mock.box_volume).to_value(1)
+    if generator == "jax":  # the class's generator (simple_jax.lognormal_catalog.generate)
+        # the validation gives the generator the configs' P(k) table: without it the class
+        # would compute P(k) from the cosmology instead, which no config means. f(k) for
+        # the velocities comes from f_growth_filename, or else from the cosmology
+        # (simple_jax.linear_power); only RSD uses the velocities
+        if not os.path.exists(config.get("input_pk_filename") or ""):
+            raise ValueError("the JAX generator needs an existing input_pk_filename in the config")
+        with tempfile.TemporaryDirectory() as tmp_dir:  # for the generator's table files
+            mock.out_dir = tmp_dir
+            mock.run_lognormal_simulation()
+        position, velocity = (mock.cat[key].value for key in ["Position", "Velocity"])
+        k_G, P_G = mock.pkG
     else:
         if "SIMPLE_PYTHON" not in os.environ:
             raise RuntimeError("set SIMPLE_PYTHON to a Python with SIMPLE for generator 'cpp'")
@@ -213,7 +214,7 @@ def run_jax(config, seed, generator):
             k_G, P_G = np.loadtxt(os.path.join(tmp_dir, "inputs", "validation_pkG.dat"),
                                   unpack=True)[:2]
     out = {key: np.asarray(value) for key, value in
-           mock.run(position, seed=seed, velocity=velocity).items()}
+           mock.run_from_catalog(position, seed=seed, velocity=velocity).items()}
     # JAX compiles each step again for every new number of galaxies and keeps
     # all of them, which grows the memory by ~0.1 GB per realization (config
     # 1's grid); a new seed has a new number of galaxies anyway, so drop them
@@ -226,7 +227,7 @@ def run_jax(config, seed, generator):
         "N_gal": len(position),
         "n_gal_per_slice": np.bincount(x_index[in_map], minlength=mock.N_mesh[0]),
         "N_exp": N_exp,
-        "box_size": np.array(mock.box_size),
+        "box_size": np.array(mock.box),
         "k_G": k_G,
         "P_G": P_G,
     }
@@ -254,30 +255,15 @@ def cpp_catalog(config, seed, out_dir):
 
 
 def jax_catalog(pk_file, bias, lengths, nmax, N_gal, seed, f_file, aH):
-    """The lognormal catalog of the JAX generator, from the inputs that
-    SIMPLE gives lognormal_galaxies: the input P(k) file (k in h/Mpc, P in
-    (Mpc/h)^3), the bias, the box lengths (Mpc/h), the largest number of
-    cells along an axis, the expected number of galaxies, seed_lognormal, the
-    growth rate table f(k) (a file of k, f; None for zero velocities) and aH
-    in km/s/(Mpc/h). Returns the box (D n_i, Mpc/h), positions (N, 3) in Mpc/h
-    and velocities (N, 3) in km/s, both float32, and the galaxies' P_G table
-    (k_G, P_G). Needs JAX, so a recent Python."""
-    from simple_jax import gaussian_power, lognormal_catalog, lognormal_field as lf
+    """simple_jax.lognormal_catalog.generate on the files that SIMPLE gives
+    lognormal_galaxies: the input P(k) file (k in h/Mpc, P in (Mpc/h)^3) and
+    the growth rate f(k) file (k, f; None for zero velocities); the other
+    arguments as there. Needs JAX, so a recent Python."""
+    from simple_jax import lognormal_catalog
 
     k_in, P_in = np.loadtxt(pk_file, unpack=True)[:2]
-    _, (k_g, P_g), (k_m, P_m) = gaussian_power.gaussian_power_tables(k_in, P_in, bias)
-    shape, box = lf.grid(lengths, nmax)
-    modes_g, modes_m = lf.gaussian_modes(seed, shape, box, lf.power_on_grid(k_g, P_g, shape, box),
-                                         lf.power_on_grid(k_m, P_m, shape, box))
-    delta_g = lf.lognormal(lf.gaussian_field(modes_g, shape, box))
-    velocity = np.zeros(shape + (3,))  # SIMPLE uses the velocities only with RSD
-    if f_file is not None:
-        k_f, f = np.loadtxt(f_file, unpack=True)[:2]
-        delta_m = lf.lognormal(lf.gaussian_field(modes_m, shape, box))
-        v_modes = lf.velocity_modes(delta_m, lf.velocity_factor(k_f, f, aH, shape, box), box)
-        velocity = lf.velocity_field(v_modes, shape, box)
-    x, v = lognormal_catalog.galaxies(seed, delta_g, velocity, N_gal, box[0] / shape[0])
-    return box, np.asarray(x), np.asarray(v), (k_g, P_g)
+    f_table = None if f_file is None else np.loadtxt(f_file, unpack=True)[:2]
+    return lognormal_catalog.generate(k_in, P_in, bias, lengths, nmax, N_gal, seed, f_table, aH)
 
 
 def run_injected(config, catalog, pipeline="reference"):
@@ -372,9 +358,12 @@ def run_jax_injected(config, catalog):
 
     mock = LognormalIntensityMock(config)
     noise_mesh = catalog["noise_mesh"] if config.get("sigma_noise") is not None else None
-    results = mock.run(catalog["Position"], catalog["luminosity"], noise_mesh,
-                       velocity=catalog["Velocity"])
+    results = mock.run_from_catalog(catalog["Position"], catalog["luminosity"], noise_mesh,
+                                    velocity=catalog["Velocity"])
     inputs = ["Position", "Velocity", "luminosity", "noise_mesh"]  # given, not results
+    if not mock.RSD:  # made from the velocities in every run, but compared only with
+        # RSD, where SIMPLE's run_injected also returns them
+        inputs += ["RSD_Position", "RSD_redshift"]
     return {key: np.asarray(value) for key, value in results.items() if key not in inputs}
 
 

@@ -7,9 +7,11 @@ measured. It compares simple-jax main d140b21 with SIMPLE main a064a48 and
 lognormal_galaxies (branch `intensity-mapping`, bb7334c), the C++ generator
 that SIMPLE calls.
 
-simple-jax has no SIMPLE-style user class yet (planned). Until then, the
-entries below are about the `simple_jax` modules and the JAX pipeline that
-the validation runs from a seed (`validation/backends.py`, `run_jax`).
+The entries on results are about the `simple_jax` modules and the JAX
+pipeline that the validation runs from a seed (`validation/backends.py`,
+`run_jax`). simple-jax's SIMPLE-style user class,
+`simple_jax.mock.LognormalIntensityMock`, runs the same pipeline; how its
+interface differs from SIMPLE's is listed at the end.
 "Config 1" is `validation/configs/realspace_unsmoothed.yaml`: 64³ cells,
 512 Mpc/h box, z = 2.2245, bias 1.5, Planck18 with one 0.06 eV neutrino
 (`validation/inputs/example_cosmology.ecsv`), input P(k) from
@@ -326,4 +328,68 @@ model class; they are listed so that those steps decide them.
 
 ## Interface differences
 
-To be filled in when the SIMPLE-style class is added (step P11).
+`simple_jax.mock.LognormalIntensityMock` takes SIMPLE's input dictionary or
+YAML file name and has SIMPLE's step methods, `run`, `Pk_multipoles`,
+`save_to_file`, `from_file`, `save_galaxy_catalog` and
+`read_galaxy_catalog` with SIMPLE's arguments and attributes (`cat`,
+`intensity_mesh`, `noise_mesh`, `n_gal_mesh`, `mean_intensity`, `N_gal`,
+`box_size`, ...), as numpy arrays and astropy quantities (simple-jax #70,
+step P11a). It differs from SIMPLE a064a48's class in these ways:
+
+* **Generator.** Only the JAX generator: `run_lognormal_simulation` makes
+  the catalog in `cat` (no binary file). `run_lognormal_simulation_cpp`
+  warns (FutureWarning) and runs it; `load_lognormal_catalog_cpp` warns and
+  does nothing; `lognormal_bin_filename` is None. The galaxies' Gaussian
+  P_G table is kept in `pkG`, not written to `inputs/<prefix>_pkG.dat`.
+* **Input tables.** Without `input_pk_filename` or `f_growth_filename`,
+  P(k) and f(k) come from `simple_jax.linear_power`
+  (A_s at 0.05/Mpc, entry 5) and are written to
+  `out_dir/inputs/<prefix>_pk.h5` (HDF5, datasets k, P, f with units).
+  SIMPLE writes text files `_pk.txt` and `_fnu.txt` and stores those paths
+  in `input_pk_filename` and `f_growth_filename`; here they stay None, and
+  the file holds both tables even when only one of them is used.
+* **RSD columns.** As in SIMPLE, the galaxy velocities are computed in
+  every run (Maja, 2026-11-03), and `assign_redshift_along_axis` makes
+  `RSD_Position` and `RSD_redshift` with or without RSD; `run` makes
+  `RSD_indices` only with RSD, as SIMPLE's `run` does. There is no
+  `RSD_redshift_factor`, and `paint_intensity_mesh` and `paint_galaxy_mesh`
+  paint at `RSD_Position` with RSD and at `Position` otherwise by default
+  (SIMPLE: `RSD_Position` always, which in real space would paint the
+  galaxies where only RSD should put them; `run` gives both the position
+  explicitly, so its maps are the same).
+* **`run`.** Returns the P(k) (`k`, `<tracer>_P0`, `_P2`; SIMPLE returns
+  nothing) and computes all tracers in one call. It finds the real-space
+  and, with RSD, the RSD cells (SIMPLE's `run` only those it paints in).
+  `assign_redshift_along_axis(single=...)` takes the choice that SIMPLE
+  makes with two methods (both exist).
+* **Attributes.** `mean_intensity` is computed on each access (SIMPLE: a
+  cached property); `noise_mesh` is None without `sigma_noise` (SIMPLE: a
+  mesh of zeros, which here would take memory); `cat["luminosity"]` is in
+  erg/s (SIMPLE: in `luminosity_unit`); `box` holds the box lengths in
+  Mpc/h as numbers next to the quantity `box_size`; an infinite `Lmax`
+  stays infinite (SIMPLE sets it to 1e10 `Lmin`; the luminosity draws and
+  integrals are the same, see `simple_jax.mean_intensity`). Not there yet:
+  `luminosity_function` as a function, `min_flux`, `delta_redshift`,
+  `redshift_mesh_axis`, `n_bar_gal_mesh`, `n_gal_detected`, logging
+  (`verbose`).
+* **Arguments.** `from_file` takes only `filename` and `catalog_filename`
+  (SIMPLE also `only_params` and `only_meshes`); `assign_flux` has no
+  `luminosity` argument (SIMPLE: the catalog column to use); and
+  `paint_intensity_mesh` takes only `position` (SIMPLE also `redshift`,
+  `tracer` and `luminosity`, with which its `paint_galaxy_mesh` paints the
+  n_gal map).
+* **No steps run on their own.** SIMPLE's `assign_redshift_along_axis`,
+  `assign_luminosity` and `assign_single_redshift` run the generator if
+  there is no catalog, and `get_intensity_noise_cube` paints the intensity
+  mesh if there is none. Here each step does only its own work: a missing
+  catalog column raises a KeyError, and `Pk_multipoles` (and so `run`)
+  raises a ValueError if a mesh the tracer needs was not painted.
+* **`Mpch`** is a unit (`u.Unit(u.Mpc / h)`, a scaled Mpc), so that a
+  float32 position keeps its exact value in a quantity. In SIMPLE it is
+  what `u.Mpc / h` gives, a unit in the astropy of Python 3.8 and a
+  quantity in a recent astropy.
+
+Planned: `output_matter` and `output_velocity`, every generator file as
+HDF5 in SIMPLE's `out_dir` layout, and a partial-run example (step P11b);
+SIMPLE's other input forms and defaults (P14b); `Power_Spectrum_Model`
+(P13).
