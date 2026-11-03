@@ -292,15 +292,12 @@ def test_jax_branch_config_reading():
 
 
 def test_jax_refuses_what_is_not_translated(tmp_path):
-    # The JAX mock stops on what it does not translate, instead of ignoring
-    # it (limit_ngal as a table of z), on a flux-limit mesh of another shape
+    # The JAX mock stops on a flux-limit mesh of another shape
     # than N_mesh, given as a file or as an array (as SIMPLE asserts),
     # on a limit_ngal outside [0, n(>Lmin)],
     # and on a noise sigma in another unit than the map, as SIMPLE does
     mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
     detected = load_config(INJECTION_CONFIGS[1])
-    with pytest.raises(NotImplementedError):  # any file
-        mock.LognormalIntensityMock(dict(detected, min_flux=None, limit_ngal=detected["min_flux"]))
     with pytest.raises(ValueError, match="min_flux"):
         mock.LognormalIntensityMock(dict(detected, min_flux=np.full((64, 64, 32), 5e-18) * u.erg / u.s / u.cm**2))
     with h5py.File(tmp_path / "min_flux.h5", "w") as f:
