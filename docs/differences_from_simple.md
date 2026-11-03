@@ -554,7 +554,9 @@ these ways:
   imaginary part). `get_models` returns nothing, as in SIMPLE.
 * **`from_file`.** Loads the mock with `LognormalIntensityMock.from_file`
   and keeps the meshes named in `only_meshes` (none with `only_params`);
-  the model itself needs only the inputs.
+  the model itself needs only the inputs. The catalog is always kept, as in
+  SIMPLE. The mask is part of the inputs and is always kept; SIMPLE sets
+  `obs_mask` to None when `"obs_mask"` is not in `only_meshes`.
 * **Not in the class.** SIMPLE's steps of the model are the pure
   functions of `simple_jax.pk_model` (in brackets): `kaiser_pkmu` and
   `Pm_kspec` (`matter_power`), `D_sq_par_of_k`, `D_sq_perp_of_k` and

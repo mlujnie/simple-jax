@@ -50,8 +50,11 @@ class Power_Spectrum_Model(LognormalIntensityMock):
                   only_meshes=("noise_mesh", "obs_mask"), do_model_shot_noise=None,
                   galaxy_mask=None, intensity_mask=None):
         """The model of a mock saved with save_to_file (simple-jax's or
-        SIMPLE's): its inputs, and the meshes in only_meshes unless only_params
-        (the model itself needs only the inputs)."""
+        SIMPLE's): its inputs, including obs_mask (always, unlike SIMPLE, which
+        drops the mask if "obs_mask" is not in only_meshes), its catalog
+        (always, as SIMPLE), and the meshes intensity_mesh, noise_mesh and
+        n_gal_mesh that are in only_meshes, none with only_params (the model
+        itself needs only the inputs)."""
         mock = LognormalIntensityMock.from_file(filename, catalog_filename)
         model = cls(mock.input_dict, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask)
         model.cat = mock.cat

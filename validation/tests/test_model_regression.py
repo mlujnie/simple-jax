@@ -364,6 +364,26 @@ def test_model_class_masks():
                                rtol=1e-12)
 
 
+def test_model_class_tables_from_the_cosmology(tmp_path):
+    # without input_pk_filename and f_growth_filename, P_lin(k) and f(k) come
+    # from the cosmology (simple_jax.linear_power at z_mid): setup rsd_full
+    # without the files gives the same model as with files holding those tables
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax import linear_power
+    from simple_jax.model import Power_Spectrum_Model
+
+    config = {key: value for key, value in model_config("rsd_full").items()
+              if key not in ["input_pk_filename", "f_growth_filename"]}
+    model = Power_Spectrum_Model(config)
+    k, P, f = linear_power.compute_pk_simple(model.astropy_cosmo, model.n_s, model.lnAs, model.z_mid)
+    np.savetxt(tmp_path / "pk.txt", np.column_stack([k, P]), fmt="%.18e")
+    np.savetxt(tmp_path / "f.txt", np.column_stack([k, f]), fmt="%.18e")
+    tables = Power_Spectrum_Model(dict(config, input_pk_filename=str(tmp_path / "pk.txt"),
+                                       f_growth_filename=str(tmp_path / "f.txt")))
+    for tracer in model.tracers:
+        np.testing.assert_allclose(model.get_model(tracer), tables.get_model(tracer), rtol=1e-12)
+
+
 def shot_noise_offsets(config):
     """For each tracer of config (seed 1): the noise monopole and quadrupole
     of do_model_shot_noise (P0, P2) and of the default noise model (A0, A2),
