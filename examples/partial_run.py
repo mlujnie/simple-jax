@@ -14,7 +14,9 @@ z = 2.22, RSD) and writes to out_dir (default ./data):
 
 LognormalIntensityMock.from_file(<lim_instance file>, <catalog file>) loads
 them again. The validation config is used as the example input; with your
-own YAML file, give LognormalIntensityMock its name instead.
+own YAML file, give LognormalIntensityMock its name instead. The validation
+configs are not installed with the library, so this runs from a clone of the
+repository installed with `pip install -e .` (no extras needed).
 """
 import os
 import sys
