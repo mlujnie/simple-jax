@@ -38,6 +38,11 @@ this install; it runs from a clone of the repository (see
 
 ## Usage
 
+The [tutorial](examples/tutorial.ipynb) is SIMPLE's tutorial notebook run with
+simple-jax: a mock step by step, its plots, saving and loading, the power
+spectra, and the power spectrum model against the mean of 20 mocks. It runs
+in about two minutes on a 4-core CPU.
+
 `simple_jax.mock.LognormalIntensityMock` is used as SIMPLE's class of the
 same name, with SIMPLE's input dictionary or YAML file:
 
@@ -207,10 +212,12 @@ They are only remade on purpose (`--overwrite`), with a line in
       painting.py        the intensity and galaxy meshes painted from the catalog, as SIMPLE's paint_intensity_mesh and paint_galaxy_mesh
       noise.py           the pixel noise cube, as SIMPLE's get_intensity_noise_cube
       prepare.py         sky subtraction, noise, slice means and mask applied to the meshes, as SIMPLE's _get_prepared_intensity_mesh and _get_prepared_n_gal_mesh
-      pk_model.py        the power spectrum model, as SIMPLE's Power_Spectrum_Model (signal so far)
+      pk_model.py        the power spectrum model (signal and noise) as pure functions, as in SIMPLE's Power_Spectrum_Model
+      model.py           Power_Spectrum_Model, used as SIMPLE's class of that name, on top of pk_model.py
       mock.py            LognormalIntensityMock, used as SIMPLE's class of that name: the step methods, run() and the pure, jitted pipeline from a catalog to the power spectra
       files.py           save and load the mock, its meshes, catalog and P(k) in SIMPLE's file formats
     examples/
+      tutorial.ipynb  SIMPLE's tutorial notebook with simple-jax, and the model against 20 mocks
       partial_run.py  only the catalog with velocities and luminosities, and the intensity mesh
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
