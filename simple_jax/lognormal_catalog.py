@@ -10,7 +10,7 @@ with cubic cells of side D and N_cells cells:
 counts      N(x) ~ Poisson(nbar (1 + delta_g(x))) in each cell, independently,
             with nbar = N_gal / N_cells, so the total is close to, not
             exactly, N_gal (drawn by inversion of the Poisson CDF, or by
-            jax.random.poisson for means of LAM_SPLIT or more)
+            jax.random.poisson if a cell's mean is LAM_SPLIT or more)
 positions   each galaxy at (i + u) D, with i the cell's index along each axis
             and u uniform in [0, 1), independently for the three axes
 order       galaxies cell by cell, the cells in C order (the last axis
@@ -48,14 +48,17 @@ jax.config.update("jax_enable_x64", True)  # float64 everywhere
 import jax.numpy as jnp  # noqa: E402
 
 
-# Cells with a mean below LAM_SPLIT get their count by inversion of the CDF,
-# the others from jax.random.poisson. jax.random.poisson (jax 0.12) runs two
-# loops over every cell (Knuth's multiplication method and Hormann's
-# transformed rejection), each drawing new random numbers for all cells until
-# the slowest cell is done; the inversion draws one uniform per cell. On
-# grids of one mean the inversion is faster up to a mean of about 250 (128^3)
-# or above 500 (64^3, 256^3) (PR #77: CPU, float64, every cell with one mean,
-# median of 3 calls after compilation).
+# One sampler for the whole grid: inversion of the Poisson CDF if every cell's
+# mean is below LAM_SPLIT, else jax.random.poisson. jax.random.poisson (jax
+# 0.12) runs two loops over every cell (Knuth's multiplication method and
+# Hormann's transformed rejection), each drawing new random numbers for all
+# cells until the slowest cell is done, so its time hardly depends on the
+# means. The inversion draws one uniform per cell, and its time grows with the
+# largest mean in the grid. jax.random.poisson becomes faster above a largest
+# mean of about 250-300 at 128^3 and above 700 at 64^3 and 256^3 (PR #77: CPU,
+# 4 cores, float64, median of 3 calls after compilation; not measured on a
+# GPU). The float64 inversion cannot go much higher (exp(-lam) underflows near
+# lam = 745), so the split is at 500.
 LAM_SPLIT = 500.0
 BLOCK = 16  # terms of the CDF added per pass over the grid
 K_MAX = 704  # largest count of the inversion: P(N >= 704) < 2^-53 for a mean below 500
@@ -66,17 +69,11 @@ def counts(key, delta_g, N_gal):
     """Number of galaxies in each cell, Poisson with mean nbar (1 + delta_g),
     nbar = N_gal / number of cells (C++ L684-719, gsl_ran_poisson)."""
     lam = N_gal / delta_g.size * (1 + delta_g)
-    key_small, key_large = jax.random.split(key)
-    small = lam < LAM_SPLIT
-    N = poisson_inversion(key_small, jnp.where(small, lam, 0.0))
-    # jax.random.poisson only if a cell needs it (it costs as much for one cell as for all)
-    large = jax.lax.cond(jnp.any(~small), lambda: jax.random.poisson(key_large, jnp.where(small, 0.0, lam)),
-                         lambda: jnp.zeros(lam.shape, int))
-    return jnp.where(small, N, large)
+    return jax.lax.cond(jnp.max(lam) < LAM_SPLIT, poisson_inversion, jax.random.poisson, key, lam)
 
 
 def poisson_inversion(key, lam):
-    """Poisson counts with means lam (each below LAM_SPLIT) by inversion of the
+    """Poisson counts with means lam (all below LAM_SPLIT) by inversion of the
     CDF F with sequential search (Devroye 1986, Sec. X.3.3, p. 505): with one
     uniform u in [0, 1) per cell, the count is the smallest n with F(n) > u,
     i.e. the number of n >= 0 with F(n) <= u. F is summed from
