@@ -107,6 +107,21 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         rho_L = self.luminosity_moment(selection, 1) * self.lf["unit"]  # erg/s/Mpc^3
         return self.intensity(rho_L, self.slice_redshifts(), 1.0)
 
+    def mean_intensity_per_redshift(self, redshifts, galaxy_selection="all", tracer="intensity",
+                                    use_mesh_means=False):
+        """As LognormalIntensityMock.mean_intensity_per_redshift, but by
+        default the expected mean also for a min_flux mesh, as SIMPLE's
+        model: the model has no painted meshes to measure. The aliases
+        mean_intensity_per_redshift_mesh and mean_ngal_per_redshift_mesh use it."""
+        return super().mean_intensity_per_redshift(redshifts, galaxy_selection, tracer, use_mesh_means)
+
+    @property
+    def mean_intensity(self):
+        """The expected mean intensity <I> of the intensity map (self.unit),
+        the one the model divides by, also for a min_flux mesh (the mock's
+        mean_intensity measures the mesh there)."""
+        return float(jnp.mean(self.mean_intensity_per_slice(self.galaxy_selection["intensity"]))) * self.unit
+
     def slice_inputs(self):
         """The model's inputs per slice along the line of sight: I(z) / <I> of
         the intensity map, its Poisson noise P_shot (pk_model.

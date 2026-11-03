@@ -980,7 +980,10 @@ class LognormalIntensityMock:
         if self.S_lim_mesh is not None and galaxy_selection != "all":
             if z.shape != (self.N_mesh[0],):  # as SIMPLE asserts
                 raise ValueError("with a min_flux mesh, redshifts must be one per slice")
-            L_lim = mean_intensity.mesh_luminosity_limits(z, self.S_lim_mesh, self.lf, self.cosmo)
+            S_lim = self.S_lim_mesh
+            if np.all(S_lim == S_lim[:, :1, :1]):  # the same across each slice: one cell per slice
+                S_lim = S_lim[:, :1, :1]  # (gives the same, much faster), as mesh_n_bar
+            L_lim = mean_intensity.mesh_luminosity_limits(z, S_lim, self.lf, self.cosmo)
             m = 1 if tracer == "intensity" else 0  # rho_L or n_bar
             mean = mean_intensity.mesh_moment_per_slice(L_lim, galaxy_selection, m, self.lf, *self.thresholds)
             rho_L = mean * self.lf["unit"]  # erg/s/Mpc^3 (for the intensity)

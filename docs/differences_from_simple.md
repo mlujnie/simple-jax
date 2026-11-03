@@ -530,6 +530,13 @@ these ways:
   `limit_ngal` is hardly used). Here the model passes the same comparisons
   with the expectation as for the other configs
   (`test_signal_matches_jax_model`, `test_noise_matches_jax_model`).
+* **Means.** As in SIMPLE's model, `mean_intensity_per_redshift` gives the
+  expected means also for a min_flux mesh (`use_mesh_means=False` by
+  default), and so do `mean_intensity_per_redshift_mesh`,
+  `mean_ngal_per_redshift_mesh` and `mean_intensity`: the model has no
+  painted meshes to measure. They equal the I(z), n̄(z) and ⟨I⟩ the model
+  uses (`test_model_class_means`). As the mock's aliases, the two `_mesh`
+  names have the shape (N_mesh[0], 1, 1), not the full mesh.
 * **`model_shot_noise`.** The positions and the shuffles are drawn with
   `jax.random` from `seed_lognormal` (stage `catalog.SHOT_NOISE_STAGE`),
   where SIMPLE draws them from numpy's global random state, so a given seed

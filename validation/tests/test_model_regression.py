@@ -318,6 +318,28 @@ def test_model_class_matches_reference(setup, tmp_path):
                 f"{tracer} {written_key}"
 
 
+@pytest.mark.parametrize("setup", ["realspace_paper_small_detected", "realspace_probabilistic"])
+def test_model_class_means(setup):
+    # the model's SIMPLE names for its means give the expected ones it uses
+    # (slice_inputs), for a flux-limit table (config 3, detected) and for a
+    # min_flux mesh (realspace_probabilistic),
+    # where the mock measures the painted meshes, which the model does not
+    # have: mean_intensity_per_redshift_mesh, mean_ngal_per_redshift_mesh
+    # and mean_intensity, as SIMPLE's model (use_mesh_means=False)
+    pytest.importorskip("jax")  # skips the test without JAX
+    import astropy.units as u
+    from simple_jax.model import Power_Spectrum_Model
+
+    model = Power_Spectrum_Model(model_config(setup))
+    I_over_mean, _, _, n_bar, I_mean = model.slice_inputs()
+    h = model.astropy_cosmo.h
+    I = model.mean_intensity_per_redshift_mesh[:, 0, 0].to_value(model.unit)
+    n = model.mean_ngal_per_redshift_mesh[:, 0, 0].to_value(u.Mpc**-3) / h**3  # (h/Mpc)^3
+    np.testing.assert_allclose(I, np.asarray(I_over_mean * I_mean), rtol=1e-12)
+    np.testing.assert_allclose(n, np.asarray(n_bar), rtol=1e-12)
+    np.testing.assert_allclose(model.mean_intensity.to_value(model.unit), float(I_mean), rtol=1e-12)
+
+
 def test_model_class_from_file(tmp_path):
     # Power_Spectrum_Model.from_file of a mock saved with save_to_file
     # (config 3, detected galaxies: mask, flux-limit table, sigma mesh) gives
