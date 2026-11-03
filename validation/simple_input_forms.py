@@ -12,8 +12,11 @@ JAX, not both.
 
 The setup of every dictionary: a box of 400 x 300 x 200 Mpc (not Mpc/h),
 z = 2.0, Planck18 by name, the luminosity function of SIMPLE's tutorial as a
-Python function (a Schechter function with Konno et al. 2016's parameters,
-as in SIMPLE's demo/simple_tutorial_notebook.ipynb), Lmin = 2e41 erg/s,
+Python function (the Schechter function of SIMPLE's
+demo/simple_tutorial_notebook.ipynb, which cites Konno et al. 2016, ApJ 823,
+20; by the automated review of PR #78, its parameters are the z = 2.2 fit
+with alpha fixed at -1.8 in their Table 5, not the paper's main fit: not
+checked here, the paper could not be opened), Lmin = 2e41 erg/s,
 Lmax = inf, Lyman alpha, both maps of the detected galaxies, no RSD, mask or
 smoothing, and no kmin, kmax or nkbin:
 
