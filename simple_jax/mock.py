@@ -516,8 +516,9 @@ class LognormalIntensityMock:
         return jnp.asarray(np.asarray(I, np.float64) / self.mesh_scale, jnp.float32)
 
     def from_mesh(self, I):
-        """The JAX intensity mesh I (self.mesh_unit) as a float32 numpy mesh in self.unit."""
-        return (np.asarray(I, np.float64) * self.mesh_scale).astype(np.float32)
+        """The JAX intensity mesh I (self.mesh_unit) as a float32 numpy mesh in
+        self.unit (numpy keeps numbers below 1.2e-38, see to_mesh)."""
+        return np.asarray(I) * np.float32(self.mesh_scale)
 
     def intensity_map(self, cat, indices):
         """Step 3: the smoothed intensity mesh (self.mesh_unit) of the catalog's

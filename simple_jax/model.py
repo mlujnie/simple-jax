@@ -223,7 +223,9 @@ class Power_Spectrum_Model(LognormalIntensityMock):
                            self.seed_lognormal)
         cells = self.cells(position)
         I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell)
-        I = painting.paint(cells, self.selected(cat, "intensity") * I, self.N_mesh) / I_mean
+        # divided by I_mean before painting, so that no float32 mesh is in SIMPLE's
+        # I_nu unit (about 1e-34, near float32's smallest normal number; see mock.py)
+        I = painting.paint(cells, self.selected(cat, "intensity") * I / I_mean, self.N_mesh)
         n_gal = self.galaxy_map(cat, cells) / self.astropy_cosmo.h**3  # in (h/Mpc)^3, as n_bar
         W, W_g = self.windows()
         n_slices, n_perp = self.N_mesh[0], self.N_mesh[1] * self.N_mesh[2]

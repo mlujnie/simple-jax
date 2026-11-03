@@ -33,7 +33,9 @@ re-opened for this page.
   luminosities, the pixel noise and the probabilistic detections
   (`selection_function`). Each random step uses its own key,
   `jax.random.fold_in(jax.random.key(seed), stage)`, with the stage numbers
-  in `simple_jax/catalog.py`. SIMPLE draws from numpy's and dask's global
+  in `simple_jax/catalog.py`. Since P16 the Gaussian modes and the noise
+  are float32 draws, so a seed gives another realization than before
+  (section 6). SIMPLE draws from numpy's and dask's global
   generators and from three mt19937 streams in lognormal_galaxies, seeded
   with three numbers that Python's `random.randint(1, 100000)` draws from
   `seed_lognormal`.
@@ -163,9 +165,16 @@ re-opened for this page.
   1.2e-38 to 0, where numpy keeps them, so the JAX steps work on I_nu
   meshes in Jy/sr (about 1; SIMPLE's erg/s/cm²/arcsec²/Hz is about
   1e-34), converted from and to SIMPLE's unit in numpy (`to_mesh`,
-  `from_mesh`); the meshes they return are in SIMPLE's unit.
-* **Why.** Memory and speed of the large meshes (the plan's step P16); the
-  port was first validated in float64.
+  `from_mesh`); the meshes they return are in SIMPLE's unit. Positions and
+  velocities given in float64 are rounded to float32 before every step, so
+  the stored Position gives the cells and redshifts that were painted. A
+  seed gives a different JAX realization than simple-jax did before P16
+  (the Gaussian modes and the noise are now drawn by float32
+  `jax.random.normal`; see section 1).
+* **Why.** Memory of the large meshes (the plan's step P16): on CPU at
+  256³ (512 Mpc/h box, 3.6 M galaxies) each step's peak memory is 0.70-0.79
+  of float64's, and the wall time about the same (0.77-1.00); the GPU gain
+  is not measured. The port was first validated in float64.
 * **Size.** On the injected catalog of `validation/references/injection.h5`,
   JAX and SIMPLE agree to at most 1.0e-6 of the largest value in the
   meshes and P(k) over all thirteen injection runs (1.2e-6 in float64
@@ -175,9 +184,9 @@ re-opened for this page.
   to about 3e-8 relative where it is not (e.g. 512/31). The global switch
   also turns float64 on for the user's own JAX code in the same Python,
   which is slow on many GPUs.
-* **Source.** simple-jax #50, #56 and the P16 pull request;
+* **Source.** simple-jax #50, #56, #80;
   `simple_jax/power_spectrum.py` (`k_grid`); project files
-  `float32/injection_diffs_branch_out.txt`, `mock-pipeline/diffs_out.txt`,
+  `float32/injection_diffs_branch_out.txt`, `float32/profile/bench_summary_out.txt`, `mock-pipeline/diffs_out.txt`,
   `mock-pipeline/review/per_galaxy_out.txt`; master plan, decision 3.
 
 ### 7. Distances and slice redshifts from JAX, not astropy

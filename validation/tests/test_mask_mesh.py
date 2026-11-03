@@ -60,9 +60,10 @@ and smoothing are tested on their own (test_painting.py, test_smoothing.py),
 and n_mean(z) directly. Its meshes are float32 since step P16 (before, as
 float64, they differed from numpy's by at most 2.3e-14) and differ by at
 most 2.4e-6 of their rms, its multipoles by at most 5.0e-6 of their largest
-value, so the JAX tests also use 3e-5. (With n_gal / n_mean - 1 in float32
-instead of float64, the rounding of n_mean shifts each slice by a constant,
-which the mask spreads to low k: 2.8e-5 in the white-noise n_gal P2.)
+value, so the JAX tests use 1e-5. That is tight on purpose: with
+n_gal / n_mean - 1 in float32 instead of float64, the rounding of n_mean
+shifts each slice by a constant, which the mask spreads to low k (2.8e-5 in
+the white-noise n_gal P2), and 1e-5 is what tests the float64 division.
 
 test_injected_catalog compares the two codes on config 3's injected catalog
 (test_injection.py's inputs): from the stored painted meshes and noise,
@@ -104,7 +105,7 @@ N = 64
 # (s_par = 4.0 and s_perp = 2.0 Mpc/h at z = 2.22).
 CONFIG = dict(load_config("realspace_masked"), do_spectral_smooth=True, dlambda=5.41 * u.angstrom,
               do_angular_smooth=True, sigma_beam=1.8076 * u.arcmin)
-TOL = {"simple": 3e-5, "jax": 3e-5}  # of the rms (mesh) or maximum (P) of the numpy result
+TOL = {"simple": 3e-5, "jax": 1e-5}  # of the rms (mesh) or maximum (P) of the numpy result
 CODES = ["simple", "jax"]
 
 
