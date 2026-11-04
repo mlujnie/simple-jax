@@ -9,7 +9,7 @@ A galaxy with flux S is detected if S > S_lim, where the flux limit S_lim is
 
 or, with a 3D mesh and a selection-function table p(r), detected with
 probability p(S / S_lim[cell]), interpolated linearly in the table, 0 below
-and 1 above it. This is SIMPLE fb42ed3's apply_selection_function
+and 1 above it. This is SIMPLE's apply_selection_function
 (simple/simple.py) with min_flux, the table read in its __init__, and
 get_fratio_by_position_use_indices and
 apply_selection_function_by_position_use_indices (simple/tools.pyx). The
@@ -27,8 +27,8 @@ the luminosity L_lim(n) at which n(>L_lim) = n (luminosity_limit),
                              (flux_limit_table_for_density), interpolated
                              linearly with flux_limit_of_redshift.
 
-This is the limit_ngal branch of the same function as of SIMPLE #22, which
-made both exact: n(>L) from one fine running integral, and the root found
+This is the limit_ngal branch of the same function, which
+computes both exactly: n(>L) from one fine running integral, and the root found
 to rounding. Fluxes are in erg/s/cm^2, densities in Mpc^-3 and
 luminosities in the luminosity function's unit (simple_jax.mean_intensity).
 """

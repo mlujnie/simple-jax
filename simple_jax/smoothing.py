@@ -1,6 +1,6 @@
 """Smoothing of the intensity mesh in JAX, as SIMPLE's aniso_filter_gaussian,
 aniso_filter, angular_tophat_filter, sigma_par and sigma_perp
-(simple/simple.py, SIMPLE fb42ed3). The transfer functions are computed in
+(simple/simple.py). The transfer functions are computed in
 float64, the smoothed fields (apply_filter) in float32.
 
 A field I(x) is smoothed by multiplying its Fourier transform by a real

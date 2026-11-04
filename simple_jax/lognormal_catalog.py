@@ -6,7 +6,7 @@ on arrays of a fixed number of rows (catalog_rows), so that JAX can jit it
 and vmap it over seeds; grids() computes its other inputs once.
 
 A copy of stages 6 and 7 of gen_Poisson_mock_LogNormal.cpp (branch
-intensity-mapping, bb7334c; Agrawal et al. 2017, JCAP 10, 003), L620-802, with
+intensity-mapping; Agrawal et al. 2017, JCAP 10, 003), L620-802, with
 output_gal = 1 as SIMPLE runs it. On the grid of simple_jax.lognormal_field,
 with cubic cells of side D and N_cells cells:
 
@@ -31,7 +31,7 @@ module (random.seed(seed_lognormal), then random.randint(1, 100000) three
 times; simple/simple.py, run_lognormal_simulation_cpp): seed for the Gaussian
 modes, Pseed for the positions and useed for the counts, each starting an
 mt19937 stream. With only 10^5 values, two seed_lognormal values can share a
-mode seed and so the density field (validation/seeds.py). Here every random
+mode seed and so the density field. Here every random
 step takes the key fold_in(key(seed_lognormal), stage), with the stage numbers
 of simple_jax.catalog, so no seeds are drawn in between. The random numbers
 differ from the C++ streams; only their distribution is the same.
@@ -58,13 +58,13 @@ import jax.numpy as jnp  # noqa: E402
 # cells until the slowest cell is done, so its time hardly depends on the
 # means. The inversion draws one uniform per cell, and its time grows with the
 # largest mean in the grid. jax.random.poisson becomes faster above a largest
-# mean of about 250-300 at 128^3 and above 700 at 64^3 and 256^3 (PR #77: CPU,
+# mean of about 250-300 at 128^3 and above 700 at 64^3 and 256^3 (CPU,
 # 4 cores, float64, median of 3 calls after compilation; not measured on a
-# GPU). The float64 inversion cannot go much higher (exp(-lam) underflows near
-# lam = 745), so the split is at 500. Under jax.vmap (draw over many seeds)
-# the choice depends on each seed's field, so JAX runs both samplers on every
-# field and keeps one (lax.cond becomes a select): at 128^3 the counts then
-# take 2.2 s per field instead of 0.46 s (PR P15, CPU), a cost for step F3.
+# GPU; docs/port_notes.md). The float64 inversion cannot go much higher
+# (exp(-lam) underflows near lam = 745), so the split is at 500. Under
+# jax.vmap (draw over many seeds) the choice depends on each seed's field, so
+# JAX runs both samplers on every field and keeps one (lax.cond becomes a
+# select): at 128^3 the counts then take 2.2 s per field instead of 0.46 s (CPU).
 LAM_SPLIT = 500.0
 BLOCK = 16  # terms of the CDF added per pass over the grid
 K_MAX = 704  # largest count of the inversion: P(N >= 704) < 2^-53 for a mean below 500
@@ -75,7 +75,7 @@ def counts(key, delta_g, N_gal):
     """Number of galaxies in each cell, Poisson with mean nbar (1 + delta_g),
     nbar = N_gal / number of cells (C++ L684-719, gsl_ran_poisson)."""
     # the means in float64 although delta_g is float32: the float64 CDF of the
-    # inversion is exact to 3.3e-15 (PR #77), while in float32 exp(-lam)
+    # inversion is exact to 3.3e-15, while in float32 exp(-lam)
     # underflows above lam = 87 and F has only 6e-8 relative precision
     lam = N_gal / delta_g.size * (1 + delta_g.astype(jnp.float64))
     return jax.lax.cond(jnp.max(lam) < LAM_SPLIT, poisson_inversion, jax.random.poisson, key, lam)
@@ -123,8 +123,7 @@ def padded_positions(key, N_cell, cell, size):
     after the first N (in the last cell of the grid) are cut off by the caller
     (positions, galaxies, from_tables) or given zero weight (mock.simulate).
     With JAX's default random bits (jax_threefry_partitionable = True, the
-    default in jax 0.12) the first N rows are the same for any size
-    (validation/tests/test_generator.py)."""
+    default in jax 0.12) the first N rows are the same for any size."""
     flat = jnp.repeat(jnp.arange(N_cell.size), N_cell.ravel(), total_repeat_length=size)
     i = jnp.stack(jnp.unravel_index(flat, N_cell.shape), axis=1)  # (size, 3) cell indices
     u = jax.random.uniform(key, (size, 3))  # in [0, 1), as gsl_rng_uniform
@@ -138,10 +137,10 @@ def catalog_rows(N_gal):
     N_gal (1 + mean of delta_g), so it scatters by sqrt(N_gal) and by N_gal
     times the scatter of the mean of delta_g, which is 6e-4 (largest 1.5e-3
     in 20 seeds) on the 64^3 to 256^3 grids of the validation box (512 Mpc/h,
-    b = 1.5; measured in PR P15, not derived). In other setups it can be
+    b = 1.5; measured, not derived). In other setups it can be
     much larger: with 5 times rsd_full's P_lin, b = 2, a 200 Mpc/h box and
     64^3 cells, N was above the rows in 4 of 20 seeds (up to 11 % above
-    N_gal; review of PR P15). So these rows are only a first guess: if N is
+    N_gal). So these rows are only a first guess: if N is
     larger, galaxies, from_tables and mock.run_batch draw again with
     padded_size(N) rows, and mock.simulate gives NaN."""
     return padded_size(int(1.01 * N_gal + 10 * np.sqrt(N_gal)) + 1)

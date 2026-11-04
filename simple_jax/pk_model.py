@@ -4,7 +4,7 @@ A translation of kaiser_pkmu, Pm_kspec, D_sq_par_of_k, D_sq_perp_of_k,
 sky_subtraction_factor, removed_modes, convolve_window, get_3d_pk_model and
 the noise (white_noise_through_window, get_intensity_noise, get_cross_noise,
 the shot noise per slice and the n_gal shot noise of get_n_gal_model)
-(simple/pk_3d_model.py, SIMPLE 5b792a5), as pure functions on the rfft half
+(simple/pk_3d_model.py), as pure functions on the rfft half
 grid. The factors on the grid (P_m, D, ...) are computed in float64, the
 window convolutions (FFTs) in float32, as SIMPLE's pmesh fields, and the
 binned sums in float64 (simple_jax.power_spectrum). For the fields divided
@@ -25,28 +25,25 @@ simple_jax.power_spectrum.bin_multipoles. The noise is added to the model
 on the k grid; the noise functions below say how each part is computed.
 
 For the cross power with top-hat smoothing along the line of sight, D keeps
-its sign, the signed sinc(k_par s_par / 2) that the smoothed map has. SIMPLE
-does the same since SIMPLE #19 (d9c291c, in a064a48); up to SIMPLE 5b792a5
-its get_cross_model and get_cross_noise used |D| = sqrt(D_sq_par D_sq_perp),
-which differs only where k_par s_par > 2 pi, beyond the Nyquist frequency
-unless s_par is more than two cells.
+its sign, the signed sinc(k_par s_par / 2) that the smoothed map has, as
+SIMPLE does.
 
-Not translated: model_shot_noise (random, do_model_shot_noise), D_cic (not
+Not in this module: model_shot_noise (random, in simple_jax.model), D_cic (not
 used by any of SIMPLE's models), the output file and the units. For a pixel
 noise sigma(z) given as a function or table, SIMPLE's get_intensity_model
 uses the standard deviation of the drawn noise mesh in every cell; here the
 caller passes sigma per cell.
 
 For min_flux given as a 3D mesh, with or without a detection probability
-p(flux / min_flux) (SIMPLE's selection_function; SIMPLE #20 and #21, a064a48),
+p(flux / min_flux) (SIMPLE's selection_function),
 the functions here are the same: only their inputs per slice change. I(z),
 n_bar (which the n_gal map is divided by) and the moments of the luminosity
 function for P_shot and the cross noise are the expected values of each
 slice, averaged over its cells and over p: mesh_mean_per_slice and
 mesh_moment_per_slice in simple_jax.mean_intensity.
 
-SIMPLE's pk_3d_model never derives the flux limit from limit_ngal
-(simple-jax #42), so it models a limit_ngal mock as if no flux limit was
+SIMPLE's pk_3d_model never derives the flux limit from limit_ngal,
+so it models a limit_ngal mock as if no flux limit was
 set. This is not fixed, since limit_ngal is not used. Here the windows come
 from the caller, which has to pass the flux limit it uses.
 """
@@ -93,7 +90,7 @@ def sky_subtraction_factor(k_perp, s_perp_sky):
 def removed_modes(tracer, k, k_perp):
     """True on the modes the estimator removes: k_perp = 0 for the intensity
     and cross (the slice means are subtracted), only k = 0 for n_gal (divided
-    by the expected mean density; for a min_flux mesh too since SIMPLE #21)."""
+    by the expected mean density; for a min_flux mesh too)."""
     if tracer == "n_gal":
         return k == 0
     return k_perp == 0

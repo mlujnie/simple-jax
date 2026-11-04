@@ -1,7 +1,7 @@
 """The catalog stage in JAX: each galaxy's redshift, RSD position,
 luminosity, flux and cell.
 
-A copy of SIMPLE b7dbdf2's assign_redshift_along_axis, the RSD lines of
+A copy of SIMPLE's assign_redshift_along_axis, the RSD lines of
 assign_redshift_along_axis and assign_single_redshift, assign_luminosity,
 assign_flux and get_galaxy_indices (simple/simple.py, simple/tools.pyx),
 including SIMPLE's interpolation tables, so that the results agree with
@@ -14,7 +14,7 @@ z_mid is the box's middle redshift and L_x its length along x:
     z       z(D(z_mid - dz) + x), with z(D) interpolated linearly between n_x
             redshifts spaced evenly from z_mid - dz - 0.1 to z_mid + dz + 0.1,
             n_x = number of cells along x (the exact z differs by up to 8.7e-6
-            for config 1: 64 cells over 512 Mpc/h at z_mid = 2.2245)
+            for 64 cells over 512 Mpc/h at z_mid = 2.2245)
     RSD     x + v_x (1 + z) / H(z) along x, and observed redshift (1 + z)(1 + v_x / c) - 1
     flux    L / (4 pi D_L(z)^2), with D_L interpolated linearly between 1000
             redshifts from the smallest to the largest z of the catalog

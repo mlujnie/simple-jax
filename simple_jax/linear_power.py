@@ -1,7 +1,7 @@
 """The linear matter power spectrum P(k) and growth rate f(k) from the cosmology.
 
 A port of lognormal_galaxies' eisensteinhubaonu/compute_pk (branch
-intensity-mapping, bb7334c; E. Komatsu 2015, f(k) added by A. Agrawal 2016;
+intensity-mapping; E. Komatsu 2015, f(k) added by A. Agrawal 2016;
 Agrawal et al. 2017, JCAP 10, 003, arXiv:1706.09195, Sec. 3 and App. D.2.1),
 which SIMPLE runs when a config gives no input_pk_filename or
 f_growth_filename (simple/run_lognormal_galaxies.py, gen_inputs). SIMPLE
@@ -22,7 +22,7 @@ sets run = 0 after reading its arguments, and SIMPLE passes 0 anyway.
 
 This module uses k0 = 0.05/Mpc instead, the pivot at which Planck quotes
 A_s (Planck 2018 VI, A&A 641, A6, Sec. 2.1), so that a Planck
-ln(10^10 A_s) can be given as it is (Maja's decision, 2026-11-02). This is
+ln(10^10 A_s) can be given as it is. This is
 the one intended difference from compute_pk: for the same A_s, P here =
 P of compute_pk x (0.002 / 0.05)^(n_s - 1), 12.1 % higher for n_s =
 0.9645. To reproduce SIMPLE, give A_s(0.05/Mpc) = A_s (0.05 /
@@ -69,7 +69,7 @@ T_nw), N_nu = 3.046 and Omega_nu h^2 = m_nu / 93.1 eV.
 
 Neutrinos, as in compute_pk and SIMPLE (three simplifications, each
 moving P by 1-2 % for config 1: Planck18 with m_nu = [0, 0, 0.06] eV,
-z = 2.2245; numbers from the reviewer of simple-jax #66, unconfirmed here):
+z = 2.2245; unconfirmed numbers, see docs/port_notes.md):
 * compute_pk wants Om0 including massive neutrinos, but compute_pk_simple
   passes astropy's Om0, as SIMPLE does, which leaves them out (astropy keeps
   Onu0 = 1.44e-3 apart). So Omega_k0 = 1 - Om0 - Ode0 = 1.49e-3 in the

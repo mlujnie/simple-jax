@@ -1,6 +1,6 @@
 """Painting the galaxies onto the mesh in JAX, as SIMPLE's paint_intensity_mesh,
 paint_galaxy_mesh and catalog_to_mesh_cython_use_indices (simple/simple.py,
-simple/tools.pyx, SIMPLE fb42ed3). The weights are computed in float64 and
+simple/tools.pyx). The weights are computed in float64 and
 painted in float32 (paint).
 
 Each galaxy adds a weight to the cell it lies in (nearest grid point, NGP),

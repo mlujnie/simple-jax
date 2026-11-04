@@ -13,11 +13,11 @@ full FFT grid whose |k| is in the bin (for bin_Pk_2d and bin_Pk_mu: whose
 (k_par, k_perp) = (|k_x|, sqrt(k_y^2 + k_z^2)) or (|k|, mu) is in the bin).
 Only the rfft half grid (k_z >= 0) is computed. Since P(-k) = P(k), a mode
 with 0 < k_z < k_N stands for itself and -k and gets weight 2; on the k_z = 0
-and k_z = k_N planes both k and -k are stored, so each gets weight 1. This is SIMPLE b7dbdf2's get_kspec_cython
+and k_z = k_N planes both k and -k are stored, so each gets weight 1. This is SIMPLE's get_kspec_cython
 (simple/tools.pyx, which comes from https://github.com/cblakeastro/intensitypower),
 half_grid_weights and bin_scipy (simple/tools_python.py) and Pk_multipoles
 (simple/simple.py); bin_Pk_2d and bin_Pk_mu are those of SIMPLE
-a064a48 (simple/tools_python.py, with the half-grid weights of SIMPLE #12).
+(simple/tools_python.py, with the same half-grid weights).
 
 Precision: the Fourier transforms and P(k) on the grid are float32 (as
 SIMPLE's pmesh fields); the k grid, mu, the weights and the sums over the

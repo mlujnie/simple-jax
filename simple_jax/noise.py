@@ -1,9 +1,9 @@
 """The pixel noise cube in JAX, as SIMPLE's get_intensity_noise_cube.
 
-A copy of SIMPLE fb42ed3's get_intensity_noise_cube and redshift_mesh_axis
-(simple/simple.py; unchanged in SIMPLE cda6b27, except that redshift_mesh_axis
-there gives every slice z_mid in single-redshift mode: then pass
-z = z_mid * jnp.ones(n_x) instead of slice_redshifts). The noise n(x) is Gaussian with mean 0 and standard
+A copy of SIMPLE's get_intensity_noise_cube and redshift_mesh_axis
+(simple/simple.py). In single-redshift mode SIMPLE's redshift_mesh_axis gives
+every slice z_mid: then pass z = z_mid * jnp.ones(n_x) instead of
+slice_redshifts. The noise n(x) is Gaussian with mean 0 and standard
 deviation sigma(x) in each cell, independent from cell to cell. SIMPLE adds
 n / I_mean to the intensity map divided by its mean I_mean, so here both the
 noise and sigma are in units of I_mean. sigma is
