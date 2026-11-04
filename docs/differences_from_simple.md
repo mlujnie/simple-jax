@@ -415,11 +415,14 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   SIMPLE's unit the float32 maps lost up to 1.9e-5 of their largest value
   and the intensity P2 9.4e-5 (`detected_nu_restframe`; project files
   `float32/README.md`). A `sigma_noise` or a mesh file with a unit is
-  converted, so SIMPLE's inputs and files give the same map; a
-  `sigma_noise` given as a plain number is in Jy/sr. P(k) has no intensity
+  converted, so SIMPLE's inputs and files give the same map; `sigma_noise`
+  must have a unit, as in SIMPLE (a plain number stops with a
+  `UnitConversionError`). P(k) has no intensity
   unit and is unchanged. I_lambda (erg/s/cm²/arcsec²/Å; mean intensities of
-  4e-25 to 8e-23 in the injection runs) and T_b (uK) keep SIMPLE's units. Not checked: whether
-  SIMPLE's `from_file` converts a file that simple-jax wrote in Jy/sr.
+  4e-25 to 8e-23 in the injection runs) and T_b (uK) keep SIMPLE's units.
+  Not verified: whether SIMPLE's `from_file` converts a file that
+  simple-jax wrote in Jy/sr (expected from SIMPLE's code, not run; see
+  [Units](units.md)).
 * **Generator.** Only the JAX generator:
   `run_lognormal_simulation(output_velocity=False, output_matter=False)`
   makes the catalog in `cat`. `run_lognormal_simulation_cpp` (SIMPLE's
