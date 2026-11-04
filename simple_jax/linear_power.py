@@ -213,11 +213,14 @@ def transfer_eh99(k, omhh, fb, fnu):
 
 
 def compute_pk(om0, ode0, ob0, h0, w, ns, As, mnu, z, k=K_TABLE):
-    """P(k) in (Mpc/h)^3 and f(k) at redshift z on k in h/Mpc, as compute_pk (see the module docstring).
+    """P(k) in (Mpc/h)^3 and f(k) at redshift z on k in h/Mpc, as compute_pk
+    (see the module docstring).
 
-    om0, ode0, ob0: Omega_m (incl. baryons and neutrinos), Omega_de, Omega_b today; h0 = H0 / (100 km/s/Mpc);
-    w: dark-energy equation of state; ns: spectral index; As: amplitude of the curvature perturbation at
-    k0 = 0.05/Mpc (compute_pk: 0.002/Mpc); mnu: total neutrino mass in eV. Returns (k, P, f).
+    om0, ode0, ob0: Omega_m (incl. baryons and neutrinos), Omega_de, Omega_b
+    today; h0 = H0 / (100 km/s/Mpc); w: dark-energy equation of state; ns:
+    spectral index; As: amplitude of the curvature perturbation at
+    k0 = 0.05/Mpc (compute_pk: 0.002/Mpc); mnu: total neutrino mass in eV.
+    Returns (k, P, f).
     """
     omhh, fb = om0 * h0**2, ob0 / om0
     fnu = mnu / EV_NU / h0**2 / om0  # neutrino fraction of the matter
@@ -247,19 +250,20 @@ def compute_pk(om0, ode0, ob0, h0, w, ns, As, mnu, z, k=K_TABLE):
 
 
 def compute_pk_simple(cosmo, n_s, lnAs, z, k=K_TABLE):
-    """compute_pk with the arguments SIMPLE passes (simple.py, run_lognormal_simulation):
-    an astropy cosmology, n_s, ln(10^10 A_s) and the redshift. A_s is taken at 0.05/Mpc,
-    unlike SIMPLE; Om0 is astropy's, without massive neutrinos, as SIMPLE passes it (see the
-    module docstring)."""
+    """compute_pk with the arguments SIMPLE passes (simple.py,
+    run_lognormal_simulation): an astropy cosmology, n_s, ln(10^10 A_s) and
+    the redshift. A_s is taken at 0.05/Mpc, unlike SIMPLE; Om0 is astropy's,
+    without massive neutrinos, as SIMPLE passes it (see the module docstring)."""
     mnu = float(np.sum(cosmo.m_nu.to_value("eV")))  # total neutrino mass
     return compute_pk(cosmo.Om0, cosmo.Ode0, cosmo.Ob0, cosmo.h, float(cosmo.w(z)), n_s,
                       np.exp(lnAs) * 1e-10, mnu, z, k)
 
 
 def save_tables(filename, k, P, f, **attrs):
-    """Write the tables as HDF5 in SIMPLE's layout: one dataset per quantity, its astropy unit
-    string in attrs["unit"]; extra keyword arguments (e.g. the cosmology) go to the file's attrs.
-    h is astropy's littleh, so read the units inside `with u.add_enabled_units(astropy.cosmology.units)`."""
+    """Write the tables as HDF5 in SIMPLE's layout: one dataset per quantity,
+    its astropy unit string in attrs["unit"]; extra keyword arguments (e.g.
+    the cosmology) go to the file's attrs. h is astropy's littleh, so read the
+    units inside `with u.add_enabled_units(astropy.cosmology.units)`."""
     with h5py.File(filename, "w") as ff:
         for key, value, unit in [("k", k, "littleh / Mpc"), ("P", P, "Mpc3 / littleh3"), ("f", f, "")]:
             ff[key] = value

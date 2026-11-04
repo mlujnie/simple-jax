@@ -51,11 +51,11 @@ class Power_Spectrum_Model(LognormalIntensityMock):
                   only_meshes=("noise_mesh", "obs_mask"), do_model_shot_noise=None,
                   galaxy_mask=None, intensity_mask=None):
         """The model of a mock saved with save_to_file (simple-jax's or
-        SIMPLE's): its inputs, including obs_mask (always, unlike SIMPLE, which
-        drops the mask if "obs_mask" is not in only_meshes), its catalog
-        (always, as SIMPLE), and the meshes intensity_mesh, noise_mesh and
-        n_gal_mesh that are in only_meshes, none with only_params (the model
-        itself needs only the inputs)."""
+        SIMPLE's). It gets the mock's inputs, including obs_mask (always,
+        unlike SIMPLE, which drops the mask if "obs_mask" is not in
+        only_meshes), its catalog (always, as SIMPLE), and those of the meshes
+        intensity_mesh, noise_mesh and n_gal_mesh that are in only_meshes
+        (none with only_params). The model itself needs only the inputs."""
         mock = LognormalIntensityMock.from_file(filename, catalog_filename)
         model = cls(mock.input_dict, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask)
         model.cat = mock.cat
@@ -65,8 +65,8 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         return model
 
     def own_init(self, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask):
-        """The model's own inputs: the masks, the input P_lin(k) and, with RSD,
-        the growth rate f(k), interpolated linearly in their tables (from
+        """Set the model's own inputs: the masks, the input P_lin(k) and, with
+        RSD, the growth rate f(k), interpolated linearly in their tables (from
         input_pk_filename and f_growth_filename, or computed from the
         cosmology as run_lognormal_simulation does if not given)."""
         self.do_model_shot_noise, self.out_filename = do_model_shot_noise, out_filename
@@ -124,11 +124,15 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         return float(jnp.mean(self.mean_intensity_per_slice(self.galaxy_selection["intensity"]))) * self.unit
 
     def slice_inputs(self):
-        """The model's inputs per slice along the line of sight: I(z) / <I> of
-        the intensity map, its Poisson noise P_shot (pk_model.
-        intensity_shot_noise_per_slice), the cross noise c (I(z) / <I> of the
-        galaxies in both maps over n_bar), both in (Mpc/h)^3, the galaxy map's
-        expected n_bar in (h/Mpc)^3 (as the mock divides by it), and <I>."""
+        """The model's inputs per slice along the line of sight, as a tuple:
+        * I(z) / <I> of the intensity map;
+        * P_shot, its Poisson noise in (Mpc/h)^3
+          (pk_model.intensity_shot_noise_per_slice);
+        * c, the cross noise in (Mpc/h)^3: I(z) / <I> of the galaxies that are
+          in both maps, divided by n_bar;
+        * n_bar, the expected number density of the galaxy map in (h/Mpc)^3,
+          the one the mock divides the n_gal map by;
+        * <I>, the mean over the slices of I(z), in self.unit."""
         z, h, selection = self.slice_redshifts(), self.astropy_cosmo.h, self.galaxy_selection
         I = self.mean_intensity_per_slice(selection["intensity"])
         I_mean = jnp.mean(I)
@@ -145,9 +149,9 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         return I / I_mean, P_shot, c, n_bar / h**3, I_mean
 
     def tracer_model(self, tracer, I_over_mean, P_shot_I, c, n_bar, I_mean):
-        """The model of tracer on the rfft half grid, signal plus noise, in
-        (Mpc/h)^3, and its P_shot and S_bar as SIMPLE writes them, for the
-        inputs per slice of slice_inputs."""
+        """The model of `tracer` on the rfft half grid (signal plus noise, in
+        (Mpc/h)^3), and its P_shot and S_bar as SIMPLE writes them. The other
+        arguments are the inputs per slice from slice_inputs."""
         k, mu, _ = power_spectrum.k_grid(self.N_mesh, self.box)
         k_par, k_perp = smoothing.wavevectors(self.N_mesh, self.box)
         W, W_g = self.windows()
@@ -200,20 +204,24 @@ class Power_Spectrum_Model(LognormalIntensityMock):
 
     def model_shot_noise(self, N_real=10):
         """SIMPLE's model of the Poisson noise from random catalogs, used with
-        do_model_shot_noise. N_gal galaxies at uniformly random positions get
-        their luminosity (drawn with seed_lognormal, as SIMPLE, whose
-        assign_luminosity seeds numpy with it), redshift, flux and selection
-        as in the mock, with zero velocity, and are painted without smoothing
-        into the intensity map (divided by the expected <I>) and the n_gal
-        map. Then, N_real times, the cells of each slice along the line of
-        sight are shuffled, the same way in both maps, and the maps are
-        prepared as the estimator does (intensity: minus the mean of each
-        slice; n_gal: divided by n_bar(z), minus 1; both times their window).
-        The mean of their auto and cross power over the N_real shuffles is
-        kept in im_shot_noise_model, ngal_shot_noise_model and
-        cross_shot_noise_model ((Mpc/h)^3, rfft half grid). The positions
-        and shuffles are drawn with jax.random from seed_lognormal (stage
-        catalog.SHOT_NOISE_STAGE); SIMPLE draws them from numpy's global state."""
+        do_model_shot_noise.
+
+        1. N_gal galaxies at uniformly random positions get their luminosity
+           (drawn with seed_lognormal, as SIMPLE, whose assign_luminosity
+           seeds numpy with it), redshift, flux and selection as in the mock,
+           with zero velocity.
+        2. They are painted without smoothing into the intensity map (divided
+           by the expected <I>) and the n_gal map.
+        3. N_real times, the cells of each slice along the line of sight are
+           shuffled, the same way in both maps, and the maps are prepared as
+           the estimator does (intensity: minus the mean of each slice; n_gal:
+           divided by n_bar(z), minus 1; both times their window).
+        4. The mean of their auto and cross power over the N_real shuffles is
+           kept in im_shot_noise_model, ngal_shot_noise_model and
+           cross_shot_noise_model ((Mpc/h)^3, rfft half grid).
+        The positions and shuffles are drawn with jax.random from
+        seed_lognormal (stage catalog.SHOT_NOISE_STAGE); SIMPLE draws them from
+        numpy's global state."""
         _, _, _, n_bar, I_mean = self.slice_inputs()
         key = jax.random.fold_in(jax.random.key(self.seed_lognormal), catalog.SHOT_NOISE_STAGE)
         key_position, key_shuffle = jax.random.split(key)
@@ -224,7 +232,8 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         cells = self.cells(position)
         I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell)
         # divided by I_mean before painting, so that no float32 mesh is in SIMPLE's
-        # I_nu unit (about 1e-34, near float32's smallest normal number; see mock.py)
+        # I_nu unit (about 1e-34, near float32's smallest normal number 1.2e-38;
+        # see "Precision" in the docstring of simple_jax.mock)
         I = painting.paint(cells, self.selected(cat, "intensity") * I / I_mean, self.N_mesh)
         n_gal = self.galaxy_map(cat, cells) / self.astropy_cosmo.h**3  # in (h/Mpc)^3, as n_bar
         W, W_g = self.windows()
@@ -245,10 +254,10 @@ class Power_Spectrum_Model(LognormalIntensityMock):
             np.asarray(P[tracer]) for tracer in ("intensity", "n_gal", "cross")]
 
     def get_model(self, tracer, return_3d=False):
-        """The model of tracer ('intensity', 'n_gal', 'cross',
+        """The model of `tracer` ('intensity', 'n_gal', 'cross',
         'sky_subtracted_intensity' or 'sky_subtracted_cross'): mean k (h/Mpc),
-        monopole and quadrupole ((Mpc/h)^3), and first the model on the rfft
-        half grid if return_3d. Written to out_filename if it is given."""
+        monopole and quadrupole ((Mpc/h)^3), preceded by the model on the rfft
+        half grid if return_3d. Also written to out_filename if it is given."""
         if tracer not in ["intensity", "n_gal", "cross", "sky_subtracted_intensity",
                           "sky_subtracted_cross"]:
             raise ValueError("Tracer must be intensity, n_gal, cross, sky_subtracted_intensity "
@@ -266,7 +275,7 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         return mean_k, P0, P2
 
     def save_model(self, tracer, mean_k, P0, P2, P_shot, S_bar, n_modes, I_mean):
-        """Write the model of tracer to out_filename, replacing it if it is
+        """Write the model of `tracer` to out_filename, replacing it if it is
         there, as SIMPLE: the group <tracer> with monopole, quadrupole, k_bins,
         P_shot, S_bar and n_modes, and their units as SIMPLE writes them (the
         maps are divided by their mean, so the unit of the intensity is the
