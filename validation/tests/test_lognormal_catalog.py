@@ -211,6 +211,21 @@ def test_counts_are_poisson():
     assert -np.expm1(len(p) * np.log1p(-min(p))) >= stats.ALPHA
 
 
+def test_counts_under_vmap():
+    """jax.vmap(counts) over two grids, one with every mean below LAM_SPLIT
+    (the inversion) and one with a mean above it (jax.random.poisson for the
+    whole grid), gives each grid the counts of counts() on that grid alone,
+    bit for bit, and each sampler's own counts."""
+    delta_g = np.stack([np.linspace(1e-3, 499, 4000), np.linspace(1e-3, 600, 4000)]) - 1
+    lam = 1 + delta_g  # the means, as counts computes them: N_gal / cells = 4000 / 4000
+    keys = jax.random.split(jax.random.key(5))
+    N = jax.vmap(lc.counts, in_axes=(0, 0, None))(keys, delta_g, 4000)
+    for i in range(2):
+        np.testing.assert_array_equal(N[i], lc.counts(keys[i], delta_g[i], 4000))
+    np.testing.assert_array_equal(N[0], lc.poisson_inversion(keys[0], lam[0]))
+    np.testing.assert_array_equal(N[1], jax.random.poisson(keys[1], lam[1]))
+
+
 def test_seeds():
     """The same seed gives the same catalog, another seed another, and the
     counts and positions use the keys of their own stages. Unlike

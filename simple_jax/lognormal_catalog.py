@@ -61,10 +61,7 @@ import jax.numpy as jnp  # noqa: E402
 # mean of about 250-300 at 128^3 and above 700 at 64^3 and 256^3 (CPU,
 # 4 cores, float64, median of 3 calls after compilation; not measured on a
 # GPU; docs/port_notes.md). The float64 inversion cannot go much higher
-# (exp(-lam) underflows near lam = 745), so the split is at 500. Under
-# jax.vmap (draw over many seeds) the choice depends on each seed's field, so
-# JAX runs both samplers on every field and keeps one (lax.cond becomes a
-# select): at 128^3 the counts then take 2.2 s per field instead of 0.46 s (CPU).
+# (exp(-lam) underflows near lam = 745), so the split is at 500.
 LAM_SPLIT = 500.0
 BLOCK = 16  # terms of the CDF added per pass over the grid
 K_MAX = 704  # largest count of the inversion: P(N >= 704) < 2^-53 for a mean below 500
@@ -78,16 +75,33 @@ def counts(key, delta_g, N_gal):
     # inversion is exact to 3.3e-15, while in float32 exp(-lam)
     # underflows above lam = 87 and F has only 6e-8 relative precision
     lam = N_gal / delta_g.size * (1 + delta_g.astype(jnp.float64))
-    return jax.lax.cond(jnp.max(lam) < LAM_SPLIT, poisson_inversion, jax.random.poisson, key, lam)
+    small = jnp.max(lam) < LAM_SPLIT  # inversion if True, else jax.random.poisson
+    # Each sampler runs in a while_loop whose condition is False for a grid
+    # that does not use it, so it runs zero times there. Why not lax.cond:
+    # under jax.vmap (draw for many seeds) `small` differs between the seeds,
+    # and vmap turns lax.cond into running both samplers on every grid (2.2 s
+    # instead of 0.46 s per field at 128^3, CPU). A vmapped while_loop runs
+    # while any grid of the batch needs it, so jax.random.poisson runs only in
+    # a batch with a grid of max lam >= LAM_SPLIT. The optimization_barrier
+    # ties lam to the loop's state: without it, XLA would compute
+    # jax.random.poisson(key, lam), which does not change in the loop, once
+    # before the loop, on every grid.
+    def poisson(state):
+        return False, jax.random.poisson(key, jax.lax.optimization_barrier((state[1], lam))[1])
+
+    N_inversion = poisson_inversion(key, lam, small)
+    N_poisson = jax.lax.while_loop(lambda state: state[0], poisson, (~small, jnp.zeros(lam.shape, int)))[1]
+    return jnp.where(small, N_inversion, N_poisson)
 
 
-def poisson_inversion(key, lam):
+def poisson_inversion(key, lam, run=True):
     """Poisson counts with means lam (all below LAM_SPLIT) by inversion of the
     CDF F with sequential search (Devroye 1986, Sec. X.3.3, p. 505): with one
     uniform u in [0, 1) per cell, the count is the smallest n with F(n) > u,
     i.e. the number of n >= 0 with F(n) <= u. F is summed from
     p(0) = exp(-lam), p(n) = p(n - 1) lam / n, BLOCK terms per pass, until
-    F > u in every cell (or K_MAX terms, see K_MAX)."""
+    F > u in every cell (or K_MAX terms, see K_MAX). With run False it
+    adds no terms (see counts)."""
     u = jax.random.uniform(key, lam.shape)  # float64
 
     def add_terms(state):  # BLOCK more terms n = k, ..., k + BLOCK - 1
@@ -99,7 +113,7 @@ def poisson_inversion(key, lam):
         return k + BLOCK, p, F, N
 
     def not_done(state):
-        return (state[0] < K_MAX) & jnp.any(state[2] <= u)
+        return run & (state[0] < K_MAX) & jnp.any(state[2] <= u)
 
     p0 = jnp.exp(-lam)
     return jax.lax.while_loop(not_done, add_terms, (0, p0, p0, jnp.zeros(lam.shape, int)))[3]
