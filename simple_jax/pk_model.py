@@ -36,11 +36,11 @@ caller passes sigma per cell.
 
 For min_flux given as a 3D mesh, with or without a detection probability
 p(flux / min_flux) (SIMPLE's selection_function), the functions here are
-the same: only their inputs per slice change. I(z),
-n_bar (which the n_gal map is divided by) and the moments of the luminosity
-function for P_shot and the cross noise are the expected values of each
-slice, averaged over its cells and over p: mesh_mean_per_slice and
-mesh_moment_per_slice in simple_jax.mean_intensity.
+the same: only their inputs per slice change. I(z), n_bar (which the
+n_gal map is divided by) and the moments of the luminosity function for
+P_shot and the cross noise are the expected values of each slice, averaged
+over its cells and over p: mesh_mean_per_slice and mesh_moment_per_slice in
+simple_jax.mean_intensity.
 
 SIMPLE's pk_3d_model never derives the flux limit from limit_ngal, so it
 models a limit_ngal mock as if no flux limit was set. This is not fixed in

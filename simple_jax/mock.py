@@ -1,6 +1,14 @@
 """The JAX pipeline from a galaxy catalog to the power spectra, as SIMPLE's
 LognormalIntensityMock.run (simple/simple.py) after the lognormal
 catalog is made.
+
+How to use it: LognormalIntensityMock takes SIMPLE's input dictionary, or
+the name of a YAML file of it, and is used as SIMPLE's class of the same
+name: run() does all steps, or the step methods (run_lognormal_simulation,
+assign_*, paint_*, Pk_multipoles, ...) do them one at a time.
+simulate(seed) and run_batch(seeds) run whole mocks, the lognormal
+generator included, in JAX, for one seed or for many at once. Details below.
+
 It chains the simple_jax modules:
 
     1. catalog stage (catalog): each galaxy's redshift z along the line of
@@ -39,10 +47,8 @@ It chains the simple_jax modules:
        of each tracer in run_pk, the sky-subtracted ones with the sky
        background of an angular top-hat of radius footprint_radius
 
-LognormalIntensityMock takes SIMPLE's input dictionary, or the name of a YAML
-file of it, and is used as SIMPLE's class of the same name (see run(), the
-step methods and SIMPLE's other names at the end of the class). It has two
-layers:
+LognormalIntensityMock (see run(), the step methods and SIMPLE's other
+names at the end of the class) has two layers:
 
 * the pure steps (catalog, detect, intensity_map, galaxy_map, means,
   noise_cube, padded_run, run_from_catalog, multipoles, simulate): functions
@@ -112,8 +118,8 @@ Precision: the meshes, their Fourier transforms, the positions and
 velocities and P(k) on the grid are float32; the other catalog columns, the
 tables, the means and the binned k, P0 and P2 are float64. jax_enable_x64
 stays on (set by every module), so that the float64 parts can be computed
-in JAX. float32 holds numbers down to
-1.2e-38, and XLA sets smaller ones to 0 (numpy, as in SIMPLE, keeps them).
+in JAX. float32 holds numbers down to 1.2e-38, and XLA sets smaller ones to
+0 (numpy, as in SIMPLE, keeps them).
 SIMPLE's I_nu unit, erg/s/cm^2/arcsec^2/Hz, puts a line intensity map at
 about 1e-34, too close to that limit, so I_nu maps are in Jy/sr here
 (1e-34 erg/s/cm^2/arcsec^2/Hz = 0.43 Jy/sr).
@@ -479,9 +485,10 @@ class LognormalIntensityMock:
     def catalog(self, position, luminosity, velocity=None, seed=None):
         """Steps 1-2 for galaxies at `position` (N, 3) with `luminosity` (N,)
         and `velocity` (N, 3; needed with RSD only). Returns the catalog as a
-        dictionary of columns: Position, luminosity and Velocity as given,
-        the redshifts (see redshifts), flux, the cell realspace_indices, with
-        RSD the RSD cell RSD_indices, and detected. The seed is needed only
+        dictionary of columns: Position and luminosity, Velocity if given
+        (Position and Velocity rounded to float32), the redshifts (see
+        redshifts), flux, the cell realspace_indices, with RSD the RSD cell
+        RSD_indices, and detected. The seed is needed only
         for a detection probability (selection_function)."""
         # positions and velocities rounded to float32, as the generator makes
         # them, before every step, so that the stored Position gives the same
@@ -990,16 +997,16 @@ class LognormalIntensityMock:
 
     def run(self, skip_lognormal=False, save_meshes=False, save_results=True):
         """Run all steps, as SIMPLE's run:
-        1. unless skip_lognormal, the lognormal catalog and the catalog steps
-           (with skip_lognormal, self.cat must already hold the catalog with
-           its selection);
-        2. the meshes that the tracers in run_pk need (with the intensity mesh,
-           also the noise);
-        3. with save_meshes, save the mock to
-           out_dir/lognormal/<rsd|realspace>/<outfile_prefix>_lim_instance.h5
-           and its catalog to out_dir/lognormal/<outfile_prefix>_lognormal_rlz0.h5;
-        4. the P(k) of each tracer in run_pk, saved by save_power_spectra if
-           save_results.
+        * unless skip_lognormal, the lognormal catalog and the catalog steps
+          (with skip_lognormal, self.cat must already hold the catalog with
+          its selection);
+        * the meshes that the tracers in run_pk need (with the intensity mesh,
+          also the noise);
+        * with save_meshes, the mock, saved to
+          out_dir/lognormal/<rsd|realspace>/<outfile_prefix>_lim_instance.h5,
+          and its catalog, saved to out_dir/lognormal/<outfile_prefix>_lognormal_rlz0.h5;
+        * the P(k) of each tracer in run_pk, saved by save_power_spectra if
+          save_results.
         Returns the P(k) as multipoles does (SIMPLE returns nothing)."""
         position = "RSD_Position" if self.RSD else "Position"
         if not skip_lognormal:

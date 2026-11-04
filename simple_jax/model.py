@@ -130,8 +130,8 @@ class Power_Spectrum_Model(LognormalIntensityMock):
           (pk_model.intensity_shot_noise_per_slice);
         * c, the cross noise in (Mpc/h)^3: I(z) / <I> of the galaxies that are
           in both maps, divided by n_bar;
-        * n_bar, the expected density of the galaxy map in (h/Mpc)^3, the one
-          the mock divides the n_gal map by;
+        * n_bar, the expected number density of the galaxy map in (h/Mpc)^3,
+          the one the mock divides the n_gal map by;
         * <I>, the mean over the slices of I(z), in self.unit."""
         z, h, selection = self.slice_redshifts(), self.astropy_cosmo.h, self.galaxy_selection
         I = self.mean_intensity_per_slice(selection["intensity"])
