@@ -73,10 +73,10 @@ def test_simulate_is_run_from_catalog(name):
 
 @pytest.mark.parametrize("name", ["rsd", "probabilistic"])
 def test_run_batch_is_simulate(name):
+    lim = small_mock(name)  # skips the test where simple_jax (and JAX) is not installed
     import jax
     from jax import monitoring
 
-    lim = small_mock(name)
     batch = lim.run_batch([3, 4])
     for i, seed in enumerate([3, 4]):
         assert_close({key: value[i] for key, value in batch.items()}, lim.simulate(seed), rtol=1e-6)
