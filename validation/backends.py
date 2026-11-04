@@ -56,6 +56,18 @@ def intensity_unit(config):
     return I_UNIT if config.get("lambda_restframe") is not None else I_NU_UNIT
 
 
+def in_simple_units(mock, config, results):
+    """The JAX results with the intensity, noise and mean intensity in
+    SIMPLE's unit, intensity_unit(config): simple-jax's I_nu maps are in Jy/sr
+    (simple_jax.mock.I_NU_UNIT). Converted in numpy, which keeps float32
+    numbers below 1.2e-38 (SIMPLE's I_nu maps are about 1e-34)."""
+    scale = mock.unit.to(intensity_unit(config))
+    results = {key: np.asarray(value) for key, value in results.items()}
+    for key in ["intensity_mesh", "noise_mesh", "mean_intensity"]:
+        results[key] = results[key] * results[key].dtype.type(scale)
+    return results
+
+
 def run(config, seed, pipeline="reference", generator="cpp"):
     """Run one realization of `config` (a dictionary from load_config) with
     lognormal seed `seed`, and return a dictionary of numpy arrays:
@@ -213,8 +225,7 @@ def run_jax(config, seed, generator):
             _, position, velocity = lognormal_catalog.read(os.path.join(tmp_dir, "catalog.bin"))
             k_G, P_G = np.loadtxt(os.path.join(tmp_dir, "inputs", "validation_pkG.dat"),
                                   unpack=True)[:2]
-    out = {key: np.asarray(value) for key, value in
-           mock.run_from_catalog(position, seed=seed, velocity=velocity).items()}
+    out = in_simple_units(mock, config, mock.run_from_catalog(position, seed=seed, velocity=velocity))
     # JAX compiles each step again for every new number of galaxies and keeps
     # all of them, which grows the memory by ~0.1 GB per realization (config
     # 1's grid); a new seed has a new number of galaxies anyway, so drop them
@@ -357,14 +368,16 @@ def run_jax_injected(config, catalog):
     from simple_jax.mock import LognormalIntensityMock
 
     mock = LognormalIntensityMock(config)
-    noise_mesh = catalog["noise_mesh"] if config.get("sigma_noise") is not None else None
-    results = mock.run_from_catalog(catalog["Position"], catalog["luminosity"], noise_mesh,
-                                    velocity=catalog["Velocity"])
+    noise_mesh = None  # the stored noise mesh is in SIMPLE's unit (intensity_unit(config))
+    if config.get("sigma_noise") is not None:
+        noise_mesh = catalog["noise_mesh"] * intensity_unit(config).to(mock.unit)
+    results = in_simple_units(mock, config, mock.run_from_catalog(
+        catalog["Position"], catalog["luminosity"], noise_mesh, velocity=catalog["Velocity"]))
     inputs = ["Position", "Velocity", "luminosity", "noise_mesh"]  # given, not results
     if not mock.RSD:  # made from the velocities in every run, but compared only with
         # RSD, where SIMPLE's run_injected also returns them
         inputs += ["RSD_Position", "RSD_redshift"]
-    return {key: np.asarray(value) for key, value in results.items() if key not in inputs}
+    return {key: value for key, value in results.items() if key not in inputs}
 
 
 if __name__ == "__main__" and sys.argv[1] == "cpp":

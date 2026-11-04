@@ -162,10 +162,8 @@ re-opened for this page.
   sums D_min + x in float32 for the redshifts, and computes the cell size
   L/n of the k grid in float32 (`get_kspec_cython` takes the box lengths
   as C floats, `simple/tools.pyx:545`). XLA sets float32 numbers below
-  1.2e-38 to 0, where numpy keeps them, so the JAX steps work on I_nu
-  meshes in Jy/sr (about 1; SIMPLE's erg/s/cm²/arcsec²/Hz is about
-  1e-34), converted from and to SIMPLE's unit in numpy (`to_mesh`,
-  `from_mesh`); the meshes they return are in SIMPLE's unit. Positions and
+  1.2e-38 to 0, where numpy keeps them, so I_nu maps are in Jy/sr (see
+  "I_nu maps in Jy/sr" under the interface differences). Positions and
   velocities given in float64 are rounded to float32 before every step, so
   the stored Position gives the cells and redshifts that were painted. A
   seed gives a different JAX realization than simple-jax did before P16
@@ -408,6 +406,20 @@ YAML file name and has SIMPLE's step methods, `run`, `Pk_multipoles`,
 `box_size`, ...), as numpy arrays and astropy quantities (simple-jax #70,
 step P11a). It differs from SIMPLE a064a48's class in these ways:
 
+* **I_nu maps in Jy/sr.** A map of a line given by `nu_restframe` (I_nu)
+  is in Jy/sr: the intensity and noise meshes, `mean_intensity`, the
+  model's mean intensity and the saved files (Maja, 2026-11-04, simple-jax
+  #80). SIMPLE uses erg/s/cm²/arcsec²/Hz, in which a line intensity map is
+  about 1e-34 (0.43 Jy/sr), only 4 decades above float32's smallest normal
+  number, 1.2e-38; XLA on a CPU sets smaller float32 numbers to 0, so in
+  SIMPLE's unit the float32 maps lost up to 1.9e-5 of their largest value
+  and the intensity P2 9.4e-5 (`detected_nu_restframe`; project files
+  `float32/README.md`). A `sigma_noise` or a mesh file with a unit is
+  converted, so SIMPLE's inputs and files give the same map; a
+  `sigma_noise` given as a plain number is in Jy/sr. P(k) has no intensity
+  unit and is unchanged. I_lambda (erg/s/cm²/arcsec²/Å; mean intensities of
+  4e-25 to 8e-23 in the injection runs) and T_b (uK) keep SIMPLE's units. Not checked: whether
+  SIMPLE's `from_file` converts a file that simple-jax wrote in Jy/sr.
 * **Generator.** Only the JAX generator:
   `run_lognormal_simulation(output_velocity=False, output_matter=False)`
   makes the catalog in `cat`. `run_lognormal_simulation_cpp` (SIMPLE's
