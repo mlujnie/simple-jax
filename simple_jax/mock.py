@@ -43,9 +43,12 @@ file of it, and is used as SIMPLE's class of the same name (see run(), the
 step methods and SIMPLE's other names at the end of the class). It has two layers:
 
 * the pure steps (catalog, detect, intensity_map, galaxy_map, means,
-  noise_cube, run_from_catalog, multipoles): functions of the inputs and the
-  config only, which change nothing in the instance and return JAX arrays
-  in the units below. The mesh steps (3 and 6) are jitted.
+  noise_cube, padded_run, run_from_catalog, multipoles, simulate): functions
+  of the inputs and the config only, which change nothing in the instance
+  and return JAX arrays in the units below. The mesh steps (3 and 6) are
+  jitted. simulate(seed) runs the JAX generator and all steps as one pure
+  function of the seed, so that jax.vmap can run many seeds in one call
+  (run_batch; step P15 of the plan).
 * SIMPLE's step methods (run_lognormal_simulation, assign_*,
   apply_selection_function, paint_*_mesh, get_intensity_noise_cube,
   Pk_multipoles, save_to_file, from_file, run, ...): each calls the pure
@@ -62,7 +65,10 @@ methods give JAX the catalog padded to catalog.padded_size(N) rows with
 copies of the last galaxy, which the maps give zero weight (padded), and keep
 the first N rows of the results: those are the same as without padding, and
 a new seed compiles nothing again unless its N needs a new size. The pure
-steps take catalogs of any number of rows.
+steps take catalogs of any number of rows. simulate cannot wait for N, which
+JAX must know before it runs: its catalog has lognormal_catalog.catalog_rows
+(N_gal) rows, room for N with a wide margin, and the maps and P(k) are NaN
+if N is ever larger.
 
 The mean intensity I(z) of a slice is the intensity that the luminosity
 density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
@@ -413,6 +419,7 @@ class LognormalIntensityMock:
         # the results of SIMPLE's step methods, kept on the instance (see the module docstring)
         self.cat, self.intensity_mesh, self.noise_mesh, self.n_gal_mesh = {}, None, None, None
         self.matter_mesh, self.velocity_mesh = None, None  # the generator's grids, on request
+        self._generator, self._batch = None, None  # kept by generator_grids and run_batch
 
     def slice_redshifts(self):
         """The redshift of each slice along the line of sight (SIMPLE's
@@ -581,25 +588,79 @@ class LognormalIntensityMock:
         N = len(position)
         cat = self.padded({"Position": position, "Velocity": velocity, "luminosity": luminosity},
                           ["Position", "Velocity", "luminosity"])
+        results, maps, P = self.padded_run(cat, seed, noise_mesh)
+        results = {key: np.asarray(value)[:N] for key, value in results.items()}
+        return results | maps | P
+
+    def padded_run(self, cat, seed=None, noise_mesh=None):
+        """Steps 1-6 on a padded catalog (see padded): cat holds Position,
+        "real", and Velocity (needed with RSD only) and luminosity (drawn with
+        seed if not given) if not None. The noise mesh is drawn with seed if
+        not given. A pure function: JAX can trace it with a traced seed (see
+        simulate). Returns the catalog() entries of all rows, the maps
+        {intensity_mesh, noise_mesh, n_gal_mesh, mean_intensity} and the P(k),
+        as run_from_catalog."""
+        luminosity = cat.get("luminosity")
         if luminosity is None:  # drawn for all rows: the first N are the same for any number of rows
-            cat["luminosity"] = self.luminosities(seed, len(cat["real"]))
-        results = self.catalog(cat["Position"], jnp.asarray(cat["luminosity"], dtype=float),
-                               cat.get("Velocity"), seed)
-        results["real"] = cat["real"]
-        I = self.intensity_map(results, self.indices(results))
-        n_gal = self.galaxy_map(results, self.indices(results))
+            luminosity = self.luminosities(seed, len(cat["real"]))
+        results = self.catalog(cat["Position"], jnp.asarray(luminosity, dtype=float), cat.get("Velocity"), seed)
+        I = self.intensity_map(dict(results, real=cat["real"]), self.indices(results))
+        n_gal = self.galaxy_map(dict(results, real=cat["real"]), self.indices(results))
         I_mean, n_bar = self.means(I)
         # the noise mesh in self.unit (float32), then in units of I_mean as
         # multipoles() divides it, so that its P(k) of the returned meshes is the same
         I_mean32 = I_mean.astype(jnp.float32)
         noise_mesh = (self.noise_cube(seed, I_mean) * I_mean32 if noise_mesh is None
                       else jnp.asarray(noise_mesh, jnp.float32))
-        noise_I = noise_mesh / I_mean32
-        results = {key: np.asarray(value)[:N] for key, value in results.items() if key != "real"}
-        results.update(intensity_mesh=I, noise_mesh=noise_mesh, n_gal_mesh=n_gal, mean_intensity=I_mean)
-        results.update(power_spectra(I, n_gal, noise_I, I_mean, n_bar, self.mask, self.box,
-                                     self.kmin, self.kmax, self.nkbin, self.tracers, self.sky_R))
+        maps = dict(intensity_mesh=I, noise_mesh=noise_mesh, n_gal_mesh=n_gal, mean_intensity=I_mean)
+        return results, maps, power_spectra(I, n_gal, noise_mesh / I_mean32, I_mean, n_bar, self.mask,
+                                            self.box, self.kmin, self.kmax, self.nkbin, self.tracers, self.sky_R)
+
+    def simulate(self, seed):
+        """One mock for seed_lognormal = seed, all in JAX: the JAX generator's
+        catalog, then steps 1-6 (padded_run), as run() and run_from_catalog on
+        run_lognormal_simulation's catalog give for that seed. It is a pure
+        function of the seed: it changes nothing in the instance and writes no
+        files, so JAX can jit it and vmap it over many seeds (run_batch). The
+        catalog has the fixed number of rows lognormal_catalog.catalog_rows
+        (N_gal), the rows after its N galaxies copies of the last one, as in
+        padded. Returns the maps and P(k) as run_from_catalog (no catalog
+        columns), as JAX arrays, and N_galaxies = N. If N is larger than the
+        rows (galaxies dropped, see catalog_rows), the maps and P(k) are NaN.
+        The generator's tables are made on the first call (generator_grids)."""
+        shape, box, inputs, N_gal = self.generator_grids()
+        rows = lognormal_catalog.catalog_rows(N_gal)
+        x, v, N, _ = lognormal_catalog.draw(seed, shape, box, inputs, N_gal, rows)
+        last = jnp.minimum(jnp.arange(rows), N - 1)  # each row after the N galaxies: the last galaxy
+        cat = {"Position": x[last], "Velocity": v[last] if self.RSD else None, "real": jnp.arange(rows) < N}
+        _, maps, P = self.padded_run(cat, seed)
+        results = {key: jnp.where(N <= rows, value, jnp.nan) for key, value in (maps | P).items()}
+        return results | {"N_galaxies": N}
+
+    def run_batch(self, seeds):
+        """simulate for each seed in `seeds` in one call, with jax.vmap
+        (jitted; compiled again only for a new number of seeds): a dictionary
+        of simulate's results, each with a first axis of len(seeds). An error
+        if a catalog has more galaxies than its rows (see simulate)."""
+        if self._batch is None:  # kept, so that it compiles once
+            self._batch = jax.jit(jax.vmap(self.simulate))
+        results = self._batch(jnp.asarray(seeds))
+        if np.any(np.asarray(results["N_galaxies"]) > lognormal_catalog.catalog_rows(self.generator_grids()[3])):
+            raise ValueError("a catalog has more galaxies than lognormal_catalog.catalog_rows(N_gal)")
         return results
+
+    def generator_grids(self):
+        """lognormal_catalog.grids for this mock, with the velocity factor
+        only with RSD, where the maps use the velocities, and N_gal. Made on
+        the first call and kept (so a change of the generator's inputs after
+        it is ignored)."""
+        if self._generator is None:
+            with jax.ensure_compile_time_eval():  # computed now, also while JAX traces simulate
+                pk, f_table, aH, _ = self.generator_inputs()
+                tables = gaussian_power.gaussian_power_tables(*pk, self.bias)
+                self._generator = lognormal_catalog.grids(tables, list(self.box), max(self.N_mesh),
+                                                          f_table if self.RSD else None, aH) + (self.N_gal,)
+        return self._generator
 
     def multipoles(self, intensity_mesh, n_gal_mesh, noise_mesh=0.0, tracers=None):
         """Steps 4 and 6 on given meshes, such as those that
@@ -721,16 +782,9 @@ class LognormalIntensityMock:
         file names, as HDF5; see simple_jax.files.save_datasets)."""
         from simple_jax import files  # here, since files imports this module
 
-        pk_file, f_file = self.input_pk_filename, self.f_growth_filename
-        if pk_file is None or f_file is None:
-            k, P, f = linear_power.compute_pk_simple(self.astropy_cosmo, self.n_s, self.lnAs, self.z_mid)
-            linear_power.save_tables(self.output_filename("inputs", "_pk.h5"), k, P, f)
-        pk = (k, P) if pk_file is None else np.loadtxt(pk_file, unpack=True)[:2]
-        f_table = (k, f) if f_file is None else np.loadtxt(f_file, unpack=True)[:2]
-        # aH in km/s/(Mpc/h) as SIMPLE gives it to lognormal_galaxies (see
-        # validation.backends.lognormal_aH: Om0 + Ode0 only, kept on purpose)
-        z, Om0, Ode0 = self.z_mid, self.astropy_cosmo.Om0, self.astropy_cosmo.Ode0
-        aH = 100 * np.sqrt(Om0 * (1 + z)**3 + Ode0) / (1 + z)
+        pk, f_table, aH, computed = self.generator_inputs()
+        if computed is not None:
+            linear_power.save_tables(self.output_filename("inputs", "_pk.h5"), *computed)
         # the Gaussian tables, written as lognormal_galaxies writes them (h is astropy's littleh)
         (r, xi), self.pkG, mpkG = tables = gaussian_power.gaussian_power_tables(*pk, self.bias)
         files.save_datasets(self.output_filename("inputs", "_Rh_xi.h5"),
@@ -755,6 +809,23 @@ class LognormalIntensityMock:
             files.save_datasets(self.output_filename("lognormal", "_velocity_lognormal_rlz0.h5"),
                                 {"L_box": (box, "Mpc / littleh"),
                                  "velocity_mesh": (self.velocity_mesh.value, "km / s")})
+
+    def generator_inputs(self):
+        """The generator's inputs: the input P(k) table (k, P), the growth
+        rate table (k, f), aH in km/s/(Mpc/h), and (k, P, f) computed from the
+        cosmology if input_pk_filename or f_growth_filename is not given
+        (else None; see run_lognormal_simulation)."""
+        pk_file, f_file = self.input_pk_filename, self.f_growth_filename
+        computed = None
+        if pk_file is None or f_file is None:
+            computed = k, P, f = linear_power.compute_pk_simple(self.astropy_cosmo, self.n_s, self.lnAs, self.z_mid)
+        pk = (k, P) if pk_file is None else np.loadtxt(pk_file, unpack=True)[:2]
+        f_table = (k, f) if f_file is None else np.loadtxt(f_file, unpack=True)[:2]
+        # aH in km/s/(Mpc/h) as SIMPLE gives it to lognormal_galaxies (see
+        # validation.backends.lognormal_aH: Om0 + Ode0 only, kept on purpose)
+        z, Om0, Ode0 = self.z_mid, self.astropy_cosmo.Om0, self.astropy_cosmo.Ode0
+        aH = 100 * np.sqrt(Om0 * (1 + z)**3 + Ode0) / (1 + z)
+        return pk, f_table, aH, computed
 
     def output_filename(self, folder, ending):
         """out_dir/<folder>/<outfile_prefix><ending>, SIMPLE's file layout, with the

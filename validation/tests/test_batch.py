@@ -1,0 +1,106 @@
+"""Tests of step P15: one mock as a pure function of the seed
+(simple_jax.mock.LognormalIntensityMock.simulate), batched with jax.vmap
+(run_batch). JAX only; on small versions of two configs (16^3 cells in a
+128 Mpc/h box, about 56,000 galaxies, no mask):
+
+* rsd: rsd_full (RSD, min_flux as a table of z, all galaxies in the
+  intensity map, detected ones in the galaxy map, smoothing) with a noise
+  sigma given as a number instead of its 64^3 mesh;
+* probabilistic: realspace_probabilistic (detection probability p(r) on a
+  min_flux mesh, here a random 16^3 mesh instead of the 64^3 one), with the
+  same noise.
+
+Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
+
+* test_simulate_is_run_from_catalog: simulate(seed) gives exactly the maps
+  and P(k) of run_from_catalog on run_lognormal_simulation's catalog for
+  that seed, the path that the statistical tests check (backends.run_jax),
+  and its N_galaxies is that catalog's length.
+* test_run_batch_is_simulate: run_batch([3, 4]) gives the maps of
+  simulate(3) and simulate(4) exactly, and their P0 and P2 to 1e-6 of the
+  tracer's largest |P0| (jit and vmap may sum the FFTs and bins of the
+  float32 meshes in another order: at most 5.0e-7 measured, ten configs at
+  64^3, seed 1, PR P15), and a second batch of new seeds compiles nothing.
+* test_too_many_galaxies: with fewer catalog rows than galaxies, simulate
+  gives NaN maps and P(k) and run_batch raises an error.
+"""
+import tempfile
+
+import numpy as np
+import pytest
+
+from validation.configs import load_config
+
+pytestmark = pytest.mark.fast
+
+SMALL = {"box_size": "np.array([128, 128, 128]) * u.Mpc / cosmo.h", "N_mesh": [16, 16, 16],
+         "obs_mask": None, "sigma_noise": "4.25e-12 * u.erg / u.s / u.cm**2 / u.sr / u.AA",
+         "kmin": None, "kmax": None, "nkbin": None}  # SIMPLE's default k bins
+
+
+def small_mock(name):
+    """The small version of config `name` (see the module docstring)."""
+    mock = pytest.importorskip("simple_jax.mock")
+    import astropy.units as u
+    config = dict(load_config({"rsd": "rsd_full", "probabilistic": "realspace_probabilistic"}[name]), **SMALL)
+    if name == "probabilistic":  # S_lim from 1e-17 to 3e-17 erg/s/cm^2, a random mesh
+        S_lim = np.random.default_rng(0).uniform(1e-17, 3e-17, SMALL["N_mesh"])
+        config["min_flux"] = S_lim * u.erg / u.s / u.cm**2
+    return mock.LognormalIntensityMock(config)
+
+
+def assert_close(results, reference, rtol=0.0):
+    """The maps and P(k) of `results` equal those of `reference`, P0 and P2
+    to rtol of the tracer's largest |P0| (the maps and k exactly)."""
+    for key, value in results.items():
+        if key != "N_galaxies":
+            tracer = key.rsplit("_P", 1)[0]
+            tol = rtol * np.nanmax(np.abs(reference[tracer + "_P0"])) if "_P" in key else 0.0
+            np.testing.assert_allclose(value, reference[key], rtol=0, atol=tol, err_msg=key)
+
+
+@pytest.mark.parametrize("name", ["rsd", "probabilistic"])
+def test_simulate_is_run_from_catalog(name):
+    lim = small_mock(name)
+    with tempfile.TemporaryDirectory() as out_dir:  # for the generator's table files
+        lim.out_dir, lim.seed_lognormal = out_dir, 3
+        lim.run_lognormal_simulation()
+    x, v = (lim.cat[key].value for key in ["Position", "Velocity"])
+    results = lim.simulate(3)
+    assert int(results["N_galaxies"]) == len(x)
+    assert_close(results, lim.run_from_catalog(x, seed=3, velocity=v))
+
+
+@pytest.mark.parametrize("name", ["rsd", "probabilistic"])
+def test_run_batch_is_simulate(name):
+    import jax
+    from jax import monitoring
+
+    lim = small_mock(name)
+    batch = lim.run_batch([3, 4])
+    for i, seed in enumerate([3, 4]):
+        assert_close({key: value[i] for key, value in batch.items()}, lim.simulate(seed), rtol=1e-6)
+    compilations = []
+
+    def listener(event, duration, **kwargs):
+        if "compile" in event:
+            compilations.append(event)
+
+    monitoring.register_event_duration_secs_listener(listener)
+    try:
+        jax.block_until_ready(lim.run_batch([5, 6]))
+        assert compilations == []
+    finally:  # the listener would otherwise stay for the rest of the session
+        monitoring.unregister_event_duration_listener(listener)
+
+
+def test_too_many_galaxies(monkeypatch):
+    lim = small_mock("rsd")
+    from simple_jax import lognormal_catalog
+
+    monkeypatch.setattr(lognormal_catalog, "catalog_rows", lambda N_gal: 1024)  # ~56,000 galaxies
+    results = lim.simulate(3)
+    assert int(results["N_galaxies"]) > 1024
+    assert all(np.all(np.isnan(value)) for key, value in results.items() if key != "N_galaxies")
+    with pytest.raises(ValueError, match="more galaxies"):
+        lim.run_batch([3])
