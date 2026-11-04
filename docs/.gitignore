@@ -1,0 +1,3 @@
+# Written by sphinx-build: the HTML pages and the generated API pages.
+_build/
+api/

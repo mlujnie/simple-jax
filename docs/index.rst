@@ -1,0 +1,26 @@
+simple-jax
+==========
+
+simple-jax is a JAX port of `SIMPLE <https://github.com/mlujnie/simple>`_, the
+Simple Intensity Map Producer for Line Emission (paper:
+`ApJ 958 4 <https://iopscience.iop.org/article/10.3847/1538-4357/acfef4>`_,
+`arXiv:2307.08475 <https://arxiv.org/abs/2307.08475>`_). It is used like SIMPLE:
+``simple_jax.mock.LognormalIntensityMock`` takes SIMPLE's input dictionary.
+
+* How to install and use it: the
+  `README <https://github.com/mlujnie/simple-jax#readme>`_ and the
+  `tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb>`_.
+* What differs from SIMPLE: :doc:`differences_from_simple`.
+* Every module, class and function: :doc:`api`.
+
+To build these pages locally, in a clone of the repository::
+
+    pip install -e ".[docs]"
+    sphinx-build docs docs/_build/html
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+
+   differences_from_simple
+   api
