@@ -39,8 +39,10 @@ files `units-docs/inu_file_units_out.txt`). With float32 maps in SIMPLE's
 unit, the JAX I_ν mesh differed from SIMPLE's by up to 1.9e-5 of its
 maximum, and the intensity P2 by 9.4e-5 (project files `float32/README.md`).
 In Jy/sr the same run agrees with SIMPLE to 3.0e-7 in the mesh and 5.9e-7
-in P2 (the float64 code before #80: 1.2e-7 and 8.0e-7; each relative to the
-largest stored value). Maja chose Jy/sr for all I_ν outputs on 2026-11-04
+in P2 (#80's branch at 98164cd, `float32/injection_diffs_branch_jysr_out.txt`;
+the float64 code before #80, main 0b3bfdb: 1.2e-7 and 8.0e-7,
+`float32/injection_diffs_main_out.txt`; each relative to the largest stored
+value). Maja chose Jy/sr for all I_ν outputs on 2026-11-04
 (#80).
 
 The conversion factor follows from the definitions 1 Jy = 10⁻²³ erg/s/cm²/Hz
@@ -100,8 +102,11 @@ A `sigma_noise` that is a plain number (e.g. `sigma_noise: 0.5`), a plain
 array, or a function of z that returns plain numbers stops with astropy's
 `UnitConversionError` ("'' (dimensionless) and 'Jy / sr' (surface
 brightness) are not convertible" for an I_ν map). It is never read as a
-number in the map unit. Checked in simple-jax 3b76b04 for an I_ν and an I_λ
-map (project files `units-docs/inu_file_units.py` and `_out.txt`). SIMPLE
+number in the map unit. Checked in simple-jax 3b76b04 for an I_ν map
+(project files `units-docs/inu_file_units.py` and `_out.txt`) and, by the
+reviewer of #85, for an I_ν and an I_λ map with a number, a plain array, a
+function returning numbers and the YAML string `'0.5'`
+(`units-docs/review/review_checks.py` and `_out.txt`). SIMPLE
 a064a48 also needs a quantity: its `get_intensity_noise_cube` calls
 `sigma_noise.to(...)` (`simple/simple.py:2645`), which a Python float does
 not have (inferred from the code, not run). So an input dictionary written
@@ -118,7 +123,7 @@ to be corrected in a code pull request.
 | `Velocity` | km/s | the same |
 | `cosmo_redshift`, `RSD_redshift` | none | the same |
 | `luminosity` | erg/s | in `luminosity_unit` |
-| `flux` | erg/s/cm² | the same |
+| `flux` | erg/s/cm² | `luminosity_unit`/cm² (the same for `luminosity_unit` = erg/s) |
 | `intensity_mesh`, `noise_mesh`, `mean_intensity` | the map unit | the same, except I_ν (Jy/sr here) |
 | `n_gal_mesh` | Mpc⁻³ (Mpc without h) | the same |
 | `k` (bin means) | h/Mpc | the same |
@@ -174,7 +179,11 @@ How the two codes read each other's I_ν files:
   attribute, and `simple_jax.files.from_file` loads the file. The loaded
   mesh is in Jy/sr and differs from the run's by at most 9.2e-8 of its
   maximum (float32 rounding of the converted mesh), the mean intensity by
-  2.2e-16. The conversion runs in numpy, so the subnormal cells of a
+  2.2e-16. A file that SIMPLE writes has its mean intensity to about 1e-6
+  only: SIMPLE saves `mean_intensity` as 1.0 in a scaled unit written with
+  6 digits (`'3.37363e-34 erg / (Hz s arcsec2 cm2)'`; `simple/simple.py:2568`,
+  `:1272-1273`), which reads into Jy/sr 1.2e-6 off (reviewer's
+  `units-docs/review/review_checks_out.txt`), as for I_λ. The conversion runs in numpy, so the subnormal cells of a
   SIMPLE mesh are not set to 0. `validation/tests/test_files.py`
   (`test_jax_reads_simple_file`) loads files that SIMPLE writes, but has no
   I_ν run.
