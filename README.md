@@ -69,9 +69,12 @@ k, P0, P2 = lim.Pk_multipoles(tracer="intensity", save=True)
 Many mocks of the same inputs can run in one call, with `jax.vmap` over the
 seeds; each gives the maps and P(k) that `run()` gives for that seed, to
 float32 rounding (see `docs/differences_from_simple.md`). The settings are
-those of the first call, so change them in a new instance. On CPU,
-`run_batch` is not yet faster than calling `jax.jit(lim.simulate)` once per
-seed (step F3 of the plan), and it has not been measured on a GPU:
+those of the first call, so change them in a new instance. On a 4-core
+CPU, with `rsd_full`'s settings without its mask (3.6 M galaxies),
+`run_batch` with 4 or 8 seeds took 1.3-1.6 s per mock at 64³ cells (1.8 s
+with `jax.jit(lim.simulate)` one seed at a time) and 1.6 s at 128³ (2.3 s)
+(simple-jax #86; setup in `docs/port_notes.md`). It has not been measured on
+a GPU:
 
 ```python
 results = lim.run_batch([1, 2, 3, 4])  # results["intensity_P0"] has shape (4, nkbin)

@@ -111,9 +111,9 @@ a064a48 also needs a quantity: its `get_intensity_noise_cube` calls
 `sigma_noise.to(...)` (`simple/simple.py:2645`), which a Python float does
 not have (inferred from the code, not run). So an input dictionary written
 for SIMPLE, with `sigma_noise` in SIMPLE's I_ν unit, gives the same noise
-in simple-jax. The module docstring of `simple_jax.mock` (3b76b04) says
-that a plain number is read in the map unit; that sentence is wrong and is
-to be corrected in a code pull request.
+in simple-jax. Until simple-jax #86, the module docstring of
+`simple_jax.mock` wrongly said that a plain number is read in the map unit;
+#86 corrected it.
 
 ## Results
 

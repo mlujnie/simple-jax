@@ -211,6 +211,44 @@ def test_counts_are_poisson():
     assert -np.expm1(len(p) * np.log1p(-min(p))) >= stats.ALPHA
 
 
+def test_counts_under_vmap():
+    """jax.vmap(counts) over two grids, one with every mean below LAM_SPLIT
+    (the inversion) and one with a mean above it (jax.random.poisson for the
+    whole grid), gives each grid the counts of counts() on that grid alone,
+    bit for bit, and each sampler's own counts."""
+    delta_g = np.stack([np.linspace(1e-3, 499, 4000), np.linspace(1e-3, 600, 4000)]) - 1
+    lam = 1 + delta_g  # the means, as counts computes them: N_gal / cells = 4000 / 4000
+    keys = jax.random.split(jax.random.key(5))
+    N = jax.vmap(lc.counts, in_axes=(0, 0, None))(keys, delta_g, 4000)
+    for i in range(2):
+        np.testing.assert_array_equal(N[i], lc.counts(keys[i], delta_g[i], 4000))
+    np.testing.assert_array_equal(N[0], lc.poisson_inversion(keys[0], lam[0]))
+    np.testing.assert_array_equal(N[1], jax.random.poisson(keys[1], lam[1]))
+
+
+@pytest.mark.parametrize("largest", [499, 600])
+def test_counts_under_vmap_run_one_sampler(monkeypatch, largest):
+    """Under jax.vmap, jax.random.poisson runs only in a batch with a grid
+    whose largest mean is LAM_SPLIT or more: here never with means up to 499
+    in both grids, once with 600 in one. (With lax.cond, as before F3, it ran
+    in every batch. Whether XLA really skips the work, rather than computing
+    jax.random.poisson before the loop, is measured in the project files,
+    f3-optimize/, not here.) Each call of jax.random.poisson is counted with
+    a jax.debug.callback; counts is traced anew from counts.__wrapped__."""
+    calls, poisson = [], jax.random.poisson
+
+    def counted(key, lam):
+        jax.debug.callback(lambda: calls.append(1))
+        return poisson(key, lam)
+
+    monkeypatch.setattr(jax.random, "poisson", counted)
+    delta_g = np.stack([np.linspace(1e-3, 499, 4000), np.linspace(1e-3, largest, 4000)]) - 1
+    N = jax.vmap(lc.counts.__wrapped__, in_axes=(0, 0, None))(jax.random.split(jax.random.key(5)), delta_g, 4000)
+    jax.block_until_ready(N)
+    jax.effects_barrier()  # wait for the callbacks
+    assert len(calls) == (largest >= lc.LAM_SPLIT)
+
+
 def test_seeds():
     """The same seed gives the same catalog, another seed another, and the
     counts and positions use the keys of their own stages. Unlike

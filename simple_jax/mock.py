@@ -90,8 +90,8 @@ astropy.cosmology (e.g. Planck18), an ECSV file or a dict of FlatwCDM's
 parameters; the luminosity function as a CSV file, a table or a Python
 function; the flux limit min_flux as a number, a mesh (array or HDF5 file),
 an ECSV table of z or a function of z; limit_ngal as a number, an ECSV table
-of z or a function of z; sigma_noise as a number, a mesh (array or HDF5
-file), an ECSV table of z or a function of z; N_mesh or voxel_length; and
+of z or a function of z; sigma_noise as one quantity, a mesh (a quantity
+array or HDF5 file), an ECSV table of z or a function of z; N_mesh or voxel_length; and
 SIMPLE's defaults for kmin, kmax and nkbin (or the deprecated dk). The
 functions and tables are turned into the forms the JAX steps use, once, in
 __init__:
@@ -128,9 +128,10 @@ Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3,
 velocities in km/s, luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in
 1/Mpc^3, and the intensity (and the noise) in self.unit:
 erg/s/cm^2/arcsec^2/AA (I_UNIT) for I_lambda, Jy/sr (I_NU_UNIT; SIMPLE:
-erg/s/cm^2/arcsec^2/Hz) for I_nu, or uK for T_b. A noise sigma given as a
-plain number is in self.unit; as a quantity or a file with a unit it is
-converted, so SIMPLE's inputs in its I_nu unit give the same map.
+erg/s/cm^2/arcsec^2/Hz) for I_nu, or uK for T_b. A noise sigma needs a
+unit, as in SIMPLE (a quantity, or a file or function with a unit; a plain
+number raises astropy's UnitConversionError); it is converted to self.unit,
+so SIMPLE's inputs in its I_nu unit give the same map.
 """
 import os
 import warnings
@@ -389,9 +390,10 @@ class LognormalIntensityMock:
             self.s_perp = float(smoothing.sigma_perp(d["sigma_beam"].to_value(u.rad), self.z_mid, D_A))
         self.tophat = bool(d.get("do_spectral_tophat_smooth"))
 
-        # pixel noise: None, or sigma in self.unit: a number, a mesh (an HDF5 file
-        # or a quantity), or sigma(z) (a function or an ECSV table) at each slice's
-        # redshift, the same in all cells of the slice (a read-only mesh), as SIMPLE
+        # pixel noise: None, or sigma converted to self.unit from one quantity, a
+        # mesh (an HDF5 file or a quantity array), or sigma(z) (a function or an
+        # ECSV table) at each slice's redshift, the same in all cells of the slice
+        # (a read-only mesh), as SIMPLE; a number without a unit raises
         sigma = d.get("sigma_noise")
         if isinstance(sigma, str) and h5py.is_hdf5(sigma):
             with h5py.File(sigma, "r") as f:
@@ -667,9 +669,10 @@ class LognormalIntensityMock:
         instance and holds the settings of the first call: a later change of
         an attribute (RSD, noise, mask, k bins, smoothing, the generator's
         inputs, ...) is ignored, so make a new instance for new settings.
-        On CPU it is not yet faster than calling jax.jit(simulate) once per
-        seed (under vmap the Poisson counts run both samplers, see
-        lognormal_catalog.LAM_SPLIT), and no GPU was measured."""
+        On a 4-core CPU, with 4 or 8 seeds per call, it took 1.3-1.6 s per
+        mock at 64^3 cells and 1.6 s at 128^3, against 1.8 s and 2.3 s for
+        jax.jit(simulate) one seed at a time (setup in docs/port_notes.md);
+        no GPU was measured."""
         if self._batch is None:  # kept, so that it compiles once per number of seeds and rows
             self._batch = jax.jit(jax.vmap(self.simulate, in_axes=(0, None)), static_argnums=1)
             self._rows = lognormal_catalog.catalog_rows(self.generator_grids()[3])
