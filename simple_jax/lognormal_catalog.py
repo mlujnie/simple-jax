@@ -1,6 +1,9 @@
 """The galaxy catalog of lognormal_galaxies, in JAX: Poisson counts per cell,
 positions within the cells, and the output arrays; generate() runs the whole
 generator (simple_jax.gaussian_power, lognormal_field, then this module).
+draw() is the part that depends on the seed, as a pure function of the seed
+on arrays of a fixed number of rows (catalog_rows), so that JAX can jit it
+and vmap it over seeds; grids() computes its other inputs once.
 
 A copy of stages 6 and 7 of gen_Poisson_mock_LogNormal.cpp (branch
 intensity-mapping, bb7334c; Agrawal et al. 2017, JCAP 10, 003), L620-802, with
@@ -58,7 +61,10 @@ import jax.numpy as jnp  # noqa: E402
 # mean of about 250-300 at 128^3 and above 700 at 64^3 and 256^3 (PR #77: CPU,
 # 4 cores, float64, median of 3 calls after compilation; not measured on a
 # GPU). The float64 inversion cannot go much higher (exp(-lam) underflows near
-# lam = 745), so the split is at 500.
+# lam = 745), so the split is at 500. Under jax.vmap (draw over many seeds)
+# the choice depends on each seed's field, so JAX runs both samplers on every
+# field and keeps one (lax.cond becomes a select): at 128^3 the counts then
+# take 2.2 s per field instead of 0.46 s (PR P15, CPU), a cost for step F3.
 LAM_SPLIT = 500.0
 BLOCK = 16  # terms of the CDF added per pass over the grid
 K_MAX = 704  # largest count of the inversion: P(N >= 704) < 2^-53 for a mean below 500
@@ -114,7 +120,8 @@ def positions(key, N_cell, cell):
 def padded_positions(key, N_cell, cell, size):
     """positions() with size >= N rows, as JAX arrays. A jitted function needs
     array sizes that are known before it runs, and N is random, so the rows
-    after the first N (in the last cell of the grid) are cut off by positions().
+    after the first N (in the last cell of the grid) are cut off by the caller
+    (positions, galaxies, from_tables) or given zero weight (mock.simulate).
     With JAX's default random bits (jax_threefry_partitionable = True, the
     default in jax 0.12) the first N rows are the same for any size
     (validation/tests/test_generator.py)."""
@@ -124,14 +131,45 @@ def padded_positions(key, N_cell, cell, size):
     return (i * cell + u * cell).astype(jnp.float32), flat  # float64 sum, then float32 as the C++
 
 
-def galaxies(seed, delta_g, velocity, N_gal, cell):
-    """The catalog for seed_lognormal = seed: positions (N, 3) and velocities
-    (N, 3), both float32 numpy arrays, from the galaxy density delta_g and
-    the velocity grid of shape delta_g.shape + (3,) in km/s."""
+def catalog_rows(N_gal):
+    """The number of rows of the padded catalog for N_gal expected galaxies:
+    room for N_gal + 1 % + 10 sqrt(N_gal) galaxies, rounded up by
+    catalog.padded_size. The number of galaxies N is Poisson with mean
+    N_gal (1 + mean of delta_g), so it scatters by sqrt(N_gal) and by N_gal
+    times the scatter of the mean of delta_g, which is 6e-4 (largest 1.5e-3
+    in 20 seeds) on the 64^3 to 256^3 grids of the validation box (512 Mpc/h,
+    b = 1.5; measured in PR P15, not derived). In other setups it can be
+    much larger: with 5 times rsd_full's P_lin, b = 2, a 200 Mpc/h box and
+    64^3 cells, N was above the rows in 4 of 20 seeds (up to 11 % above
+    N_gal; review of PR P15). So these rows are only a first guess: if N is
+    larger, galaxies, from_tables and mock.run_batch draw again with
+    padded_size(N) rows, and mock.simulate gives NaN."""
+    return padded_size(int(1.01 * N_gal + 10 * np.sqrt(N_gal)) + 1)
+
+
+def padded_galaxies(seed, delta_g, velocity, N_gal, cell, rows):
+    """The catalog for seed_lognormal = seed, as JAX arrays of a fixed number
+    of rows, so that it can be jitted and vmapped over the seed: positions
+    (rows, 3) and velocities (rows, 3), float32, of which the first N are the
+    galaxies (the rest lie in the last cell, see padded_positions), and N.
+    From the galaxy density delta_g and the velocity grid of shape
+    delta_g.shape + (3,) in km/s. Galaxies beyond `rows` are dropped, so N
+    must be checked against rows (catalog_rows gives enough rows)."""
     key = jax.random.key(seed)
     N_cell = counts(jax.random.fold_in(key, COUNTS_STAGE), delta_g, N_gal)
-    x, flat = positions(jax.random.fold_in(key, POSITIONS_STAGE), N_cell, cell)
-    return x, np.asarray(velocity).reshape(-1, 3)[flat].astype(np.float32)  # in numpy, see positions
+    x, flat = padded_positions(jax.random.fold_in(key, POSITIONS_STAGE), N_cell, cell, rows)
+    v = jnp.asarray(velocity, jnp.float32).reshape(-1, 3)[flat]  # each galaxy gets its cell's velocity
+    return x, v, jnp.sum(N_cell)
+
+
+def galaxies(seed, delta_g, velocity, N_gal, cell):
+    """padded_galaxies with catalog_rows(N_gal) rows, cut to the N galaxies:
+    positions (N, 3) and velocities (N, 3), float32 numpy arrays. The first
+    N rows of padded_positions do not depend on the number of rows."""
+    x, v, N = padded_galaxies(seed, delta_g, velocity, N_gal, cell, catalog_rows(N_gal))
+    if N > len(x):  # rare (see catalog_rows): again with rows for all N, the same first rows
+        x, v, N = padded_galaxies(seed, delta_g, velocity, N_gal, cell, padded_size(int(N)))
+    return np.asarray(x)[:N], np.asarray(v)[:N]
 
 
 def write(filename, box, x, v):
@@ -176,15 +214,37 @@ def from_tables(tables, lengths, nmax, N_gal, seed, f_table=None, aH=None):
     lognormal matter density delta_m, from which the velocities are made
     (None without f_table), and the velocity field, shape (n_0, n_1, n_2, 3)
     in km/s."""
+    shape, box, inputs = grids(tables, lengths, nmax, f_table, aH)
+    x, v, N, fields = draw(seed, shape, box, inputs, N_gal, catalog_rows(N_gal))
+    if N > len(x):  # rare (see catalog_rows): again with rows for all N, the same first rows
+        x, v, N, fields = draw(seed, shape, box, inputs, N_gal, padded_size(int(N)))
+    return box, np.asarray(x)[:N], np.asarray(v)[:N], fields
+
+
+def grids(tables, lengths, nmax, f_table=None, aH=None):
+    """The generator's inputs that do not depend on the seed, computed once
+    in numpy: the number of cells along each axis and the box (D n_i, see
+    lognormal_field.grid), and a dictionary of P_G of the galaxies and of
+    the matter on the rfft half grid and the velocity factor (None without
+    f_table; the velocities are then 0)."""
     _, (k_g, P_g), (k_m, P_m) = tables
-    shape, box = lf.grid(lengths, nmax)  # then the Gaussian modes on the grid
-    modes_g, modes_m = lf.gaussian_modes(seed, shape, box, lf.power_on_grid(k_g, P_g, shape, box),
-                                         lf.power_on_grid(k_m, P_m, shape, box))
+    shape, box = lf.grid(lengths, nmax)
+    factor = None if f_table is None else lf.velocity_factor(*f_table, aH, shape, box)
+    return shape, box, {"P_g": lf.power_on_grid(k_g, P_g, shape, box),
+                        "P_m": lf.power_on_grid(k_m, P_m, shape, box), "velocity_factor": factor}
+
+
+def draw(seed, shape, box, inputs, N_gal, rows):
+    """The whole generator for seed_lognormal = seed, from the inputs of
+    grids(), as a pure function of the seed (it can be jitted and vmapped
+    over the seed): positions and velocities (rows, 3) and the number of
+    galaxies N as padded_galaxies, and the grids {"matter": delta_m (None
+    without velocities), "velocity": the velocity field}."""
+    modes_g, modes_m = lf.gaussian_modes(seed, shape, box, inputs["P_g"], inputs["P_m"])
     delta_g = lf.lognormal(lf.gaussian_field(modes_g, shape, box))
-    delta_m, velocity = None, np.zeros(shape + (3,), np.float32)
-    if f_table is not None:  # the velocities from the lognormal matter field
+    delta_m, velocity = None, jnp.zeros(shape + (3,), jnp.float32)
+    if inputs["velocity_factor"] is not None:  # the velocities from the lognormal matter field
         delta_m = lf.lognormal(lf.gaussian_field(modes_m, shape, box))
-        v_modes = lf.velocity_modes(delta_m, lf.velocity_factor(*f_table, aH, shape, box), box)
-        velocity = lf.velocity_field(v_modes, shape, box)
-    x, v = galaxies(seed, delta_g, velocity, N_gal, box[0] / shape[0])
-    return box, np.asarray(x), np.asarray(v), {"matter": delta_m, "velocity": velocity}
+        velocity = lf.velocity_field(lf.velocity_modes(delta_m, inputs["velocity_factor"], box), shape, box)
+    x, v, N = padded_galaxies(seed, delta_g, velocity, N_gal, box[0] / shape[0], rows)
+    return x, v, N, {"matter": delta_m, "velocity": velocity}

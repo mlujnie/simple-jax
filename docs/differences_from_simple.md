@@ -472,6 +472,15 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   and, with RSD, the RSD cells (SIMPLE's `run` only those it paints in).
   `assign_redshift_along_axis(single=...)` takes the choice that SIMPLE
   makes with two methods (both exist).
+* **Many mocks in one call (new).** `simulate(seed)` runs the generator
+  and all steps for one seed as a pure JAX function and returns the maps,
+  P(k) and the number of galaxies (no catalog columns, no files);
+  `run_batch(seeds)` runs it for many seeds in one jitted `jax.vmap` call
+  (step P15). For the same seed, `simulate` gives exactly the maps and
+  P(k) of `run_from_catalog` on `run_lognormal_simulation`'s catalog (which
+  `run()` gives to float32 rounding), and `run_batch` the same maps and the
+  P(k) to float32 rounding (at most 5e-7 of the tracer's largest P0, ten
+  configs, seed 1). SIMPLE has no such method.
 * **Attributes.** `mean_intensity` is computed on each access (SIMPLE: a
   cached property); `noise_mesh` is None without `sigma_noise` (SIMPLE: a
   mesh of zeros, which here would take memory); `cat["luminosity"]` is in
