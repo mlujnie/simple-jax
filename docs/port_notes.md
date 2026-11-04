@@ -25,7 +25,7 @@ the port follows; the validation compares every module with SIMPLE a064a48.
 | `catalog` | SIMPLE b7dbdf2: assign_redshift_along_axis, assign_single_redshift, assign_luminosity, assign_flux, get_galaxy_indices | |
 | `selection` | SIMPLE fb42ed3: apply_selection_function | limit_ngal branch as of SIMPLE #22, which made n(>L) and its root exact |
 | `painting`, `smoothing` | SIMPLE fb42ed3 | |
-| `noise` | SIMPLE fb42ed3: get_intensity_noise_cube, redshift_mesh_axis | unchanged in SIMPLE cda6b27, except that redshift_mesh_axis there gives every slice z_mid in single-redshift mode |
+| `noise` | SIMPLE fb42ed3: get_intensity_noise_cube, redshift_mesh_axis | none; in SIMPLE cda6b27 redshift_mesh_axis gives every slice z_mid in single-redshift mode, which the caller reproduces by passing z_mid * ones(n_x) |
 | `prepare` | SIMPLE cda6b27: get_sky_background, _get_prepared_intensity_mesh, _get_prepared_n_gal_mesh | |
 | `mean_intensity` | SIMPLE fb42ed3: mean_intensity_per_redshift, luminosity_function_times_L, n_bar_gal; SIMPLE a064a48: mean_selected_luminosity_moment | the n_gal map divided by the expected mean of a min_flux mesh since SIMPLE #21 |
 | `power_spectrum` | SIMPLE b7dbdf2: get_kspec_cython, half_grid_weights, bin_scipy, Pk_multipoles; SIMPLE a064a48: bin_Pk_2d, bin_Pk_mu | half-grid weights of SIMPLE #12 |
@@ -45,7 +45,7 @@ simple-jax #42); this is not fixed in SIMPLE, since limit_ngal is not used.
 
 ## Decisions taken during the port
 
-Each was Maja's decision, on the date given.
+Each was decided by the maintainer, on the date given.
 
 * 2026-10-30, `gaussian_power`: copy the numerical choices of
   lognormal_galaxies' compute_xi.f90 and calc_pkG.cpp (spline, k cut, r

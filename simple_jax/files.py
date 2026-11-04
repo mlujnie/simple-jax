@@ -39,7 +39,7 @@ Differences from SIMPLE's save_to_file, so that a loaded mock is the same mock:
 * selection_function (the detection probability p(flux / min_flux) of a
   min_flux mesh) is written as its file name. SIMPLE does not write
   it, so its from_file loses p, and with it the expected n_gal per slice
-  that the n_gal map is divided by (by about 4 % in the test of
+  that the n_gal map is divided by (by about 4 %; see
   docs/port_notes.md);
 * the flux limit derived from a limit_ngal number is written as min_flux (a
   number), where SIMPLE writes it as a table <filename>_min_flux.ecsv; SIMPLE
