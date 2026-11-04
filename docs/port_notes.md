@@ -63,7 +63,11 @@ Each was decided by the maintainer, on the date given.
 
 * `mock`: simulate and run_batch (one mock as a pure function of the seed,
   run over many seeds with jax.vmap) are step P15 of the plan (simple-jax #72
-  and #82).
+  and #82). run_batch's time per mock (rsd_full's settings without its mask,
+  3.6 M galaxies, 4-core CPU) was measured in step F3 (simple-jax #86,
+  project files f3-optimize/): 1.3 s at 64^3 (8 seeds per call), 1.6 s at
+  128^3 (4 or 8 seeds), against 1.8 s and 2.3 s for jax.jit(simulate) one
+  seed at a time.
 
 * `catalog`: the redshift table error of 8.7e-6 is for config 1.
 * `files`: SIMPLE a064a48 loses the selection_function in from_file, so the
@@ -81,11 +85,7 @@ Each was decided by the maintainer, on the date given.
   2.2 s vs 0.46 s per 128^3 field under jax.vmap was measured in simple-jax
   #82 (step P15, CPU). Step F3 runs each sampler in a while_loop instead of
   lax.cond: 0.31 s per field under jax.vmap at 128^3, the same counts bit
-  for bit (project files f3-optimize/).
-* `mock`: run_batch's time per mock (rsd_full's settings without its mask,
-  3.6 M galaxies, 4-core CPU, step F3, project files f3-optimize/): 1.3 s
-  at 64^3 (8 seeds per call), 1.6 s at 128^3 (4 or 8 seeds), against 1.8 s
-  and 2.3 s for jax.jit(simulate) one seed at a time. The scatter of the mean of
+  for bit (project files f3-optimize/). The scatter of the mean of
   delta_g in catalog_rows was measured in #82, and the setup where N exceeds
   the rows (5 times rsd_full's P_lin, b = 2, 200 Mpc/h, 64^3) comes from its
   review. That the first N rows of positions do not depend on the number of
