@@ -1,6 +1,6 @@
 """Save and load the JAX pipeline's inputs and results in SIMPLE's file
-formats (simple/simple.py), so that SIMPLE reads what
-simple-jax writes and the other way round:
+formats (simple/simple.py), so that SIMPLE reads what simple-jax writes and
+the other way round:
 
 * save_to_file / from_file: the input parameters, the meshes and the mask in
   one HDF5 file, as LognormalIntensityMock.save_to_file / from_file,
@@ -27,18 +27,18 @@ parameters are written, which is all SIMPLE's from_file reads, since it
 makes a new instance from them. Units are written as text, str(unit). In
 the astropy of SIMPLE's Python 3.8, Mpc/h is a unit with a scale, written
 with 6 significant digits ("1.47798 Mpc"), so in SIMPLE's own files the
-positions come back 1e-6 off. In a
-recent astropy, as next to the JAX code, Mpc/h is the quantity
-1.4779781259237363 Mpc, so positions are written in Mpc and come back to
-the last digit (multiplied by 1/h and divided back: 3e-16).
+positions come back 1e-6 off. In a recent astropy, as next to the JAX code,
+Mpc/h is the quantity 1.4779781259237363 Mpc, so positions are written in
+Mpc and come back to the last digit (multiplied by 1/h and divided back:
+3e-16).
 
 Differences from SIMPLE's save_to_file, so that a loaded mock is the same mock:
 * the luminosity function is written as the table it was given (L and
   dn/dL), not evaluated on 10,000 luminosities between Lmin and 1e10 Lmin;
   both are interpolated in log L and log dn/dL when read;
 * selection_function (the detection probability p(flux / min_flux) of a
-  min_flux mesh) is written as its file name. SIMPLE does not write
-  it, so its from_file loses p, and the expected n_gal per slice that the
+  min_flux mesh) is written as its file name. SIMPLE does not write it,
+  so its from_file loses p, and the expected n_gal per slice that the
   n_gal map is divided by comes out about 4 % low (see docs/port_notes.md);
 * the flux limit derived from a limit_ngal number is written as min_flux (a
   number), where SIMPLE writes it as a table <filename>_min_flux.ecsv; SIMPLE
@@ -79,6 +79,7 @@ def read_quantity(dataset):
     """A dataset with a unit attribute as a quantity."""
     return u.Quantity(dataset[()], dataset.attrs["unit"])
 
+
 def save_datasets(filename, datasets):
     """Write {name: (array, unit string)} to an HDF5 file in SIMPLE's layout, one
     dataset per quantity with its unit in attrs["unit"], as the generator's files
@@ -101,7 +102,8 @@ def units(mock):
 
 def save_to_file(mock, results, filename, catalog_filename=None):
     """Save the mock's inputs and the meshes of `results` (what
-    mock.run_from_catalog returns) in SIMPLE's format, and the catalog to catalog_filename if given."""
+    mock.run_from_catalog returns) in SIMPLE's format, and the catalog to
+    catalog_filename if given."""
     unit = units(mock)
     with h5py.File(filename, "w") as f:
         for key, value in mock.input_dict.items():
@@ -226,10 +228,10 @@ def read_galaxy_catalog(mock, filename):
 
 def save_power_spectra(mock, results, filename):
     """Add k (mean_k), P0 (monopole) and P2 (quadrupole) of each tracer in
-    `results` to the file, as SIMPLE's Pk_multipoles(save=True). The P(k) are those of the
-    maps divided by their mean, in (Mpc/h)^3; the "unit" attribute is, as in
-    SIMPLE, (Mpc/h)^3 times the square of the mean intensity (intensity),
-    1 (n_gal), or the mean intensity (cross)."""
+    `results` to the file, as SIMPLE's Pk_multipoles(save=True). The P(k)
+    are those of the maps divided by their mean, in (Mpc/h)^3; the "unit"
+    attribute is, as in SIMPLE, (Mpc/h)^3 times the square of the mean
+    intensity (intensity), 1 (n_gal), or the mean intensity (cross)."""
     Mpch3 = (u.Mpc / mock.astropy_cosmo.h)**3
     I_mean = float(results["mean_intensity"]) * mock.unit
     with h5py.File(filename, "a") as f:
