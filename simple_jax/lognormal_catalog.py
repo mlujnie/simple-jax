@@ -60,11 +60,11 @@ import jax.numpy as jnp  # noqa: E402
 # largest mean in the grid. jax.random.poisson becomes faster above a largest
 # mean of about 250-300 at 128^3 and above 700 at 64^3 and 256^3 (CPU,
 # 4 cores, float64, median of 3 calls after compilation; not measured on a
-# GPU; docs/port_notes.md). The float64 inversion cannot go much higher (exp(-lam) underflows near
-# lam = 745), so the split is at 500. Under jax.vmap (draw over many seeds)
-# the choice depends on each seed's field, so JAX runs both samplers on every
-# field and keeps one (lax.cond becomes a select): at 128^3 the counts then
-# take 2.2 s per field instead of 0.46 s (CPU).
+# GPU; docs/port_notes.md). The float64 inversion cannot go much higher
+# (exp(-lam) underflows near lam = 745), so the split is at 500. Under
+# jax.vmap (draw over many seeds) the choice depends on each seed's field, so
+# JAX runs both samplers on every field and keeps one (lax.cond becomes a
+# select): at 128^3 the counts then take 2.2 s per field instead of 0.46 s (CPU).
 LAM_SPLIT = 500.0
 BLOCK = 16  # terms of the CDF added per pass over the grid
 K_MAX = 704  # largest count of the inversion: P(N >= 704) < 2^-53 for a mean below 500

@@ -61,6 +61,10 @@ Each was decided by the maintainer, on the date given.
 
 ## Where the numbers in the docstrings come from
 
+* `mock`: simulate and run_batch (one mock as a pure function of the seed,
+  run over many seeds with jax.vmap) are step P15 of the plan (simple-jax #72
+  and #82).
+
 * `catalog`: the redshift table error of 8.7e-6 is for config 1.
 * `files`: SIMPLE a064a48 loses the selection_function in from_file, so the
   expected n_gal per slice of a loaded mock is 0.960-0.963 of its value
