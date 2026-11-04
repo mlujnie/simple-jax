@@ -6,7 +6,8 @@ a fixed catalog of 20,000 galaxies with fixed luminosities and noise, so
 nothing is drawn except the detections with a detection probability (seed 7).
 
 * test_round_trip (JAX, runs in CI): what simple_jax.files writes comes
-  back: the meshes, the mask, the catalog and the P(k) exactly (positions
+  back, also for an I_nu map, which simple-jax writes in Jy/sr (NU_RUN):
+  the meshes, the mask, the catalog and the P(k) exactly (positions
   to 1e-15: Mpc/h is the quantity 1.478 Mpc in astropy, see
   simple_jax.files), every input of the mock exactly, and so the P(k) of the
   loaded meshes too (to 1e-12, rounding in the FFT). Since saving and
@@ -46,6 +47,9 @@ pytestmark = pytest.mark.fast
 RUNS = ["realspace_paper_small_all", "detected_min_flux_mesh_rsd",
         "detected_brightness_temperature_nu", "detected_limit_ngal", "detected_min_flux_number"]
 NEW_RUNS = [PROBABILISTIC, SCALAR_NOISE]
+# an I_nu map, in Jy/sr in simple-jax's files; only simple-jax reads them back,
+# since SIMPLE need not read Jy/sr files (Maja, 2026-11-04; docs/units.md)
+NU_RUN = "detected_nu_restframe"
 # the units of SIMPLE's files (simple/simple.py, a064a48), written down here
 # independently of simple_jax.files; Position in Mpc (SIMPLE: Mpc/h as a scaled unit)
 SIMPLE_UNITS = {"n_gal_mesh": u.Mpc**-3, "Position": u.Mpc, "RSD_Position": u.Mpc,
@@ -64,7 +68,7 @@ def jax_run(name):
     return lim, {key: np.asarray(value) for key, value in results.items()}
 
 
-@pytest.mark.parametrize("name", RUNS + NEW_RUNS)
+@pytest.mark.parametrize("name", RUNS + NEW_RUNS + [NU_RUN])
 def test_round_trip(name, tmp_path):
     files = pytest.importorskip("simple_jax.files")
     lim, results = jax_run(name)
@@ -86,8 +90,9 @@ def test_round_trip(name, tmp_path):
 
     # the units written, as SIMPLE's; the flux limit (also from limit_ngal) and sigma
     # as text if they are one number, since SIMPLE cannot read a dataset with one value
-    map_unit = {key: backends.intensity_unit(run_config(name))
-                for key in ["intensity_mesh", "noise_mesh", "mean_intensity"]}
+    unit = backends.intensity_unit(run_config(name))  # SIMPLE's map unit
+    unit = u.Jy / u.sr if unit == backends.I_NU_UNIT else unit  # simple-jax's I_nu maps are in Jy/sr
+    map_unit = {key: unit for key in ["intensity_mesh", "noise_mesh", "mean_intensity"]}
     with h5py.File(tmp_path / "mock.h5", "r") as f, h5py.File(tmp_path / "catalog.h5", "r") as g:
         for key, unit in dict(SIMPLE_UNITS, **map_unit).items():
             for h in [f, g]:

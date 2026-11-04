@@ -420,9 +420,10 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   `UnitConversionError`). P(k) has no intensity
   unit and is unchanged. I_lambda (erg/s/cm²/arcsec²/Å; mean intensities of
   4e-25 to 8e-23 in the injection runs) and T_b (uK) keep SIMPLE's units.
-  Not verified: whether SIMPLE's `from_file` converts a file that
-  simple-jax wrote in Jy/sr (expected from SIMPLE's code, not run; see
-  [Units](units.md)).
+  Whether SIMPLE's `from_file` converts a file that simple-jax wrote in
+  Jy/sr is not required (Maja, 2026-11-04), and not verified (expected
+  from SIMPLE's code, not run); simple-jax reads its own Jy/sr files back
+  (`test_files.py`; see [Units](units.md)).
 * **Generator.** Only the JAX generator:
   `run_lognormal_simulation(output_velocity=False, output_matter=False)`
   makes the catalog in `cat`. `run_lognormal_simulation_cpp` (SIMPLE's
