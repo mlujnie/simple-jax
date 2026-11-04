@@ -83,7 +83,8 @@ noise (`mock.sigma_noise` 0.5 and 0.49999999999999994; project files
 | `box_size`, `voxel_length` | Mpc/h | |
 | `lambda_restframe`, `dlambda` | Å | |
 | `nu_restframe`, `dnu` | Hz | |
-| `Lmin`, `Lmax`, `luminosity_unit` | erg/s | |
+| `Lmin`, `Lmax` | `luminosity_unit` | |
+| `luminosity_unit` | erg/s | |
 | `luminosity_function` | L in `luminosity_unit`, dn/dL in Mpc⁻³ per `luminosity_unit` | numbers, as in SIMPLE; Mpc without h |
 | `min_flux` | erg/s/cm² | a number, a mesh, an ECSV table of z, an HDF5 file or a function of z, each with its unit |
 | `limit_ngal` | Mpc⁻³ | Mpc without h |
@@ -186,7 +187,7 @@ How the two codes read each other's I_ν files:
   (`simple/simple.py:1169-1181`) and each text attribute a quantity
   (`:736-742`); it computes its mean intensity again rather than reading
   it (from the luminosity function in its own unit, or, with a `min_flux`
-  mesh, from the loaded mesh, `:3116-3118`); and it divides the
+  mesh, from the loaded mesh, `:3157-3160`); and it divides the
   meshes by it with units, `(intensity_map / weights_im).to(1)` and
   `(self.noise_mesh / weights_im).to(1)` (`:2773`, `:2786`), and converts
   sigma with `self.sigma_noise.to(self.mean_intensity)` (`:2645`). astropy
