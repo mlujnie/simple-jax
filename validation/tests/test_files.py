@@ -6,7 +6,8 @@ a fixed catalog of 20,000 galaxies with fixed luminosities and noise, so
 nothing is drawn except the detections with a detection probability (seed 7).
 
 * test_round_trip (JAX, runs in CI): what simple_jax.files writes comes
-  back, also for an I_nu map, which simple-jax writes in Jy/sr (NU_RUN): the meshes, the mask, the catalog and the P(k) exactly (positions
+  back, also for an I_nu map, which simple-jax writes in Jy/sr (NU_RUN):
+  the meshes, the mask, the catalog and the P(k) exactly (positions
   to 1e-15: Mpc/h is the quantity 1.478 Mpc in astropy, see
   simple_jax.files), every input of the mock exactly, and so the P(k) of the
   loaded meshes too (to 1e-12, rounding in the FFT). Since saving and
