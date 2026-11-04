@@ -30,6 +30,12 @@ odd axes  the C++ gives index (n - 1)/2 of an odd n_x or n_y the frequency
 
 test_velocity_modes compares all other modes; test_cpp_nyquist_and_odd_axes
 checks that the C++ values on both sets are the ones explained above.
+
+The JAX velocities are float32 (step P16): the C++ delta_m is rounded to
+float32 and transformed in float32. So the JAX code is tested to TOL32 =
+1e-5 of each test's scale; the largest deviations measured are 1.3e-6 (the
+whole chain from delta_m, rms of v), 9.8e-7 (v(x) from the C++ v~) and
+8.2e-8 (v~). The C++ against its own formula stays at TOL = 1e-12.
 """
 import functools
 import os
@@ -44,7 +50,8 @@ lf = pytest.importorskip("simple_jax.lognormal_field")  # skips the module if ja
 pytestmark = pytest.mark.fast
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOL = 1e-12  # float64 FFTs
+TOL = 1e-12  # float64: the C++ against its own formula
+TOL32 = 1e-5  # the JAX float32 velocities (see the top)
 
 
 @functools.lru_cache()
@@ -131,9 +138,9 @@ def test_velocity_modes(grid):
     shape, box, delta_m, _, factor, _ = setup(grid)
     v_jax, v_cpp = np.asarray(lf.velocity_modes(delta_m, factor, box)), cpp_modes(grid)
     scale = np.max(np.abs(v_cpp))
-    assert np.max(np.abs(v_jax - v_cpp)[~nyquist(shape) & ~cpp_k_wrong(shape)]) <= TOL * scale
+    assert np.max(np.abs(v_jax - v_cpp)[~nyquist(shape) & ~cpp_k_wrong(shape)]) <= TOL32 * scale
     assert np.all(v_jax[nyquist(shape)] == 0)
-    assert np.max(np.abs(v_jax - hermitian_part(v_jax, shape))) <= TOL * scale
+    assert np.max(np.abs(v_jax - hermitian_part(v_jax, shape))) <= TOL32 * scale
 
 
 @pytest.mark.parametrize("grid", ["cubic", "odd"])
@@ -156,16 +163,16 @@ def test_velocity_field(grid):
     reproduces the C++ v(x) (the transform and the n_x x n_y x n_z x 3
     order), and on the cubic grid the whole JAX chain from the C++ delta_m
     equals the C++ v(x) without its Nyquist part (the C++ v~ with the Nyquist
-    components set to 0), both to 1e-12 of the rms of v. The odd grid also
+    components set to 0), both to TOL32 of the rms of v. The odd grid also
     differs through the C++ odd-axis frequencies, so it has no chain check."""
     shape, box, delta_m, v_cpp, factor, _ = setup(grid)
     v = np.asarray(lf.velocity_field(cpp_modes(grid), shape, box))
     assert v.shape == v_cpp.shape
-    assert np.max(np.abs(v - v_cpp)) <= TOL * np.std(v_cpp)
+    assert np.max(np.abs(v - v_cpp)) <= TOL32 * np.std(v_cpp)
     if grid == "cubic":
         v_cpp_no_nyquist = np.asarray(lf.velocity_field(np.where(nyquist(shape), 0, cpp_modes(grid)), shape, box))
         v = np.asarray(lf.velocity_field(lf.velocity_modes(delta_m, factor, box), shape, box))
-        assert np.max(np.abs(v - v_cpp_no_nyquist)) <= TOL * np.std(v_cpp)
+        assert np.max(np.abs(v - v_cpp_no_nyquist)) <= TOL32 * np.std(v_cpp)
 
 
 def test_plane_wave():
@@ -179,8 +186,8 @@ def test_plane_wave():
     v = np.asarray(lf.velocity_field(lf.velocity_modes(delta_m, factor, box), shape, box))
     f = CubicSpline(k_f, f_k, bc_type="natural")(k)
     expected = -aH * f * A / k * np.sin(k * x)[:, None, None]
-    assert np.allclose(v[..., 0], expected, rtol=0, atol=TOL * aH * A / k)
-    assert np.allclose(v[..., 1:], 0, rtol=0, atol=TOL * aH * A / k)
+    assert np.allclose(v[..., 0], expected, rtol=0, atol=TOL32 * aH * A / k)
+    assert np.allclose(v[..., 1:], 0, rtol=0, atol=TOL32 * aH * A / k)
 
 
 def test_velocity_factor_raises():

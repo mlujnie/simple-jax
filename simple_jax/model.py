@@ -8,8 +8,9 @@ the model of one tracer as SIMPLE's get_intensity_model, get_n_gal_model or
 get_cross_model do: the per-slice means and noise from the luminosity
 function (luminosity_moment), the windows from the masks, then the signal
 and noise on the rfft half grid with simple_jax.pk_model, binned into the
-monopole and quadrupole with simple_jax.power_spectrum.bin_multipoles. All
-in float64, for the fields divided by their mean: k in h/Mpc, P in (Mpc/h)^3.
+monopole and quadrupole with simple_jax.power_spectrum.bin_multipoles, for
+the fields divided by their mean: k in h/Mpc, P in (Mpc/h)^3. The window
+convolutions are float32 and the rest float64, see simple_jax.pk_model.
 
 get_model and get_models write each tracer to out_filename (HDF5) as SIMPLE
 does: the group <tracer> with monopole, quadrupole (signal plus noise),
@@ -222,7 +223,9 @@ class Power_Spectrum_Model(LognormalIntensityMock):
                            self.seed_lognormal)
         cells = self.cells(position)
         I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell)
-        I = painting.paint(cells, self.selected(cat, "intensity") * I, self.N_mesh) / I_mean
+        # divided by I_mean before painting, so that no float32 mesh is in SIMPLE's
+        # I_nu unit (about 1e-34, near float32's smallest normal number; see mock.py)
+        I = painting.paint(cells, self.selected(cat, "intensity") * I / I_mean, self.N_mesh)
         n_gal = self.galaxy_map(cat, cells) / self.astropy_cosmo.h**3  # in (h/Mpc)^3, as n_bar
         W, W_g = self.windows()
         n_slices, n_perp = self.N_mesh[0], self.N_mesh[1] * self.N_mesh[2]

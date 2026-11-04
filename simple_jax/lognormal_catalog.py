@@ -44,7 +44,7 @@ from simple_jax import gaussian_power, lognormal_field as lf
 # the stages (one key per random step) and the padded number of rows
 from simple_jax.catalog import COUNTS_STAGE, POSITIONS_STAGE, padded_size
 
-jax.config.update("jax_enable_x64", True)  # float64 everywhere
+jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
 
 
@@ -68,7 +68,10 @@ K_MAX = 704  # largest count of the inversion: P(N >= 704) < 2^-53 for a mean be
 def counts(key, delta_g, N_gal):
     """Number of galaxies in each cell, Poisson with mean nbar (1 + delta_g),
     nbar = N_gal / number of cells (C++ L684-719, gsl_ran_poisson)."""
-    lam = N_gal / delta_g.size * (1 + delta_g)
+    # the means in float64 although delta_g is float32: the float64 CDF of the
+    # inversion is exact to 3.3e-15 (PR #77), while in float32 exp(-lam)
+    # underflows above lam = 87 and F has only 6e-8 relative precision
+    lam = N_gal / delta_g.size * (1 + delta_g.astype(jnp.float64))
     return jax.lax.cond(jnp.max(lam) < LAM_SPLIT, poisson_inversion, jax.random.poisson, key, lam)
 
 
@@ -178,7 +181,7 @@ def from_tables(tables, lengths, nmax, N_gal, seed, f_table=None, aH=None):
     modes_g, modes_m = lf.gaussian_modes(seed, shape, box, lf.power_on_grid(k_g, P_g, shape, box),
                                          lf.power_on_grid(k_m, P_m, shape, box))
     delta_g = lf.lognormal(lf.gaussian_field(modes_g, shape, box))
-    delta_m, velocity = None, np.zeros(shape + (3,))
+    delta_m, velocity = None, np.zeros(shape + (3,), np.float32)
     if f_table is not None:  # the velocities from the lognormal matter field
         delta_m = lf.lognormal(lf.gaussian_field(modes_m, shape, box))
         v_modes = lf.velocity_modes(delta_m, lf.velocity_factor(*f_table, aH, shape, box), box)

@@ -22,8 +22,9 @@ SIMPLE makes its fields in single precision (make_map uses dtype float32),
 so its results agree with exact values only to about 1e-7 to 1e-6. On the
 fields of test_random_field_against_numpy with 200 seeds, the largest
 deviations were 5e-7 in P0 and 1.3e-6 times the largest P0 in P2 (both on
-the 16 x 12 x 10 grid), so SIMPLE is tested to 1e-5. The JAX code is in
-float64 and is tested to 1e-10.
+the 16 x 12 x 10 grid), so SIMPLE is tested to 1e-5. The JAX code's
+fields and FFTs are float32 too (P16); its largest deviation on these
+tests is 1.3e-7, and it is tested to 1e-6 (1e-10 in float64 before P16).
 """
 import numpy as np
 import pytest
@@ -34,7 +35,7 @@ from validation.configs import load_config
 
 pytestmark = pytest.mark.fast
 
-RTOL = {"simple": 1e-5, "jax": 1e-10}  # SIMPLE's FFT is single precision (float32)
+RTOL = {"simple": 1e-5, "jax": 1e-6}  # both FFTs are single precision (float32)
 
 
 def make_mock(N_mesh, box, kmin, kmax, nkbin):

@@ -46,6 +46,12 @@ C++ mt19937 stream; one key, fold_in(key(seed), GAUSSIAN_MODES_STAGE), with
 the stage number kept in simple_jax.catalog, gives the same field for the same
 seed on every run.
 
+Precision: the grids (white noise, modes, G, delta, v) are float32 (complex64
+in Fourier space); the tables, |k| and the factors are computed in float64
+and rounded to float32 where they multiply a grid. jax.random.normal in
+float32 is erf^-1 of a float32 uniform, so every w lies between about -5.42
+and 5.22 (the ends of the float32 uniform), which cuts off 1.2e-7 of N(0, 1).
+
 Lengths are in Mpc/h, k in h/Mpc, P_G in (Mpc/h)^3; G and delta are
 dimensionless. The C++ code uses pi = 3.14159265358979 for k; this module
 uses np.pi (a relative difference of 1e-15 in k).
@@ -56,7 +62,7 @@ from scipy.interpolate import CubicSpline
 
 from simple_jax.catalog import GAUSSIAN_MODES_STAGE  # one key per random step
 
-jax.config.update("jax_enable_x64", True)  # float64 everywhere
+jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
 
 
@@ -93,14 +99,17 @@ def gaussian_modes(seed, shape, box, P_g, P_m):
     """G~_g and G~_m on the rfft half grid, from P_G,g and P_G,m on that grid
     (power_on_grid): the FFT of white noise times sqrt(V P_G / N)."""
     key = jax.random.fold_in(jax.random.key(seed), GAUSSIAN_MODES_STAGE)
-    w = jnp.fft.rfftn(jax.random.normal(key, shape))  # w~(k), see the module docstring
-    V, N = np.prod(box), np.prod(shape)
-    return w * jnp.sqrt(P_g * V / N), w * jnp.sqrt(P_m * V / N)  # P_G(0) = 0 sets G~(0) = 0
+    w = jnp.fft.rfftn(jax.random.normal(key, shape, jnp.float32))  # w~(k), see the module docstring
+    V_over_N = float(np.prod(box) / np.prod(shape))
+    # the amplitudes in float64, then float32; P_G(0) = 0 sets G~(0) = 0
+    a_g, a_m = (jnp.sqrt(jnp.asarray(P, jnp.float64) * V_over_N).astype(jnp.float32) for P in (P_g, P_m))
+    return w * a_g, w * a_m
 
 
 def gaussian_field(modes, shape, box):
-    """G(x) = (1/V) sum_k G~(k) e^{ik.x}; irfftn divides by N, so times N/V."""
-    return jnp.fft.irfftn(modes, s=shape) * (np.prod(shape) / np.prod(box))
+    """G(x) = (1/V) sum_k G~(k) e^{ik.x}; irfftn divides by N, so times N/V. In float32."""
+    G = jnp.fft.irfftn(jnp.asarray(modes, jnp.complex64), s=shape)
+    return G * float(np.prod(shape) / np.prod(box))  # a Python float keeps float32
 
 
 def lognormal(G):
@@ -139,14 +148,16 @@ def velocity_factor(k_table, f_table, aH, shape, box):
     f = np.zeros(k.shape)
     f[k > 0] = CubicSpline(k_table, f_table, bc_type="natural")(k_modes)
     k2 = np.where(k > 0, k**2, 1.0)  # at k = 0, f = 0 gives a factor 0 instead of 0/0
-    return np.stack([1j * aH * f * k_i / k2 for k_i in np.broadcast_arrays(*wavevectors(shape, box))])
+    factor = np.stack([1j * aH * f * k_i / k2 for k_i in np.broadcast_arrays(*wavevectors(shape, box))])
+    return factor.astype(np.complex64)  # computed in float64, used on the complex64 modes
 
 
 def velocity_modes(delta_m, factor, box):
     """v~(k) = i aH f(k) k/k^2 delta~_m(k) for each axis, from the matter
     density delta_m(x) and velocity_factor. delta~_m(k) = (V/N) sum_x
-    delta_m(x) e^{-ik.x}, the rfftn times the cell volume, as in the C++."""
-    return factor * (jnp.fft.rfftn(delta_m) * (np.prod(box) / delta_m.size))
+    delta_m(x) e^{-ik.x}, the rfftn times the cell volume, as in the C++. In float32."""
+    delta_m_tilde = jnp.fft.rfftn(jnp.asarray(delta_m, jnp.float32))
+    return factor * (delta_m_tilde * float(np.prod(box) / delta_m.size))  # factor: complex64
 
 
 def velocity_field(v_modes, shape, box):

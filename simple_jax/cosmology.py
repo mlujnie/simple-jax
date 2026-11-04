@@ -35,7 +35,7 @@ import jax
 import numpy as np
 from astropy.cosmology import FlatLambdaCDM, FlatwCDM
 
-jax.config.update("jax_enable_x64", True)  # float64 everywhere
+jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
 
 # constants, as astropy uses them

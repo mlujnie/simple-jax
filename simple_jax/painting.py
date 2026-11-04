@@ -1,6 +1,7 @@
 """Painting the galaxies onto the mesh in JAX, as SIMPLE's paint_intensity_mesh,
 paint_galaxy_mesh and catalog_to_mesh_cython_use_indices (simple/simple.py,
-simple/tools.pyx, SIMPLE fb42ed3), in float64.
+simple/tools.pyx, SIMPLE fb42ed3). The weights are computed in float64 and
+painted in float32 (paint).
 
 Each galaxy adds a weight to the cell it lies in (nearest grid point, NGP),
 with the cell indices from simple_jax.catalog.cell_indices. A galaxy with
@@ -18,7 +19,8 @@ The galaxy selection (all, detected or undetected) is a weight of 1 or 0 per
 galaxy, so the intensity mesh is paint(indices, selected * I, N_mesh) and the
 galaxy mesh is paint(indices, selected / V_cell, N_mesh).
 
-Not translated here: SIMPLE's float32 cast of the mesh (make_map), the
+SIMPLE adds the weights in float64 and casts the mesh to float32 (make_map);
+here they are added in float32. Not translated here: the
 smoothing (simple_jax.smoothing), the division by the mean intensity, and
 painting from positions (catalog_to_mesh_cython), which equals
 cell_indices followed by paint. Unlike SIMPLE, paint does not check the
@@ -35,7 +37,7 @@ import numpy as np
 from simple_jax import cosmology
 from simple_jax.catalog import MPC_CM  # one Mpc in cm
 
-jax.config.update("jax_enable_x64", True)  # float64 everywhere
+jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
 
 C_CMS = const.c.cgs.value                 # speed of light in cm/s
@@ -45,9 +47,10 @@ SR_PER_ARCSEC2 = u.arcsec.to(u.rad) ** 2  # one arcsec^2 in sr
 
 def paint(indices, weights, N_mesh):
     """Mesh of shape N_mesh (a tuple of ints) in which each galaxy adds its
-    weight to its cell, given by its indices (N, 3)."""
+    weight to its cell, given by its indices (N, 3). The mesh is float32: the
+    weights are rounded to float32 and added in float32."""
     i, j, k = jnp.asarray(indices).T
-    return jnp.zeros(tuple(N_mesh)).at[i, j, k].add(weights)
+    return jnp.zeros(tuple(N_mesh), jnp.float32).at[i, j, k].add(jnp.asarray(weights, jnp.float32))
 
 
 def cell_volume(N_mesh, box_size, h):

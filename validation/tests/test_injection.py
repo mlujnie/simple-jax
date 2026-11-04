@@ -276,7 +276,7 @@ def test_jax_branch_config_reading():
     nu_0 = evaluate(config["nu_restframe"])
     s_par = const.c * evaluate(config["dnu"]) * (1 + z) ** 2 / (cosmo.H(z) * nu_0)
     np.testing.assert_allclose(lim.s_par, s_par.to_value(Mpch), rtol=1e-10)
-    assert (lim.lambda_0, lim.nu_0, lim.unit) == (None, nu_0.to_value(u.Hz), mock.I_NU_UNIT)
+    assert (lim.lambda_0, lim.nu_0, lim.unit) == (None, nu_0.to_value(u.Hz), u.Jy / u.sr)  # SIMPLE: erg/s/cm^2/arcsec^2/Hz
     # with both lambda_restframe and nu_restframe given, lambda_restframe wins (as in SIMPLE)
     lim = mock.LognormalIntensityMock(dict(config, lambda_restframe="1215.67 * u.angstrom",
                                            dlambda="5.41 * u.angstrom"))

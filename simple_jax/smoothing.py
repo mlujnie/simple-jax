@@ -1,6 +1,7 @@
 """Smoothing of the intensity mesh in JAX, as SIMPLE's aniso_filter_gaussian,
 aniso_filter, angular_tophat_filter, sigma_par and sigma_perp
-(simple/simple.py, SIMPLE fb42ed3), in float64.
+(simple/simple.py, SIMPLE fb42ed3). The transfer functions are computed in
+float64, the smoothed fields (apply_filter) in float32.
 
 A field I(x) is smoothed by multiplying its Fourier transform by a real
 transfer function D(k_par, k_perp), where x is the line of sight (LOS),
@@ -20,7 +21,7 @@ All k are in h/Mpc and lengths in Mpc/h.
 import jax
 import numpy as np
 
-jax.config.update("jax_enable_x64", True)  # float64 everywhere
+jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
 
 C = 299792.458  # speed of light in km/s
@@ -120,5 +121,7 @@ def angular_tophat_filter(k_perp, R):
 
 
 def apply_filter(field, D):
-    """The real field with its Fourier transform multiplied by D (on the rfft half grid)."""
-    return jnp.fft.irfftn(jnp.fft.rfftn(jnp.asarray(field)) * D, s=field.shape)
+    """The real field with its Fourier transform multiplied by D (on the rfft
+    half grid), in float32: D (computed in float64) is rounded to float32."""
+    field_tilde = jnp.fft.rfftn(jnp.asarray(field, jnp.float32))  # complex64
+    return jnp.fft.irfftn(field_tilde * jnp.asarray(D, jnp.float32), s=field.shape)

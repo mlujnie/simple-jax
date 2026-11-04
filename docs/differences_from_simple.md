@@ -33,7 +33,9 @@ re-opened for this page.
   luminosities, the pixel noise and the probabilistic detections
   (`selection_function`). Each random step uses its own key,
   `jax.random.fold_in(jax.random.key(seed), stage)`, with the stage numbers
-  in `simple_jax/catalog.py`. SIMPLE draws from numpy's and dask's global
+  in `simple_jax/catalog.py`. Since P16 the Gaussian modes and the noise
+  are float32 draws, so a seed gives another realization than before
+  (section 6). SIMPLE draws from numpy's and dask's global
   generators and from three mt19937 streams in lognormal_galaxies, seeded
   with three numbers that Python's `random.randint(1, 100000)` draws from
   `seed_lognormal`.
@@ -149,32 +151,41 @@ re-opened for this page.
   project files `linear-power/omega_k_and_sigma8.py` (+ `_out.txt`),
   `linear-power/compare_compute_pk.py`.
 
-### 6. float64 meshes, FFTs and k
+### 6. float32 meshes and FFTs, float64 k and tables
 
-* **What.** simple-jax computes everything in float64: every JAX module
-  turns on `jax_enable_x64` when it is imported (the table modules use
-  numpy in float64). SIMPLE casts its meshes to float32 pmesh fields
-  (`make_map`), sums D_min + x in float32 for the redshifts, and computes
-  the cell size L/n of the k grid in float32 (`get_kspec_cython` takes the
-  box lengths as C floats, `simple/tools.pyx:545`). The generator's
-  positions and velocities stay float32 in both, as lognormal_galaxies
-  writes them.
-* **Why.** float64 first, to validate the port at float32 rounding; float32
-  meshes and FFTs are planned (Maja's decision, 2026-11-02, step P16).
+* **What.** Since step P16 (Maja's decision, 2026-11-02), the meshes, their
+  FFTs, the generator's fields, the positions and velocities and P(k) on
+  the grid are float32, as in SIMPLE; the k grid, the binned sums, the
+  tables and integrals and the other catalog columns are float64, as is
+  the generator's Poisson inversion. Every JAX module turns on
+  `jax_enable_x64` when it is imported, for the float64 parts. SIMPLE
+  sums D_min + x in float32 for the redshifts, and computes the cell size
+  L/n of the k grid in float32 (`get_kspec_cython` takes the box lengths
+  as C floats, `simple/tools.pyx:545`). XLA sets float32 numbers below
+  1.2e-38 to 0, where numpy keeps them, so I_nu maps are in Jy/sr (see
+  "I_nu maps in Jy/sr" under the interface differences). Positions and
+  velocities given in float64 are rounded to float32 before every step, so
+  the stored Position gives the cells and redshifts that were painted. A
+  seed gives a different JAX realization than simple-jax did before P16
+  (the Gaussian modes and the noise are now drawn by float32
+  `jax.random.normal`; see section 1).
+* **Why.** Memory of the large meshes (the plan's step P16): on CPU at
+  256³ (512 Mpc/h box, 3.6 M galaxies) each step's peak memory is 0.70-0.79
+  of float64's, and the wall time about the same (0.77-1.00); the GPU gain
+  is not measured. The port was first validated in float64.
 * **Size.** On the injected catalog of `validation/references/injection.h5`,
-  JAX and SIMPLE agree to at most 9.6e-7 of the largest value in the meshes
-  and P(k) (the maximum over `realspace_paper_small_all`, `_detected` and
-  `_undetected`), and per galaxy to 2.3e-7 relative in z and 5.5e-7 in
-  flux. SIMPLE's float32 sum moves z by 5.6e-7 (absolute). k agrees to
-  about 1e-16 where L/n is exact in float32 (512/64, 622/311) and differs
-  by up to about 3e-8 relative where it is not (e.g. 512/31). The global
-  switch also turns float64
-  on for the user's own JAX code in the same Python, which is slow on many
-  GPUs.
-* **Source.** simple-jax #50, #56; `simple_jax/power_spectrum.py`
-  (`k_grid`); project files `mock-pipeline/diffs_out.txt`,
-  `mock-pipeline/README.md`, `mock-pipeline/review/per_galaxy_out.txt`;
-  master plan, decision 3.
+  JAX and SIMPLE agree to at most 1.0e-6 of the largest value in the
+  meshes and P(k) over all thirteen injection runs (1.2e-6 in float64
+  before P16), and per galaxy to 2.2e-7 relative in z and 4.5e-7 in flux.
+  SIMPLE's float32 sum moves z by 5.6e-7 (absolute). k agrees to about
+  1e-16 where L/n is exact in float32 (512/64, 622/311) and differs by up
+  to about 3e-8 relative where it is not (e.g. 512/31). The global switch
+  also turns float64 on for the user's own JAX code in the same Python,
+  which is slow on many GPUs.
+* **Source.** simple-jax #50, #56, #80;
+  `simple_jax/power_spectrum.py` (`k_grid`); project files
+  `float32/injection_diffs_branch_out.txt`, `float32/profile/bench_summary_out.txt`, `mock-pipeline/diffs_out.txt`,
+  `mock-pipeline/review/per_galaxy_out.txt`; master plan, decision 3.
 
 ### 7. Distances and slice redshifts from JAX, not astropy
 
@@ -395,6 +406,20 @@ YAML file name and has SIMPLE's step methods, `run`, `Pk_multipoles`,
 `box_size`, ...), as numpy arrays and astropy quantities (simple-jax #70,
 step P11a). It differs from SIMPLE a064a48's class in these ways:
 
+* **I_nu maps in Jy/sr.** A map of a line given by `nu_restframe` (I_nu)
+  is in Jy/sr: the intensity and noise meshes, `mean_intensity`, the
+  model's mean intensity and the saved files (Maja, 2026-11-04, simple-jax
+  #80). SIMPLE uses erg/s/cm²/arcsec²/Hz, in which a line intensity map is
+  about 1e-34 (0.43 Jy/sr), only 4 decades above float32's smallest normal
+  number, 1.2e-38; XLA on a CPU sets smaller float32 numbers to 0, so in
+  SIMPLE's unit the float32 maps lost up to 1.9e-5 of their largest value
+  and the intensity P2 9.4e-5 (`detected_nu_restframe`; project files
+  `float32/README.md`). A `sigma_noise` or a mesh file with a unit is
+  converted, so SIMPLE's inputs and files give the same map; a
+  `sigma_noise` given as a plain number is in Jy/sr. P(k) has no intensity
+  unit and is unchanged. I_lambda (erg/s/cm²/arcsec²/Å; mean intensities of
+  4e-25 to 8e-23 in the injection runs) and T_b (uK) keep SIMPLE's units. Not checked: whether
+  SIMPLE's `from_file` converts a file that simple-jax wrote in Jy/sr.
 * **Generator.** Only the JAX generator:
   `run_lognormal_simulation(output_velocity=False, output_matter=False)`
   makes the catalog in `cat`. `run_lognormal_simulation_cpp` (SIMPLE's
@@ -563,12 +588,13 @@ constructor (`input_dict`, `do_model_shot_noise`, `out_filename`,
 `galaxy_mask`, `intensity_mask`), `from_file`, `get_model`, `get_models`,
 `get_intensity_model`, `get_n_gal_model`, `get_cross_model` and
 `model_shot_noise`, and SIMPLE's output file (step P13). It computes the
-model with `simple_jax.pk_model` in float64; on the stored setups of
+model with `simple_jax.pk_model`, in float64 except the float32 window
+convolutions (P16); on the stored setups of
 `validation/tests/test_model_regression.py` (configs 1, 2, 3 with all
 three selections, top-hat smoothing with the sky-subtracted tracers, a
 min_flux mesh with a detection probability, and RSD) its monopole and
 quadrupole are SIMPLE's to at most 7e-7 of |signal P0| + |noise P0|, which
-is SIMPLE's float32 rounding. It differs from SIMPLE a064a48's class in
+is SIMPLE's float32 rounding (signal 3.7e-7 after P16, 7.0e-7 before). It differs from SIMPLE a064a48's class in
 these ways:
 
 * **`limit_ngal`.** The model uses the flux limit that `limit_ngal` gives,

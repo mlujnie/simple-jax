@@ -29,7 +29,7 @@ import jax
 from simple_jax import catalog, cosmology
 from simple_jax.catalog import NOISE_STAGE  # one key per random step
 
-jax.config.update("jax_enable_x64", True)  # float64 everywhere
+jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
 
 
@@ -61,6 +61,9 @@ def sigma_mesh(sigma, N_mesh, z=None):
 
 
 def noise_cube(seed, sigma, N_mesh, z=None):
-    """The noise cube, in units of I_mean: standard normal numbers times sigma."""
+    """The noise cube, in units of I_mean: standard normal numbers times sigma,
+    in float32 (sigma rounded to float32). A float32 normal number lies
+    between about -5.42 and 5.22 (see simple_jax.lognormal_field)."""
     key = jax.random.fold_in(jax.random.key(seed), NOISE_STAGE)
-    return jax.random.normal(key, tuple(N_mesh)) * sigma_mesh(sigma, N_mesh, z)
+    sigma = jnp.asarray(sigma_mesh(sigma, N_mesh, z), jnp.float32)
+    return jax.random.normal(key, tuple(N_mesh), jnp.float32) * sigma
