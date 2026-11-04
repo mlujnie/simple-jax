@@ -90,7 +90,7 @@ astropy.cosmology (e.g. Planck18), an ECSV file or a dict of FlatwCDM's
 parameters; the luminosity function as a CSV file, a table or a Python
 function; the flux limit min_flux as a number, a mesh (array or HDF5 file),
 an ECSV table of z or a function of z; limit_ngal as a number, an ECSV table
-of z or a function of z; sigma_noise as a number, a mesh (array or HDF5
+of z or a function of z; sigma_noise as one quantity, a mesh (array or HDF5
 file), an ECSV table of z or a function of z; N_mesh or voxel_length; and
 SIMPLE's defaults for kmin, kmax and nkbin (or the deprecated dk). The
 functions and tables are turned into the forms the JAX steps use, once, in
@@ -128,9 +128,10 @@ Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3,
 velocities in km/s, luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in
 1/Mpc^3, and the intensity (and the noise) in self.unit:
 erg/s/cm^2/arcsec^2/AA (I_UNIT) for I_lambda, Jy/sr (I_NU_UNIT; SIMPLE:
-erg/s/cm^2/arcsec^2/Hz) for I_nu, or uK for T_b. A noise sigma given as a
-plain number is in self.unit; as a quantity or a file with a unit it is
-converted, so SIMPLE's inputs in its I_nu unit give the same map.
+erg/s/cm^2/arcsec^2/Hz) for I_nu, or uK for T_b. A noise sigma needs a
+unit, as in SIMPLE (a quantity, or a file or function with a unit; a plain
+number raises astropy's UnitConversionError); it is converted to self.unit,
+so SIMPLE's inputs in its I_nu unit give the same map.
 """
 import os
 import warnings
