@@ -25,7 +25,8 @@ dependencies = [
 [project.optional-dependencies]
 validation = ["pytest", "matplotlib"]
 # The API docs (docs/, built with Sphinx 8.2 or later, which has
-# sphinx.ext.apidoc): pip install -e ".[docs]", then
+# sphinx.ext.apidoc), in Python 3.12 or later, since the build imports
+# simple_jax and so needs jax: pip install -e ".[docs]", then
 # sphinx-build docs docs/_build/html. Read the Docs installs the same
 # (.readthedocs.yaml).
 docs = ["sphinx>=8.2", "sphinx-rtd-theme", "myst-parser"]

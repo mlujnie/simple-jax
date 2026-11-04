@@ -13,7 +13,8 @@ Simple Intensity Map Producer for Line Emission (paper:
 * What differs from SIMPLE: :doc:`differences_from_simple`.
 * Every module, class and function: :doc:`api`.
 
-To build these pages locally, in a clone of the repository::
+To build these pages locally, in a clone of the repository, in Python 3.12 or
+later (the build imports simple_jax, which needs jax)::
 
     pip install -e ".[docs]"
     sphinx-build docs docs/_build/html
