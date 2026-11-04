@@ -1,0 +1,201 @@
+# Units
+
+simple-jax uses SIMPLE's units, with one exception: a map of the specific
+intensity per unit frequency, I_ν (a line given by `nu_restframe`), is in
+Jy/sr, where SIMPLE uses erg/s/cm²/arcsec²/Hz. This page lists the units of
+the inputs and the results, explains the I_ν exception, and says how units
+are converted when files are written and read. Code: simple-jax main
+3b76b04 (after #80, float32) and SIMPLE a064a48.
+
+## The map unit
+
+The intensity map, the noise map and the mean intensity are in the *map
+unit*, `mock.unit`, which depends on the kind of map:
+
+| Map | Set by | `mock.unit` | SIMPLE's unit |
+| --- | --- | --- | --- |
+| I_λ | `lambda_restframe` | erg/s/cm²/arcsec²/Å | the same |
+| I_ν | `nu_restframe` (no `lambda_restframe`) | **Jy/sr** | erg/s/cm²/arcsec²/Hz |
+| T_b | `brightness_temperature: True` | μK | the same |
+
+### Why I_ν maps are in Jy/sr
+
+Since #80 (step P16) the maps are float32. The smallest normal float32
+number is 2⁻¹²⁶ = 1.18e-38 (IEEE 754; `numpy.finfo(numpy.float32).tiny`).
+XLA on a CPU sets smaller float32 numbers to 0 (flush to zero), where numpy
+keeps them as subnormal numbers: in JAX on a CPU,
+`jnp.float32(1e-37) * 1e-3` gives 0.
+
+In SIMPLE's unit, a line intensity map is close to that limit. For the
+Lyman-α injection run `detected_nu_restframe` of the validation (SIMPLE
+18264e6's fixed catalog of 20,000 galaxies, `validation/references/injection.h5`;
+512 Mpc/h box, 64³ cells, z_mid = 2.22, ν_0 = 2.466e15 Hz, the cosmology
+`validation/inputs/example_cosmology.ecsv`, the flux-limit table
+`flux_limits_smooth.ecsv`, detected galaxies, Gaussian smoothing along and
+across the line of sight, the 64³ HETDEX-like mask, no noise), the expected
+mean intensity Ī is 3.4e-34 erg/s/cm²/arcsec²/Hz and the stored mesh has a
+maximum of 6.1e-34; 4.4 % of its cells have |I| below 1.2e-38 (project
+files `units-docs/inu_file_units_out.txt`). With float32 maps in SIMPLE's
+unit, the JAX I_ν mesh differed from SIMPLE's by up to 1.9e-5 of its
+maximum, and the intensity P2 by 9.4e-5 (project files `float32/README.md`).
+In Jy/sr the same run agrees with SIMPLE to 3.0e-7 in the mesh and 5.9e-7
+in P2 (the float64 code before #80: 1.2e-7 and 8.0e-7; each relative to the
+largest stored value). Maja chose Jy/sr for all I_ν outputs on 2026-11-04
+(#80).
+
+The conversion factor follows from the definitions 1 Jy = 10⁻²³ erg/s/cm²/Hz
+and 1 arcsec = π / (180 · 3600) rad:
+
+    1 arcsec² = (4.8481e-6 rad)² = 2.3504e-11 sr
+
+    1 erg/s/cm²/arcsec²/Hz = 10²³ Jy / (2.3504e-11 sr) = 4.2545e33 Jy/sr
+
+So 1e-34 erg/s/cm²/arcsec²/Hz is 0.43 Jy/sr, and the Lyman-α run above
+has Ī = 1.44 Jy/sr and a largest cell of 2.60 Jy/sr. astropy gives the same
+factor, `(u.erg / u.s / u.cm**2 / u.arcsec**2 / u.Hz).to(u.Jy / u.sr)`
+(astropy 8.0.2). A cell of 1.2e-38 in SIMPLE's unit is 5e-5 Jy/sr, 33
+decades above the float32 limit.
+
+I_λ maps keep SIMPLE's unit: their mean intensities are 4e-25 to 8e-23
+erg/s/cm²/arcsec²/Å in the injection runs (`differences_from_simple.md`),
+more than 13 decades above the limit. T_b maps in μK are far from it too:
+the T_b map of the same line and catalog (`detected_brightness_temperature_nu`)
+has a mean of 4.4e-13 μK and its smallest nonzero cell is 1.0e-18 μK.
+
+The power spectra do not depend on the map unit (see below), so this
+changes only the meshes, the mean intensity and the unit attributes in the
+files.
+
+## Inputs
+
+As in SIMPLE, an input with a dimension is an astropy quantity, or a string
+that evaluates to one, as in SIMPLE's YAML files (e.g.
+`'1215.67 * u.angstrom'` or `'np.array([512, 512, 512]) * u.Mpc / cosmo.h'`).
+`LognormalIntensityMock` converts each one to its own unit once, when it is
+made, so any unit of the right dimension can be given. For example
+`sigma_noise = 0.5 * u.Jy / u.sr` and the same intensity in SIMPLE's unit,
+`1.175e-34 * u.erg / u.s / u.cm**2 / u.arcsec**2 / u.Hz`, give the same
+noise (`mock.sigma_noise` 0.5 and 0.49999999999999994; project files
+`units-docs/inu_file_units.py`).
+
+| Input | Converted to | Note |
+| --- | --- | --- |
+| `box_size`, `voxel_length` | Mpc/h | |
+| `lambda_restframe`, `dlambda` | Å | |
+| `nu_restframe`, `dnu` | Hz | |
+| `Lmin`, `Lmax`, `luminosity_unit` | erg/s | |
+| `luminosity_function` | L in `luminosity_unit`, dn/dL in Mpc⁻³ per `luminosity_unit` | numbers, as in SIMPLE; Mpc without h |
+| `min_flux` | erg/s/cm² | a number, a mesh, an ECSV table of z, an HDF5 file or a function of z, each with its unit |
+| `limit_ngal` | Mpc⁻³ | Mpc without h |
+| `sigma_noise` | the map unit | must have a unit, see below |
+| `sigma_beam`, `footprint_radius` | rad | |
+| `kmin`, `kmax`, `dk` | h/Mpc | a plain number is in h/Mpc, as in SIMPLE (`dk`: see the differences page) |
+| `redshift`, `bias`, `n_s`, `lnAs`, `N_mesh`, `nkbin` | no unit | |
+| `input_pk_filename`, `f_growth_filename` | k in h/Mpc, P in (Mpc/h)³ | text files without units, as in SIMPLE |
+
+### `sigma_noise` must have a unit
+
+A `sigma_noise` that is a plain number (e.g. `sigma_noise: 0.5`), a plain
+array, or a function of z that returns plain numbers stops with astropy's
+`UnitConversionError` ("'' (dimensionless) and 'Jy / sr' (surface
+brightness) are not convertible" for an I_ν map). It is never read as a
+number in the map unit. Checked in simple-jax 3b76b04 for an I_ν and an I_λ
+map (project files `units-docs/inu_file_units.py` and `_out.txt`). SIMPLE
+a064a48 also needs a quantity: its `get_intensity_noise_cube` calls
+`sigma_noise.to(...)` (`simple/simple.py:2645`), which a Python float does
+not have (inferred from the code, not run). So an input dictionary written
+for SIMPLE, with `sigma_noise` in SIMPLE's I_ν unit, gives the same noise
+in simple-jax. The module docstring of `simple_jax.mock` (3b76b04) says
+that a plain number is read in the map unit; that sentence is wrong and is
+to be corrected in a code pull request.
+
+## Results
+
+| Result | Unit | SIMPLE |
+| --- | --- | --- |
+| `Position`, `RSD_Position`, `box_size` | Mpc/h | the same |
+| `Velocity` | km/s | the same |
+| `cosmo_redshift`, `RSD_redshift` | none | the same |
+| `luminosity` | erg/s | in `luminosity_unit` |
+| `flux` | erg/s/cm² | the same |
+| `intensity_mesh`, `noise_mesh`, `mean_intensity` | the map unit | the same, except I_ν (Jy/sr here) |
+| `n_gal_mesh` | Mpc⁻³ (Mpc without h) | the same |
+| `k` (bin means) | h/Mpc | the same |
+| P0, P2 of every tracer, and the model's | (Mpc/h)³ | the same |
+
+There are two ways to get them:
+
+* SIMPLE's step methods and attributes (`run`, `paint_intensity_mesh`,
+  `cat`, `intensity_mesh`, `mean_intensity`, ...) hold astropy quantities in
+  these units, as SIMPLE does.
+* The pure steps (`run_from_catalog`, `simulate`, `run_batch`,
+  `multipoles`, ...) take and return plain numbers (numpy or JAX arrays) in
+  these units. A noise mesh given to `run_from_catalog` or `multipoles` is a
+  plain array in the map unit. `mock.units()` gives the unit of each key,
+  `mock.quantities(results)` turns the results into quantities and
+  `mock.numbers(...)` turns quantities back into numbers.
+
+For the comparisons with SIMPLE, the validation converts simple-jax's I_ν
+results to SIMPLE's unit, in numpy (`validation.backends.in_simple_units`).
+
+### The power spectra have no intensity unit
+
+Each map is divided by its mean before it is Fourier transformed: the
+intensity map by the mean intensity Ī (in the map unit), the galaxy map by
+the expected n̄(z) of its slice. So the contrast δ̃(**k**) is a pure number
+times a volume, and P(k), for intensity, n_gal and cross alike, is in
+(Mpc/h)³ whatever the map unit. The same P(k) comes out for an I_ν map in
+Jy/sr or in SIMPLE's unit.
+
+The power spectrum files keep the mean in their `unit` attribute, as
+SIMPLE's `Pk_multipoles(save=True)` and `Power_Spectrum_Model` write it:
+(Mpc/h)³ Ī² for the intensity, (Mpc/h)³ Ī for the cross and (Mpc/h)³ for
+n_gal, with Ī written as a number times the map unit. For an I_ν map this
+attribute is therefore written in Jy/sr; the numbers in the file are the
+same as in SIMPLE's unit.
+
+## Files
+
+`simple_jax.files` writes SIMPLE's file formats: each quantity with its
+unit as text, `str(unit)`, in `attrs["unit"]` (or as the text of a
+quantity, e.g. `"0.5 Jy / sr"`, for an attribute with one value), and
+reads each one back with the unit written in the file, converted to its
+own unit. An I_ν mock file that simple-jax writes has its meshes,
+`mean_intensity` and `sigma_noise` in Jy/sr.
+
+How the two codes read each other's I_ν files:
+
+* **simple-jax reads a file in SIMPLE's I_ν unit: checked, but not with a
+  file written by SIMPLE.** In project files `units-docs/inu_file_units.py`
+  (simple-jax 3b76b04), simple-jax saves the run `detected_nu_restframe`,
+  its `intensity_mesh` (as float32, as SIMPLE writes it) and
+  `mean_intensity` are rewritten in erg/s/cm²/arcsec²/Hz with that unit
+  attribute, and `simple_jax.files.from_file` loads the file. The loaded
+  mesh is in Jy/sr and differs from the run's by at most 9.2e-8 of its
+  maximum (float32 rounding of the converted mesh), the mean intensity by
+  2.2e-16. The conversion runs in numpy, so the subnormal cells of a
+  SIMPLE mesh are not set to 0. `validation/tests/test_files.py`
+  (`test_jax_reads_simple_file`) loads files that SIMPLE writes, but has no
+  I_ν run.
+* **SIMPLE reads a file in Jy/sr: not verified.** No test or script has
+  run SIMPLE on an I_ν file written by simple-jax:
+  `test_simple_reads_jax_file` runs I_λ and T_b mocks only. From SIMPLE
+  a064a48's code it is expected to work, because SIMPLE keeps the units
+  and divides with them:
+  `from_file` makes each mesh a quantity in the unit of the file
+  (`simple/simple.py:1169-1181`) and each text attribute a quantity
+  (`:736-742`); it computes its mean intensity again rather than reading
+  it (from the luminosity function in its own unit, or, with a `min_flux`
+  mesh, from the loaded mesh, `:3116-3118`); and it divides the
+  meshes by it with units, `(intensity_map / weights_im).to(1)` and
+  `(self.noise_mesh / weights_im).to(1)` (`:2773`, `:2786`), and converts
+  sigma with `self.sigma_noise.to(self.mean_intensity)` (`:2645`). astropy
+  8.0.2 does this division correctly for a Jy/sr mesh and a mean in
+  SIMPLE's unit (at most 5.7e-8 from I / Ī, float32 rounding;
+  `inu_file_units.py`), but SIMPLE runs an older astropy in Python 3.8,
+  which was not tried. Adding `detected_nu_restframe` to the runs of
+  `test_simple_reads_jax_file` would check it.
+
+Positions are written in Mpc/h, a unit with h; how astropy writes it
+depends on its version (see "Saved mock files" in
+[Differences from SIMPLE](differences_from_simple.md)).

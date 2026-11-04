@@ -10,6 +10,8 @@ Simple Intensity Map Producer for Line Emission (paper:
 * How to install and use it: the
   `README <https://github.com/mlujnie/simple-jax#readme>`_ and the
   `tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb>`_.
+* The units of the inputs and results, and why I_nu maps are in Jy/sr:
+  :doc:`units`.
 * What differs from SIMPLE: :doc:`differences_from_simple`.
 * Which SIMPLE version each module comes from, and the port's decisions:
   :doc:`port_notes`.
@@ -25,6 +27,7 @@ later (the build imports simple_jax, which needs jax)::
    :maxdepth: 1
    :hidden:
 
+   units
    differences_from_simple
    port_notes
    api
