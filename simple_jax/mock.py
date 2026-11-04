@@ -668,9 +668,9 @@ class LognormalIntensityMock:
         instance and holds the settings of the first call: a later change of
         an attribute (RSD, noise, mask, k bins, smoothing, the generator's
         inputs, ...) is ignored, so make a new instance for new settings.
-        On CPU it is not yet faster than calling jax.jit(simulate) once per
-        seed (under vmap the Poisson counts run both samplers, see
-        lognormal_catalog.LAM_SPLIT), and no GPU was measured."""
+        On a 4-core CPU it takes about as long per mock as calling
+        jax.jit(simulate) once per seed (the mesh steps already use the
+        cores; docs/port_notes.md), and no GPU was measured."""
         if self._batch is None:  # kept, so that it compiles once per number of seeds and rows
             self._batch = jax.jit(jax.vmap(self.simulate, in_axes=(0, None)), static_argnums=1)
             self._rows = lognormal_catalog.catalog_rows(self.generator_grids()[3])
