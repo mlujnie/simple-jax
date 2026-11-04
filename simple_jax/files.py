@@ -1,5 +1,5 @@
 """Save and load the JAX pipeline's inputs and results in SIMPLE's file
-formats (SIMPLE a064a48, simple/simple.py), so that SIMPLE reads what
+formats (simple/simple.py), so that SIMPLE reads what
 simple-jax writes and the other way round:
 
 * save_to_file / from_file: the input parameters, the meshes and the mask in
@@ -27,7 +27,7 @@ parameters are written, which is all SIMPLE's from_file reads, since it
 makes a new instance from them. Units are written as text, str(unit). In
 the astropy of SIMPLE's Python 3.8, Mpc/h is a unit with a scale, written
 with 6 significant digits ("1.47798 Mpc"), so in SIMPLE's own files the
-positions come back 1e-6 off (validation/tests/test_save_load.py). In a
+positions come back 1e-6 off. In a
 recent astropy, as next to the JAX code, Mpc/h is the quantity
 1.4779781259237363 Mpc, so positions are written in Mpc and come back to
 the last digit (multiplied by 1/h and divided back: 3e-16).
@@ -37,11 +37,10 @@ Differences from SIMPLE's save_to_file, so that a loaded mock is the same mock:
   dn/dL), not evaluated on 10,000 luminosities between Lmin and 1e10 Lmin;
   both are interpolated in log L and log dn/dL when read;
 * selection_function (the detection probability p(flux / min_flux) of a
-  min_flux mesh) is written as its file name. SIMPLE a064a48 does not write
+  min_flux mesh) is written as its file name. SIMPLE does not write
   it, so its from_file loses p, and with it the expected n_gal per slice
-  that the n_gal map is divided by (0.960-0.963 of its value per slice for
-  SIMPLE a064a48 on the injected catalog of validation/tests/test_files.py
-  with realspace_probabilistic's min_flux mesh and selection_function);
+  that the n_gal map is divided by (by about 4 % in the test of
+  docs/port_notes.md);
 * the flux limit derived from a limit_ngal number is written as min_flux (a
   number), where SIMPLE writes it as a table <filename>_min_flux.ecsv; SIMPLE
   derives it only when it selects the galaxies, so from limit_ngal alone a

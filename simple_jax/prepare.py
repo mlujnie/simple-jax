@@ -1,5 +1,5 @@
 """Preparation of the intensity and galaxy meshes for the power spectrum in
-JAX, as SIMPLE cda6b27's get_sky_background, _get_prepared_intensity_mesh and
+JAX, as SIMPLE's get_sky_background, _get_prepared_intensity_mesh and
 _get_prepared_n_gal_mesh (simple/simple.py). The prepared maps are float32;
 the intensity is prepared in float32, n_gal / n_bar - 1 in float64. The
 functions return the prepared real fields; their Fourier transforms are taken

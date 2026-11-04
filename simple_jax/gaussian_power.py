@@ -1,6 +1,6 @@
 """The Gaussian power spectrum P_G(k) of lognormal_galaxies, from the input P(k).
 
-lognormal_galaxies (branch intensity-mapping, bb7334c; Agrawal et al. 2017,
+lognormal_galaxies (branch intensity-mapping; Agrawal et al. 2017,
 JCAP 10, 003) makes a lognormal field delta = exp(G - sigma^2/2) - 1 from a
 Gaussian field G. For delta to have the correlation function b^2 xi(r), G must
 have xi_G(r) = ln(1 + b^2 xi(r)). The generator computes, before any random
@@ -11,7 +11,7 @@ number is drawn,
 
 with j0(x) = sin(x)/x, and SIMPLE runs calc_pkG for the galaxies (b = bias)
 and for the matter (b = 1). This module copies the numerical choices of those
-programs, as Maja decided (2026-10-30):
+programs:
 
 * P(k) is a natural cubic spline in (ln k, ln P) through the input file, and
   the integral runs from the file's first k, k_1, to K_CUT = 100 h/Mpc, above

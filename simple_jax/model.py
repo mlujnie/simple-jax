@@ -1,4 +1,4 @@
-"""SIMPLE's Power_Spectrum_Model class (simple/pk_3d_model.py, SIMPLE a064a48)
+"""SIMPLE's Power_Spectrum_Model class (simple/pk_3d_model.py)
 on top of the pure functions of simple_jax.pk_model.
 
 Power_Spectrum_Model is a simple_jax.mock.LognormalIntensityMock with the

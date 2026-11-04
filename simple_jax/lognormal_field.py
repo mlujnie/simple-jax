@@ -2,7 +2,7 @@
 velocities, in JAX.
 
 A copy of stages 3 to 5 of gen_Poisson_mock_LogNormal.cpp (branch
-intensity-mapping, bb7334c; Agrawal et al. 2017, JCAP
+intensity-mapping; Agrawal et al. 2017, JCAP
 10, 003), L120-150, L248-526 and L577-612, with use_cpkG = 0 as SIMPLE runs it:
 
 grid    cubic cells of side D = max(L)/nmax, n_i = ceil(nmax L_i / max(L))
@@ -17,7 +17,7 @@ v       v~(k) = i aH f(k) k/k^2 delta~_m(k) from the lognormal matter density,
         delta~_m = (V/N) sum_x delta_m(x) e^{-ik.x}, and v(x) = (1/V) sum_k
         v~(k) e^{ik.x}, in km/s, with v~_i = 0 at the Nyquist index of axis
         i (wavevectors). The C++ code keeps a Nyquist part of v_x and v_y off
-        the k_z = 0 and k_N planes (validation/tests/test_velocities.py)
+        the k_z = 0 and k_N planes
 
 P_G(k) is a natural cubic spline in linear k through the tables of
 simple_jax.gaussian_power, as the C++ code's GSL cspline. GSL stops if a |k|
@@ -124,9 +124,8 @@ def wavevectors(shape, box):
     describe it equally well and give opposite derivatives, and the usual rule
     for odd-order spectral derivatives sets it to 0 (Driscoll 2022, FD and
     Spectral Methods for PDE, Sec. 6.3). The C++ code uses -k_N in x and y and
-    +k_N in z instead (validation/tests/test_velocities.py). On an odd axis the
-    frequencies are the correct ones of np.fft.fftfreq, unlike the C++
-    (test_lognormal_field.py)."""
+    +k_N in z instead. On an odd axis the
+    frequencies are the correct ones of np.fft.fftfreq, unlike the C++."""
     kx, ky, kz = (2 * np.pi * np.fft.fftfreq(n, L / n) for n, L in zip(shape, box))
     kz = np.abs(kz[:shape[2] // 2 + 1])
     for k_i, n in zip((kx, ky, kz), shape):

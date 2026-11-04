@@ -1,6 +1,6 @@
 """SIMPLE's helpers for users: observation masks and YAML input files.
 
-Ported from SIMPLE a064a48, simple/tools_python.py (yaml_file_to_dictionary,
+Ported from SIMPLE's simple/tools_python.py (yaml_file_to_dictionary,
 yaml_stream_to_dictionary, get_cylinder_mask, get_checker_mask). They build
 inputs once, before a run, so they are plain numpy, not JAX, and do not need
 a recent Python.
@@ -18,7 +18,7 @@ def yaml_stream_to_dictionary(stream):
     Read with astropy's YAML loader, as yaml_file_to_dictionary. It is PyYAML's
     safe loader that also reads astropy's tags (e.g. !astropy.units.Quantity).
 
-    Not as in SIMPLE a064a48: SIMPLE's version calls `load`, which is not
+    Not as in SIMPLE: SIMPLE's version calls `load`, which is not
     imported there (the import is commented out), so it raises NameError. It
     was meant to use PyYAML's full Loader; this port uses the same loader as
     yaml_file_to_dictionary instead, so that both read a file the same way.
@@ -35,7 +35,7 @@ def yaml_file_to_dictionary(filename):
 def get_cylinder_mask(N_mesh):
     """Boolean mask of a cylinder along the first axis (the line of sight).
 
-    As in SIMPLE a064a48, exactly: cell (i, j) of a slice, i along the second
+    As in SIMPLE, exactly: cell (i, j) of a slice, i along the second
     axis and j along the third, is inside if
 
         sqrt((i - N_mesh[1]/2)^2 + (j - N_mesh[1]/2)^2) < N_mesh[1]/2.
@@ -56,7 +56,7 @@ def get_cylinder_mask(N_mesh):
 def get_checker_mask(N_mesh, N_cells=1):
     """Checkerboard mask (floats 0 and 1), the same in every slice of the first axis.
 
-    As in SIMPLE a064a48: the squares are N_cells x N_cells cells, and cell (i, j)
+    As in SIMPLE: the squares are N_cells x N_cells cells, and cell (i, j)
     of a slice is observed (1) if square (i // N_cells, j // N_cells) has an
     even row and an odd column, so a quarter of the squares are observed.
     """

@@ -1,6 +1,6 @@
-"""The JAX pipeline from a galaxy catalog to the power spectra, as SIMPLE
-18264e6's LognormalIntensityMock.run (simple/simple.py) after the lognormal
-catalog is made (RSD, limit_ngal and the min_flux mesh as SIMPLE a064a48).
+"""The JAX pipeline from a galaxy catalog to the power spectra, as SIMPLE's
+LognormalIntensityMock.run (simple/simple.py) after the lognormal
+catalog is made.
 It chains the simple_jax modules:
 
     1. catalog stage (catalog): each galaxy's redshift z along the line of
@@ -31,7 +31,7 @@ It chains the simple_jax modules:
        intensity I_mean and the expected n_bar(z) of each slice (all at z_mid
        with single_redshift). With a min_flux mesh, n_bar(z) is the expected
        mean of each slice from the mesh and p(r) (mesh_mean_per_slice, as
-       SIMPLE since #21), but I_mean is the measured mean of the intensity
+       SIMPLE), but I_mean is the measured mean of the intensity
        mesh, as SIMPLE's mean_intensity (use_mesh_means=True)
     5. noise (noise): the pixel noise, drawn or given
     6. power spectra (prepare, power_spectrum): the prepared maps and P0, P2
@@ -48,7 +48,7 @@ step methods and SIMPLE's other names at the end of the class). It has two layer
   and return JAX arrays in the units below. The mesh steps (3 and 6) are
   jitted. simulate(seed) runs the JAX generator and all steps as one pure
   function of the seed, so that jax.vmap can run many seeds in one call
-  (run_batch; step P15 of the plan).
+  (run_batch).
 * SIMPLE's step methods (run_lognormal_simulation, assign_*,
   apply_selection_function, paint_*_mesh, get_intensity_noise_cube,
   Pk_multipoles, save_to_file, from_file, run, ...): each calls the pure
@@ -76,7 +76,7 @@ density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
 weight with L = rho_L and V_cell = 1 Mpc^3, as in SIMPLE's
 intensity_per_luminosity_density.
 
-It reads every input form of SIMPLE a064a48 (docs/input_formats.rst and the
+It reads every input form of SIMPLE (docs/input_formats.rst and the
 class docstring): the cosmology as an astropy cosmology, the name of one in
 astropy.cosmology (e.g. Planck18), an ECSV file or a dict of FlatwCDM's
 parameters; the luminosity function as a CSV file, a table or a Python
@@ -106,7 +106,7 @@ are the approximations here, see N_LF and N_Z for their accuracy. A function
 of z is called with one redshift at a time and must return a quantity, as
 SIMPLE's limit_ngal(z). verbose is accepted, but simple-jax prints nothing.
 
-Precision (Maja's decision of 2026-11-02, step P16): the meshes, their
+Precision: the meshes, their
 Fourier transforms, the positions and velocities and P(k) on the grid are
 float32; the other catalog columns, the tables, the means and the binned
 k, P0 and P2 are float64. jax_enable_x64 stays on (set by every module), so
@@ -114,7 +114,7 @@ that the float64 parts can be computed in JAX. float32 holds numbers down to
 1.2e-38, and XLA sets smaller ones to 0 (numpy, as in SIMPLE, keeps them).
 SIMPLE's I_nu unit, erg/s/cm^2/arcsec^2/Hz, puts a line intensity map at
 about 1e-34, too close to that limit, so I_nu maps are in Jy/sr here
-(Maja, 2026-11-04; 1e-34 erg/s/cm^2/arcsec^2/Hz = 0.43 Jy/sr).
+(1e-34 erg/s/cm^2/arcsec^2/Hz = 0.43 Jy/sr).
 
 Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3,
 velocities in km/s, luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in 1/Mpc^3, and the
@@ -650,7 +650,7 @@ class LognormalIntensityMock:
         inputs, ...) is ignored, so make a new instance for new settings.
         On CPU it is not yet faster than calling jax.jit(simulate) once per
         seed (under vmap the Poisson counts run both samplers, see
-        lognormal_catalog.LAM_SPLIT; step F3), and no GPU was measured."""
+        lognormal_catalog.LAM_SPLIT), and no GPU was measured."""
         if self._batch is None:  # kept, so that it compiles once per number of seeds and rows
             self._batch = jax.jit(jax.vmap(self.simulate, in_axes=(0, None)), static_argnums=1)
             self._rows = lognormal_catalog.catalog_rows(self.generator_grids()[3])
@@ -778,7 +778,7 @@ class LognormalIntensityMock:
         """The lognormal catalog of the JAX generator for seed_lognormal, with
         N_gal galaxies expected: self.cat = {Position (Mpc/h), Velocity (km/s)}.
         The velocities are computed in every run, as SIMPLE's lognormal_galaxies
-        does (Maja, 2026-11-03), though only RSD uses them. Without
+        does, though only RSD uses them. Without
         input_pk_filename or f_growth_filename, P(k) and f(k) are computed
         from the cosmology with n_s and lnAs (simple_jax.linear_power; A_s at
         0.05/Mpc, not SIMPLE's 0.002/Mpc) and saved to
@@ -992,7 +992,7 @@ class LognormalIntensityMock:
             self.save_power_spectra(P)
         return P
 
-    # SIMPLE's other names (SIMPLE a064a48, simple/simple.py), kept so that
+    # SIMPLE's other names (simple/simple.py), kept so that
     # scripts written for SIMPLE run: each gives what SIMPLE's attribute or
     # method of that name gives, from what this class already has. Units as
     # in SIMPLE (quantities), but as numpy arrays and floats (see

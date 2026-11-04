@@ -11,6 +11,8 @@ Simple Intensity Map Producer for Line Emission (paper:
   `README <https://github.com/mlujnie/simple-jax#readme>`_ and the
   `tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb>`_.
 * What differs from SIMPLE: :doc:`differences_from_simple`.
+* Which SIMPLE version each module comes from, and the port's decisions:
+  :doc:`port_notes`.
 * Every module, class and function: :doc:`api`.
 
 To build these pages locally, in a clone of the repository, in Python 3.12 or
@@ -24,4 +26,5 @@ later (the build imports simple_jax, which needs jax)::
    :hidden:
 
    differences_from_simple
+   port_notes
    api

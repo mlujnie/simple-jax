@@ -1,6 +1,6 @@
-"""Expected mean intensity and galaxy density per redshift in JAX, as SIMPLE
-fb42ed3's mean_intensity_per_redshift, luminosity_function_times_L and
-n_bar_gal, and SIMPLE a064a48's mean_selected_luminosity_moment
+"""Expected mean intensity and galaxy density per redshift in JAX, as SIMPLE's
+mean_intensity_per_redshift, luminosity_function_times_L and
+n_bar_gal, and mean_selected_luminosity_moment
 (simple/simple.py), with the luminosity function table read as in
 its __init__ and log_interp1d (simple/tools_python.py).
 
@@ -30,9 +30,9 @@ the expected n_bar, rho_L and its second moment of each slice are the mean
 over the cells of the slice of the integrals for each cell's limit, with
 SIMPLE's detection probability p(r) for a galaxy whose flux is r times the
 limit (selection_function): mesh_moment_per_slice and mesh_mean_per_slice,
-as SIMPLE a064a48's mean_selected_luminosity_moment and its
+as SIMPLE's mean_selected_luminosity_moment and its
 mean_intensity_per_redshift with use_mesh_means=False (the model, and the
-mock's n_gal map since SIMPLE #21). The mock's intensity map is divided by
+mock's n_gal map). The mock's intensity map is divided by
 its measured mean, the mean over the slices of slice_means.
 
 The intensity here is I_lambda; for an I_nu or brightness temperature map,
@@ -41,7 +41,7 @@ with the painting weights of simple_jax.painting). Not translated: SIMPLE's
 logging. H and D_L come from simple_jax.cosmology. Luminosities are
 in the table's unit, lf["unit"] in erg/s, fluxes in erg/s/cm^2, n_bar in
 Mpc^-3, lambda_0 in Angstrom and I in erg/s/cm^2/Angstrom/arcsec^2 (the
-validation's I_UNIT).
+I_UNIT of simple_jax.mock).
 """
 import astropy.units as u
 import jax
