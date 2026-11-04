@@ -66,9 +66,10 @@ copies of the last galaxy, which the maps give zero weight (padded), and keep
 the first N rows of the results: those are the same as without padding, and
 a new seed compiles nothing again unless its N needs a new size. The pure
 steps take catalogs of any number of rows. simulate cannot wait for N, which
-JAX must know before it runs: its catalog has lognormal_catalog.catalog_rows
-(N_gal) rows, room for N with a wide margin, and the maps and P(k) are NaN
-if N is ever larger.
+JAX must know before it runs: its catalog has a fixed number of rows, by
+default lognormal_catalog.catalog_rows(N_gal) (a margin above N_gal that is
+too small in some setups), and the maps and P(k) are NaN if N is larger;
+run_batch then runs again with enough rows.
 
 The mean intensity I(z) of a slice is the intensity that the luminosity
 density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
@@ -419,7 +420,7 @@ class LognormalIntensityMock:
         # the results of SIMPLE's step methods, kept on the instance (see the module docstring)
         self.cat, self.intensity_mesh, self.noise_mesh, self.n_gal_mesh = {}, None, None, None
         self.matter_mesh, self.velocity_mesh = None, None  # the generator's grids, on request
-        self._generator, self._batch = None, None  # kept by generator_grids and run_batch
+        self._generator, self._batch, self._rows = None, None, None  # kept by generator_grids and run_batch
 
     def slice_redshifts(self):
         """The redshift of each slice along the line of sight (SIMPLE's
@@ -616,20 +617,20 @@ class LognormalIntensityMock:
         return results, maps, power_spectra(I, n_gal, noise_mesh / I_mean32, I_mean, n_bar, self.mask,
                                             self.box, self.kmin, self.kmax, self.nkbin, self.tracers, self.sky_R)
 
-    def simulate(self, seed):
+    def simulate(self, seed, rows=None):
         """One mock for seed_lognormal = seed, all in JAX: the JAX generator's
         catalog, then steps 1-6 (padded_run), as run() and run_from_catalog on
         run_lognormal_simulation's catalog give for that seed. It is a pure
         function of the seed: it changes nothing in the instance and writes no
         files, so JAX can jit it and vmap it over many seeds (run_batch). The
-        catalog has the fixed number of rows lognormal_catalog.catalog_rows
-        (N_gal), the rows after its N galaxies copies of the last one, as in
-        padded. Returns the maps and P(k) as run_from_catalog (no catalog
+        catalog has a fixed number of rows, `rows` or by default
+        lognormal_catalog.catalog_rows(N_gal), the rows after its N galaxies
+        copies of the last one, as in padded. Returns the maps and P(k) as run_from_catalog (no catalog
         columns), as JAX arrays, and N_galaxies = N. If N is larger than the
         rows (galaxies dropped, see catalog_rows), the maps and P(k) are NaN.
         The generator's tables are made on the first call (generator_grids)."""
         shape, box, inputs, N_gal = self.generator_grids()
-        rows = lognormal_catalog.catalog_rows(N_gal)
+        rows = lognormal_catalog.catalog_rows(N_gal) if rows is None else rows
         x, v, N, _ = lognormal_catalog.draw(seed, shape, box, inputs, N_gal, rows)
         last = jnp.minimum(jnp.arange(rows), N - 1)  # each row after the N galaxies: the last galaxy
         cat = {"Position": x[last], "Velocity": v[last] if self.RSD else None, "real": jnp.arange(rows) < N}
@@ -640,13 +641,24 @@ class LognormalIntensityMock:
     def run_batch(self, seeds):
         """simulate for each seed in `seeds` in one call, with jax.vmap
         (jitted; compiled again only for a new number of seeds): a dictionary
-        of simulate's results, each with a first axis of len(seeds). An error
-        if a catalog has more galaxies than its rows (see simulate)."""
-        if self._batch is None:  # kept, so that it compiles once
-            self._batch = jax.jit(jax.vmap(self.simulate))
-        results = self._batch(jnp.asarray(seeds))
-        if np.any(np.asarray(results["N_galaxies"]) > lognormal_catalog.catalog_rows(self.generator_grids()[3])):
-            raise ValueError("a catalog has more galaxies than lognormal_catalog.catalog_rows(N_gal)")
+        of simulate's results, each with a first axis of len(seeds). If a
+        catalog has more galaxies than the rows, the batch runs again with
+        padded_size(N) rows for the largest N, which compiles once more, and
+        later batches keep these rows. The compiled function is kept on the
+        instance and holds the settings of the first call: a later change of
+        an attribute (RSD, noise, mask, k bins, smoothing, the generator's
+        inputs, ...) is ignored, so make a new instance for new settings.
+        On CPU it is not yet faster than calling jax.jit(simulate) once per
+        seed (under vmap the Poisson counts run both samplers, see
+        lognormal_catalog.LAM_SPLIT; step F3), and no GPU was measured."""
+        if self._batch is None:  # kept, so that it compiles once per number of seeds and rows
+            self._batch = jax.jit(jax.vmap(self.simulate, in_axes=(0, None)), static_argnums=1)
+            self._rows = lognormal_catalog.catalog_rows(self.generator_grids()[3])
+        results = self._batch(jnp.asarray(seeds), self._rows)
+        N_max = int(np.max(results["N_galaxies"]))
+        if N_max > self._rows:  # galaxies dropped (see catalog_rows): again with rows for all
+            self._rows = catalog.padded_size(N_max)
+            results = self._batch(jnp.asarray(seeds), self._rows)
         return results
 
     def generator_grids(self):

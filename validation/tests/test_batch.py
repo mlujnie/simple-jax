@@ -16,13 +16,15 @@ Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
   and P(k) of run_from_catalog on run_lognormal_simulation's catalog for
   that seed, the path that the statistical tests check (backends.run_jax),
   and its N_galaxies is that catalog's length.
-* test_run_batch_is_simulate: run_batch([3, 4]) gives the maps of
-  simulate(3) and simulate(4) exactly, and their P0 and P2 to 1e-6 of the
+* test_run_batch_is_simulate: run_batch([3, 2^32 - 1]) gives the maps of
+  simulate(3) and simulate(2^32 - 1) exactly, and their P0 and P2 to 1e-6 of the
   tracer's largest |P0| (jit and vmap may sum the FFTs and bins of the
   float32 meshes in another order: at most 5.0e-7 measured, ten configs at
   64^3, seed 1, PR P15), and a second batch of new seeds compiles nothing.
-* test_too_many_galaxies: with fewer catalog rows than galaxies, simulate
-  gives NaN maps and P(k) and run_batch raises an error.
+* test_too_many_galaxies: with fewer catalog rows than galaxies,
+  run_lognormal_simulation draws again with rows for all galaxies (the same
+  catalog as with enough rows), simulate gives NaN maps and P(k), and
+  run_batch runs again with enough rows (the maps of run_from_catalog).
 """
 import tempfile
 
@@ -77,8 +79,8 @@ def test_run_batch_is_simulate(name):
     import jax
     from jax import monitoring
 
-    batch = lim.run_batch([3, 4])
-    for i, seed in enumerate([3, 4]):
+    batch = lim.run_batch([3, 2**32 - 1])  # the largest seed_lognormal, int64 under vmap
+    for i, seed in enumerate([3, 2**32 - 1]):
         assert_close({key: value[i] for key, value in batch.items()}, lim.simulate(seed), rtol=1e-6)
     compilations = []
 
@@ -98,9 +100,17 @@ def test_too_many_galaxies(monkeypatch):
     lim = small_mock("rsd")
     from simple_jax import lognormal_catalog
 
-    monkeypatch.setattr(lognormal_catalog, "catalog_rows", lambda N_gal: 1024)  # ~56,000 galaxies
+    with tempfile.TemporaryDirectory() as out_dir:  # for the generator's table files
+        lim.out_dir, lim.seed_lognormal = out_dir, 3
+        lim.run_lognormal_simulation()
+        x, v = (lim.cat[key].value for key in ["Position", "Velocity"])
+        monkeypatch.setattr(lognormal_catalog, "catalog_rows", lambda N_gal: 1024)  # ~56,000 galaxies
+        lim.run_lognormal_simulation()
+    assert np.array_equal(lim.cat["Position"].value, x) and np.array_equal(lim.cat["Velocity"].value, v)
     results = lim.simulate(3)
     assert int(results["N_galaxies"]) > 1024
     assert all(np.all(np.isnan(value)) for key, value in results.items() if key != "N_galaxies")
-    with pytest.raises(ValueError, match="more galaxies"):
-        lim.run_batch([3])
+    batch = lim.run_batch([3])
+    assert int(batch["N_galaxies"][0]) == len(x)
+    assert_close({key: value[0] for key, value in batch.items()},
+                 lim.run_from_catalog(x, seed=3, velocity=v), rtol=1e-6)

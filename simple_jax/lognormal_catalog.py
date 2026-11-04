@@ -120,7 +120,8 @@ def positions(key, N_cell, cell):
 def padded_positions(key, N_cell, cell, size):
     """positions() with size >= N rows, as JAX arrays. A jitted function needs
     array sizes that are known before it runs, and N is random, so the rows
-    after the first N (in the last cell of the grid) are cut off by positions().
+    after the first N (in the last cell of the grid) are cut off by the caller
+    (positions, galaxies, from_tables) or given zero weight (mock.simulate).
     With JAX's default random bits (jax_threefry_partitionable = True, the
     default in jax 0.12) the first N rows are the same for any size
     (validation/tests/test_generator.py)."""
@@ -137,8 +138,12 @@ def catalog_rows(N_gal):
     N_gal (1 + mean of delta_g), so it scatters by sqrt(N_gal) and by N_gal
     times the scatter of the mean of delta_g, which is 6e-4 (largest 1.5e-3
     in 20 seeds) on the 64^3 to 256^3 grids of the validation box (512 Mpc/h,
-    b = 1.5; measured in PR P15, not derived). A catalog with N above the
-    rows is an error (galaxies, draw)."""
+    b = 1.5; measured in PR P15, not derived). In other setups it can be
+    much larger: with 5 times rsd_full's P_lin, b = 2, a 200 Mpc/h box and
+    64^3 cells, N was above the rows in 4 of 20 seeds (up to 11 % above
+    N_gal; review of PR P15). So these rows are only a first guess: if N is
+    larger, galaxies, from_tables and mock.run_batch draw again with
+    padded_size(N) rows, and mock.simulate gives NaN."""
     return padded_size(int(1.01 * N_gal + 10 * np.sqrt(N_gal)) + 1)
 
 
@@ -157,20 +162,14 @@ def padded_galaxies(seed, delta_g, velocity, N_gal, cell, rows):
     return x, v, jnp.sum(N_cell)
 
 
-def unpadded(x, v, N, rows):
-    """The first N rows of x and v as numpy arrays; an error if N > rows."""
-    N = int(N)
-    if N > rows:
-        raise ValueError(f"{N} galaxies, more than the {rows} rows of catalog_rows")
-    return np.asarray(x)[:N], np.asarray(v)[:N]
-
-
 def galaxies(seed, delta_g, velocity, N_gal, cell):
     """padded_galaxies with catalog_rows(N_gal) rows, cut to the N galaxies:
     positions (N, 3) and velocities (N, 3), float32 numpy arrays. The first
     N rows of padded_positions do not depend on the number of rows."""
-    rows = catalog_rows(N_gal)
-    return unpadded(*padded_galaxies(seed, delta_g, velocity, N_gal, cell, rows), rows)
+    x, v, N = padded_galaxies(seed, delta_g, velocity, N_gal, cell, catalog_rows(N_gal))
+    if N > len(x):  # rare (see catalog_rows): again with rows for all N, the same first rows
+        x, v, N = padded_galaxies(seed, delta_g, velocity, N_gal, cell, padded_size(int(N)))
+    return np.asarray(x)[:N], np.asarray(v)[:N]
 
 
 def write(filename, box, x, v):
@@ -216,9 +215,10 @@ def from_tables(tables, lengths, nmax, N_gal, seed, f_table=None, aH=None):
     (None without f_table), and the velocity field, shape (n_0, n_1, n_2, 3)
     in km/s."""
     shape, box, inputs = grids(tables, lengths, nmax, f_table, aH)
-    rows = catalog_rows(N_gal)
-    x, v, N, fields = draw(seed, shape, box, inputs, N_gal, rows)
-    return (box, *unpadded(x, v, N, rows), fields)
+    x, v, N, fields = draw(seed, shape, box, inputs, N_gal, catalog_rows(N_gal))
+    if N > len(x):  # rare (see catalog_rows): again with rows for all N, the same first rows
+        x, v, N, fields = draw(seed, shape, box, inputs, N_gal, padded_size(int(N)))
+    return box, np.asarray(x)[:N], np.asarray(v)[:N], fields
 
 
 def grids(tables, lengths, nmax, f_table=None, aH=None):

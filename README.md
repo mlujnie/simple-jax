@@ -67,7 +67,11 @@ k, P0, P2 = lim.Pk_multipoles(tracer="intensity", save=True)
 ```
 
 Many mocks of the same inputs can run in one call, with `jax.vmap` over the
-seeds; each gives the maps and P(k) that `run()` gives for that seed:
+seeds; each gives the maps and P(k) that `run()` gives for that seed, to
+float32 rounding (see `docs/differences_from_simple.md`). The settings are
+those of the first call, so change them in a new instance. On CPU,
+`run_batch` is not yet faster than calling `jax.jit(lim.simulate)` once per
+seed (step F3 of the plan), and it has not been measured on a GPU:
 
 ```python
 results = lim.run_batch([1, 2, 3, 4])  # results["intensity_P0"] has shape (4, nkbin)
