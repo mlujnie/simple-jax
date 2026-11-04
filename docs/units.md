@@ -171,6 +171,12 @@ own unit. An I_ν mock file that simple-jax writes has its meshes,
 
 How the two codes read each other's I_ν files:
 
+* **simple-jax reads its own I_ν files: tested.** `test_round_trip` in
+  `validation/tests/test_files.py` saves the injection run
+  `detected_nu_restframe` (an I_ν map) and loads it back: the meshes, mean
+  intensity, catalog and every input of the mock come back exactly, the
+  P(k) of the loaded meshes to 1e-12, and the file has the unit Jy/sr in
+  the `unit` attribute of its intensity mesh and mean intensity.
 * **simple-jax reads a file in SIMPLE's I_ν unit: checked, but not with a
   file written by SIMPLE.** In project files `units-docs/inu_file_units.py`
   (simple-jax 3b76b04), simple-jax saves the run `detected_nu_restframe`,
@@ -187,7 +193,9 @@ How the two codes read each other's I_ν files:
   SIMPLE mesh are not set to 0. `validation/tests/test_files.py`
   (`test_jax_reads_simple_file`) loads files that SIMPLE writes, but has no
   I_ν run.
-* **SIMPLE reads a file in Jy/sr: not verified.** No test or script has
+* **SIMPLE reads a file in Jy/sr: not required, and not verified.** Maja
+  decided on 2026-11-04 that SIMPLE need not read simple-jax's Jy/sr files;
+  simple-jax reading them is enough (above). No test or script has
   run SIMPLE on an I_ν file written by simple-jax:
   `test_simple_reads_jax_file` runs I_λ and T_b mocks only. From SIMPLE
   a064a48's code it is expected to work, because SIMPLE keeps the units
@@ -203,7 +211,7 @@ How the two codes read each other's I_ν files:
   8.0.2 does this division correctly for a Jy/sr mesh and a mean in
   SIMPLE's unit (at most 5.7e-8 from I / Ī, float32 rounding;
   `inu_file_units.py`), but SIMPLE runs an older astropy in Python 3.8,
-  which was not tried. Adding `detected_nu_restframe` to the runs of
+  which was not tried. Adding `NU_RUN` to the runs of
   `test_simple_reads_jax_file` would check it.
 
 Positions are written in Mpc/h, a unit with h; how astropy writes it
