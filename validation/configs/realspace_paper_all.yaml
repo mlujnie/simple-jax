@@ -2,12 +2,17 @@
 # Bernal & Komatsu 2023, ApJ 958, 4, Sec. 5) at its own size, as described
 # in the validation framework proposal (the paper's scripts were not read):
 # a 622 Mpc/h box on 311^3 cells of 2 Mpc/h, Planck18, z = 2.22, b = 1.5,
-# the Konno et al. (2016) luminosity function above 4e40 erg/s, the HETDEX
+# the luminosity function of the other configs (a Schechter function with
+# L* = 4.87e42 erg/s, phi* = 3.37e-4 / Mpc^3, alpha = -1.8, which the framework
+# proposal attributes to Konno et al. 2016; not checked) above 4e40 erg/s, the HETDEX
 # flux limits / 5 (the table, not config 3's smooth cubic), the HETDEX-like
 # mask, the HETDEX pixel noise / 30 per IFU, sigma / sqrt(4 mask) per cell
 # (not scaled), and Gaussian spectral smoothing of 2.38 A (no angular
-# smoothing). n_gal uses the detected galaxies, the intensity all of them
-# (this file), the detected (_detected) or the undetected (_undetected) ones.
+# smoothing). The box spans z = 1.881-2.568; the flux-limit and noise tables
+# start at z = 1.893, and below it SIMPLE (and simple-jax) take the table's
+# first value (6 slices). n_gal uses the detected galaxies, the intensity all
+# of them (this file), the detected (_detected) or the undetected
+# (_undetected) ones.
 # The meshes and the P(k) table are made by python -m validation.paper.
 #
 # File names starting with "inputs/" are relative to the validation folder.

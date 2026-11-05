@@ -7,8 +7,11 @@ writes the files the configs read. The two meshes are 311^3 float64 arrays
 (.gitignore):
 
 inputs/planck18_cosmology.ecsv
-    astropy's Planck18 (Planck 2018 VI, Table 2, TT,TE,EE+lowE+lensing+BAO),
-    the cosmology of the SIMPLE paper's validation.
+    astropy's Planck18, the cosmology of the SIMPLE paper's validation
+    (astropy's stated source: Planck Collaboration 2020, A&A 641, A6, Table 2,
+    TT,TE,EE+lowE+lensing+BAO; the numbers were not checked against the
+    paper here). H0 = 67.66, Om0 = 0.30966 (without the 0.06 eV neutrino),
+    Ob0 = 0.04897.
 
 inputs/paper_pk.dat, inputs/paper_fnu.dat
     The linear P(k) (k in h/Mpc, P in (Mpc/h)^3) and the growth rate f(k) at

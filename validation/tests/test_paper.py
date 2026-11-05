@@ -89,12 +89,13 @@ def test_multipole(check, expected, tracer, multipole):
     test_realspace.test_multipole(check, expected, tracer, multipole)
 
 
-# simple-jax's model, like SIMPLE's, divides the galaxy map by n_bar at the
-# slice centre and takes the slice's mean density to be that too (r = 1 in
-# test_realspace.py), which the expectation does not. With the HETDEX table this
-# moves the n_gal signal by 3.0e-4, the n_gal noise by 1.9e-4 and the cross
-# signal by 1.7e-4 (all three configs about the same), against 3e-5 in the
-# statistical tier; hence a larger tolerance here.
+# simple-jax's model, like SIMPLE's, takes the mean density and intensity of
+# a slice at its centre (so r = 1 in test_realspace.py), while the expectation
+# averages them over the slice. With the HETDEX table on 2 Mpc/h slices the
+# model then differs from the expectation by at most 3.0e-4 (n_gal signal),
+# 1.9e-4 (n_gal noise), 2.0e-4 (intensity signal, undetected) and 2.0e-4
+# (cross signal, detected), against 3e-5 in the statistical tier, where the
+# flux limit is smooth; hence a larger tolerance here.
 MODEL_TOLERANCE = 5e-4
 
 
