@@ -9,10 +9,11 @@ return JAX arrays in the units below. Any of them can be chained inside one
 jax.jit, and simulate(seed) and run_batch(seeds) are ready-made chains that
 run whole mocks, the lognormal generator included, for one seed or for many
 at once. The settings of an IntensityMock cannot be changed after it is
-made (setting an attribute raises, and its arrays are read-only), so a
+made (setting an attribute raises, and its arrays box_size, mask,
+S_lim_mesh, S_lim_table, p_table and sigma_noise are read-only copies), so a
 jitted step cannot miss a change: make a new IntensityMock for new inputs.
-Python cannot freeze the dictionaries input_dict, lf and galaxy_selection,
-so do not change them either. SIMPLE's class, with its step methods that keep the results on
+Python cannot freeze the dictionaries input_dict, lf and galaxy_selection or
+the arrays in them, so do not change them either. SIMPLE's class, with its step methods that keep the results on
 the instance and write files, is simple_jax.simple_interface.
 LognormalIntensityMock; docs/classes.md compares the two classes step by
 step.
@@ -203,12 +204,13 @@ def table_of_z(filename, column):
 
 def read_only(value):
     """value with each numpy array in it (value itself, or the items of a
-    tuple) as a read-only view, so that changing it in place raises. The
-    array given stays writable."""
+    tuple) as a read-only copy, so that changing it in place raises. The copy
+    also keeps a change of the array given (which stays writable) out of the
+    mock."""
     if isinstance(value, tuple):
         return tuple(read_only(v) for v in value)
     if isinstance(value, np.ndarray):
-        value = value.view()
+        value = value.copy()  # an astropy Quantity stays a Quantity
         value.flags.writeable = False
     return value
 
@@ -417,8 +419,8 @@ class IntensityMock:
 
         # the values that steps compute on first use and keep (generator_grids, run_batch)
         self._cache = {}
-        # the settings' numpy arrays as read-only views, so that an in-place change raises
-        for name in ["mask", "S_lim_mesh", "S_lim_table", "p_table", "sigma_noise"]:
+        # the settings' numpy arrays as read-only copies, so that an in-place change raises
+        for name in ["box_size", "mask", "S_lim_mesh", "S_lim_table", "p_table", "sigma_noise"]:
             setattr(self, name, read_only(getattr(self, name)))
         self._frozen = True  # from here on, __setattr__ raises
 
@@ -429,6 +431,11 @@ class IntensityMock:
             raise AttributeError(f"cannot set {name}: an IntensityMock's settings cannot be changed "
                                  "after it is made; make a new IntensityMock with the new inputs")
         object.__setattr__(self, name, value)
+
+    def __getstate__(self):
+        """What copy.deepcopy and pickle keep: the settings without the cache,
+        whose jitted functions belong to this instance (a copy makes its own)."""
+        return dict(vars(self), _cache={})
 
     def slice_redshifts(self):
         """The redshift of each slice along the line of sight (SIMPLE's

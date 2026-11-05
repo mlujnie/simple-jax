@@ -390,16 +390,20 @@ def test_settings_cannot_change():
             with pytest.raises(AttributeError, match="cannot set"):
                 setattr(obj, name, value)
     # the arrays among the settings, changed in place
-    for array in (lim.mask, lim.S_lim_mesh, lim.sigma_noise, lim.p_table[0]):
+    for array in (lim.box_size, lim.mask, lim.S_lim_mesh, lim.sigma_noise, lim.p_table[0]):
         with pytest.raises(ValueError, match="read-only"):
             array[0] = 0
-    # the array given stays writable
+    # the array given stays writable, and changing it does not change the mock
     mask = np.ones((64, 64, 64))
-    IntensityMock(dict(load_config("realspace_unsmoothed"), obs_mask=mask))
+    mock = IntensityMock(dict(load_config("realspace_unsmoothed"), obs_mask=mask))
     mask[0, 0, 0] = 0
+    assert mock.mask[0, 0, 0] == 1
     # SIMPLE's class's own names can be set, and are not the pipeline's
     lim.seed_lognormal, lim.out_dir, lim.cat = 2, "elsewhere", {}
     assert "seed_lognormal" not in vars(lim.mock) and "out_dir" not in vars(lim.mock)
+    # what save_to_file writes and copy_info copies has the new values, as SIMPLE
+    assert lim.input_dict["seed_lognormal"] == 2 and lim.input_dict["out_dir"] == "elsewhere"
+    assert lim.copy_info().seed_lognormal == 2
     # a copy is a new mock with the same settings
     new = copy.deepcopy(lim)
     assert new.mock is not lim.mock and new.box == lim.box and new.seed_lognormal == 2

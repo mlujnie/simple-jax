@@ -31,6 +31,7 @@ the port follows; the validation compares every module with SIMPLE a064a48.
 | `power_spectrum` | SIMPLE b7dbdf2: get_kspec_cython, half_grid_weights, bin_scipy, Pk_multipoles; SIMPLE a064a48: bin_Pk_2d, bin_Pk_mu | half-grid weights of SIMPLE #12 |
 | `pk_model` | SIMPLE 5b792a5: pk_3d_model.py | signed D in the cross power (SIMPLE #19, d9c291c, in a064a48); min_flux mesh and selection_function (SIMPLE #20, #21) |
 | `mock` | SIMPLE 18264e6: LognormalIntensityMock.run | RSD, limit_ngal and the min_flux mesh as SIMPLE a064a48; all input forms of a064a48 |
+| `simple_interface` | SIMPLE a064a48: LognormalIntensityMock's step methods, files and attribute names | in `mock` until the split of `mock.py` (simple-jax #92) |
 | `model`, `files`, `tools` | SIMPLE a064a48 | |
 | `gaussian_power`, `linear_power`, `lognormal_field`, `lognormal_catalog` | lognormal_galaxies bb7334c | |
 

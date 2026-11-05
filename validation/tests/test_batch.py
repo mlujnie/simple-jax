@@ -20,7 +20,8 @@ Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
   simulate(3) and simulate(2^32 - 1) exactly, and their P0 and P2 to 1e-6 of the
   tracer's largest |P0| (jit and vmap may sum the FFTs and bins of the
   float32 meshes in another order: at most 5.0e-7 measured, ten configs at
-  64^3, seed 1, PR P15), and a second batch of new seeds compiles nothing.
+  64^3, seed 1, PR P15), a second batch of new seeds compiles nothing, and
+  a copy of the mock (copy.deepcopy) does not take the compiled batch along.
 * test_too_many_galaxies: with fewer catalog rows than galaxies,
   run_lognormal_simulation draws again with rows for all galaxies (the same
   catalog as with enough rows), simulate gives NaN maps and P(k), and
@@ -29,6 +30,7 @@ Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
   intensity_map chained under one jax.jit (examples/jitted_partial_run.py)
   give exactly simulate's intensity_mesh for the same seed.
 """
+import copy
 import importlib.util
 import os
 import tempfile
@@ -102,6 +104,7 @@ def test_run_batch_is_simulate(name):
         assert compilations == []
     finally:  # the listener would otherwise stay for the rest of the session
         monitoring.unregister_event_duration_listener(listener)
+    assert copy.deepcopy(mock)._cache == {}  # its jitted functions belong to the original
 
 
 def test_too_many_galaxies(monkeypatch):

@@ -43,10 +43,10 @@ Both make one mock for one seed with the same steps, in the same order:
 `run()` goes through Python after each step: it converts the result to
 numpy and astropy, keeps it, and pads the catalog again for the next step
 (see `padded` below). `simulate` hands the whole chain to JAX at once, so
-`jax.jit(mock.simulate)` compiles it into one program: 1.9 s per mock
-against 7.8 s for `run()` at 64³ cells (simple-jax d70f34e, `rsd_full`
-without its mask, sigma_noise a number, 4-core CPU; project files
-`run-vs-simulate/`). For the same seed, `simulate` gives exactly the maps
+`jax.jit(mock.simulate)` compiles it into one program: 1.8 s per mock
+against 5.7 s for `run(save_results=False)` at 64³ cells (simple-jax
+dd9aafe, `rsd_full` without its mask, sigma_noise a number, 4-core CPU,
+median of 3 calls after the first; project files `mock-split/`). For the same seed, `simulate` gives exactly the maps
 and P(k) of `run_from_catalog` on `run_lognormal_simulation`'s catalog
 (`test_batch.py`). `run()` makes the same catalog and gives the same P(k)
 to float32 rounding: it keeps the drawn noise mesh in the map unit, as
@@ -114,7 +114,7 @@ entry 1), so the same seed gives the same draw in every chain.
 | --- | --- | --- |
 | `units()`, `numbers(results)` | The unit of each result key; quantities turned into numbers in those units. | none |
 | `delta_redshift` | Half the box's redshift range. | the same name |
-| The settings | Everything `__init__` reads from the inputs, e.g. `box`, `N_mesh`, `RSD`, `lf`, `S_lim`, `S_lim_table`, `S_lim_mesh`, `p_table`, `sigma_noise`, `s_par`, `s_perp`, `mask`, `tracers`, `kmin`, `kmax`, `nkbin`, `unit`, `input_dict`. They cannot be set after the mock is made, and their arrays are read-only. | SIMPLE's attributes, which can be changed (see [Differences from SIMPLE](differences_from_simple.md), "Settings cannot be changed after the mock is made") |
+| The settings | Everything `__init__` reads from the inputs, e.g. `box`, `N_mesh`, `RSD`, `lf`, `S_lim`, `S_lim_table`, `S_lim_mesh`, `p_table`, `sigma_noise`, `s_par`, `s_perp`, `mask`, `tracers`, `kmin`, `kmax`, `nkbin`, `unit`, `input_dict`. They cannot be set after the mock is made, and the arrays `box_size`, `mask`, `S_lim_mesh`, `S_lim_table`, `p_table` and `sigma_noise` are read-only copies (a change of an array given in the inputs does not reach the mock). The dictionaries `input_dict`, `lf` and `galaxy_selection`, and the arrays in them, cannot be frozen; do not change them. | SIMPLE's attributes, which can be changed (see [Differences from SIMPLE](differences_from_simple.md), "Settings cannot be changed after the mock is made") |
 
 ## `LognormalIntensityMock`: SIMPLE's methods
 
@@ -159,8 +159,8 @@ section "Interface differences").
 | --- | --- |
 | `quantities(results)`, `unpadded(results)`, `meshes(tracers)` | Results as quantities in the map's units; the first N rows of padded results; the meshes as numbers for `multipoles`. |
 | `N_gal_detected`, `n_gal_detected`, `n_bar_gal_mesh` | Counts and means of the catalog and meshes on the instance, as SIMPLE's. |
-| `seed_lognormal`, `out_dir`, `outfile_prefix`, `space` | The class's own inputs (they can be set; the seed is drawn as in SIMPLE if not given) and the output subfolder (`rsd` or `realspace`). |
-| SIMPLE's other attributes and methods: `lambda_restframe`, `dlambda`, `dnu`, `sigma_beam`, `do_spectral_smooth`, `do_angular_smooth`, `do_spectral_tophat_smooth`, `footprint_radius`, `verbose`, `min_flux_file`, `limit_ngal_file`, `sigma_noise_file`, `LOS`, `run_pk`, `obs_mask`, `nu_restframe`, `nuObs_mean`, `detection_probability`, `min_flux`, `min_flux_is_mesh`, `sigma_par`, `sigma_perp`, `copy_info`, `voxel_length`, `voxel_volume`, `k_Nyquist`, `redshift_mesh_axis`, `mean_redshift`, `minimum_distance`, `get_comoving_distance_per_delta_z`, `luminosity_function`, `log10_luminosity_function`, `luminosity_function_times_L`, `input_power_spectrum`, `intensity_per_luminosity_density`, `mean_selected_luminosity_moment`, `mean_intensity_per_redshift`, `mean_intensity_per_redshift_mesh`, `mean_ngal_per_redshift_mesh` | Thin aliases of what the pipeline has, listed with their differences in [Differences from SIMPLE](differences_from_simple.md), Interface: "SIMPLE's other names". |
+| `seed_lognormal`, `out_dir`, `outfile_prefix`, `space`, `catalog_filename` | The class's own inputs (they can be set; the seed is drawn as in SIMPLE if not given), the output subfolder (`rsd` or `realspace`), and the catalog file that `run(save_meshes=True)` wrote. `input_dict` is the pipeline's inputs with the current values of the first three: what `save_to_file` writes and `copy_info` copies, as SIMPLE. |
+| SIMPLE's other attributes and methods: `lambda_restframe`, `dlambda`, `dnu`, `sigma_beam`, `do_spectral_smooth`, `do_angular_smooth`, `do_spectral_tophat_smooth`, `footprint_radius`, `verbose`, `min_flux_file`, `limit_ngal_file`, `sigma_noise_file`, `LOS`, `run_pk`, `obs_mask`, `nu_restframe`, `nuObs_mean`, `detection_probability`, `min_flux`, `min_flux_is_mesh`, `sigma_par`, `sigma_perp`, `copy_info`, `voxel_length`, `voxel_volume`, `k_Nyquist`, `redshift_mesh_axis`, `mean_redshift`, `minimum_distance`, `get_comoving_distance_per_delta_z`, `luminosity_function`, `log10_luminosity_function`, `luminosity_function_times_L`, `input_power_spectrum`, `intensity_per_luminosity_density`, `mean_selected_luminosity_moment`, `mean_intensity_per_redshift`, `mean_intensity_per_redshift_mesh`, `mean_ngal_per_redshift_mesh`, `_convert_input_dictionary` | Thin aliases of what the pipeline has, listed with their differences in [Differences from SIMPLE](differences_from_simple.md), Interface: "SIMPLE's other names". |
 | `run_lognormal_simulation_cpp`, `load_lognormal_catalog_cpp`, `lognormal_bin_filename` | SIMPLE's C++ generator methods: deprecated, they warn (Interface: "Generator"). |
 
 `simple_jax.model.Power_Spectrum_Model`, SIMPLE's model class, is a

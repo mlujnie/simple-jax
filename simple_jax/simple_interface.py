@@ -86,10 +86,22 @@ class LognormalIntensityMock:
         self.cat, self.intensity_mesh, self.noise_mesh, self.n_gal_mesh = {}, None, None, None
         self.matter_mesh, self.velocity_mesh = None, None  # the generator's grids, on request
 
+    @property
+    def input_dict(self):
+        """The inputs, with the current seed_lognormal, out_dir and
+        outfile_prefix (which can be set on this class, unlike the pipeline's
+        inputs): what save_to_file writes and copy_info copies, as SIMPLE."""
+        return dict(self.mock.input_dict, seed_lognormal=self.seed_lognormal, out_dir=self.out_dir,
+                    outfile_prefix=self.outfile_prefix)
+
     def __getattr__(self, name):
         """A name that this class does not have is read from the pipeline
-        self.mock. (Python calls this only for such names.)"""
-        if name == "mock":  # not made yet (e.g. while the object is copied): no recursion
+        self.mock. (Python calls this only for such names, and also when a
+        property of this class raises AttributeError: that error then shows
+        as the pipeline's missing name.)"""
+        # "mock" not made yet (e.g. while the object is copied): no recursion; and Python's
+        # own __names__ (e.g. __getstate__ for copy) are this object's, not the pipeline's
+        if name == "mock" or name.startswith("__"):
             raise AttributeError(name)
         return getattr(self.mock, name)
 
@@ -440,7 +452,7 @@ class LognormalIntensityMock:
 
     def copy_info(self):
         """A new mock with the same inputs."""
-        return type(self)(self.mock.input_dict)
+        return type(self)(self.input_dict)
 
     def _convert_input_dictionary(self, data):
         """The string values of `data` evaluated, as in __init__ (in place, and returned)."""

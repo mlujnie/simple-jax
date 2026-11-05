@@ -446,9 +446,11 @@ by step). It differs from SIMPLE a064a48's class in these ways:
 
 * **Settings cannot be changed after the mock is made.** Setting one of
   the pipeline's settings or steps, e.g. `lim.RSD = True` or
-  `lim.sigma_noise = ...`, raises an AttributeError, and so does changing
-  one of its arrays in place (`mask`, a `min_flux` or `sigma_noise` mesh,
-  the flux-limit and detection-probability tables are read-only); make a
+  `lim.sigma_noise = ...`, raises an AttributeError, and changing one of
+  its arrays in place raises a ValueError (`box_size`, `mask`, a `min_flux`
+  or `sigma_noise` mesh, the flux-limit and detection-probability tables are
+  read-only copies; the dictionaries `input_dict`, `lf` and
+  `galaxy_selection` cannot be frozen, so do not change them); make a
   new mock with the new inputs (Maja, 2026-11-05). SIMPLE lets a script
   change an attribute after the mock is made. Here the jitted steps would
   not see such a change (`run_batch` keeps its compiled function, and
