@@ -161,7 +161,7 @@ def test_sigma(backend, kind, tmp_path, monkeypatch):
 
 
 def test_jax_key():
-    # the JAX cube is drawn with its own key, fold_in(key(seed), NOISE_STAGE),
+    # the JAX cube is drawn with its own key, stage_key(seed, NOISE_STAGE),
     # so that it never repeats the numbers of another random step; float32
     jax = pytest.importorskip("jax")
     from simple_jax import catalog, noise

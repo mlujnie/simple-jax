@@ -401,7 +401,7 @@ def test_jax_probabilistic_detection():
         i, j, k = np.asarray(lim.indices(cat)).T
         p = np.interp(np.asarray(cat["flux"]) / lim.S_lim_mesh[i, j, k], *lim.p_table, left=0, right=1)
         detected = np.asarray(cat["detected"])
-        # drawn with the selection key, fold_in(key(seed), SELECTION_STAGE)
+        # drawn with the selection key, stage_key(seed, SELECTION_STAGE)
         key = catalog_stage.stage_key(7, catalog_stage.SELECTION_STAGE)
         np.testing.assert_array_equal(detected, selection.detected_probabilistic(
             key, cat["flux"] / lim.S_lim_mesh[i, j, k], *lim.p_table))

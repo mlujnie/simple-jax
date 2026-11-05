@@ -65,9 +65,11 @@ def stage_key(seed, stage):
     """The key of one random step of the mock with seed_lognormal = seed:
     fold_in(key(seed), stage). The keys use JAX's philox4x32 generator,
     Philox4x32-10 of Salmon et al. 2011 (SC11, doi:10.1145/2063384.2063405),
-    which passes TestU01's BigCrush. JAX's default, threefry2x32, made
-    jax.jit(simulate) 30 % slower per mock on a CPU (docs/port_notes.md). Philox4x32 has a 64-bit key, so the keys of
-    different seeds and stages do not collide (test_lognormal_catalog.test_seeds)."""
+    which passes TestU01's BigCrush. Compared with JAX's default,
+    threefry2x32, it made jax.jit(simulate) 27-31 % faster per mock on a
+    CPU (docs/port_notes.md). Philox4x32 has a 64-bit key, so the keys of
+    different seeds and stages do not collide
+    (test_lognormal_catalog.test_seeds)."""
     return jax.random.fold_in(jax.random.key(seed, impl="philox4x32"), stage)
 
 
@@ -135,7 +137,7 @@ def luminosity_cells(L_table, phi_table, Lmin, Lmax, n_cells=10000):
 def draw_luminosity(key, n_gal, centres, probability, width):
     """n_gal luminosities: a cell drawn with its probability, plus a uniform
     offset within the cell, in log10 L (cells from luminosity_cells). key is
-    a jax.random key; a mock passes fold_in(key(seed), LUMINOSITY_STAGE)."""
+    a jax.random key; a mock passes stage_key(seed, LUMINOSITY_STAGE)."""
     key_cell, key_offset = jax.random.split(key)
     log_L = jax.random.choice(key_cell, jnp.asarray(centres), (n_gal,), p=jnp.asarray(probability))
     log_L = log_L + jax.random.uniform(key_offset, (n_gal,), minval=-width / 2, maxval=width / 2)

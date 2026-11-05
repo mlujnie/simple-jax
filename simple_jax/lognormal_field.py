@@ -42,7 +42,7 @@ in the Gaussian w, so jointly Gaussian, and uncorrelated jointly Gaussian
 variables are independent. w~(-k) = w~(k)* holds automatically, and a
 self-conjugate mode is real with variance N. So G~ = w~ sqrt(V P_G / N) has
 exactly the distribution of the C++ modes. The random numbers differ from the
-C++ mt19937 stream; one key, fold_in(key(seed), GAUSSIAN_MODES_STAGE), with
+C++ mt19937 stream; one key, stage_key(seed, GAUSSIAN_MODES_STAGE), with
 the stage number kept in simple_jax.catalog, gives the same field for the same
 seed on every run.
 

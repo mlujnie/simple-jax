@@ -257,7 +257,7 @@ def test_seeds():
     random step (every *_STAGE of simple_jax.catalog) and between steps, and seeds above 2^32 are not truncated."""
     a, b, c = (jax_catalog(seed, 4000) for seed in [7, 7, 8])
     assert a == b and a != c
-    ref = reference("odd")  # the keys of galaxies(): fold_in(key(seed), stage) for each step
+    ref = reference("odd")  # the keys of galaxies(): stage_key(seed, stage) for each step
     D = ref["box"][0] / ref["shape"][0]
     N_cell = lc.counts(catalog.stage_key(7, catalog.COUNTS_STAGE), ref["delta_g"], 4000)
     x = lc.positions(catalog.stage_key(7, catalog.POSITIONS_STAGE), N_cell, D)[0]

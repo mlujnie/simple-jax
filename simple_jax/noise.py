@@ -20,8 +20,8 @@ lambda z: jnp.interp(z, z_table, sigma_table / I_mean), with z_table
 increasing (jnp.interp does not sort it, unlike interp1d).
 
 The random numbers come from jax.random with the key
-fold_in(key(seed), NOISE_STAGE), so a seed gives the same cube on every run
-with the same JAX version and platform. SIMPLE draws from dask's global
+catalog.stage_key(seed, NOISE_STAGE), so a seed gives the same cube on
+every run with the same JAX version and platform. SIMPLE draws from dask's global
 generator seeded with seed_lognormal, so the two agree only in distribution.
 """
 import jax

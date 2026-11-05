@@ -32,7 +32,7 @@ times; simple/simple.py, run_lognormal_simulation_cpp): seed for the Gaussian
 modes, Pseed for the positions and useed for the counts, each starting an
 mt19937 stream. With only 10^5 values, two seed_lognormal values can share a
 mode seed and so the density field. Here every random
-step takes the key fold_in(key(seed_lognormal), stage), with the stage numbers
+step takes the key stage_key(seed_lognormal, stage) (philox4x32), with the stage numbers
 of simple_jax.catalog, so no seeds are drawn in between. The random numbers
 differ from the C++ streams; only their distribution is the same.
 

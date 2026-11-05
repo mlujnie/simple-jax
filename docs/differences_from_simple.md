@@ -32,8 +32,8 @@ re-opened for this page.
   modes, the Poisson counts and the positions of the generator, the
   luminosities, the pixel noise and the probabilistic detections
   (`selection_function`). Each random step uses its own key,
-  `jax.random.fold_in(jax.random.key(seed), stage)`, with the stage numbers
-  in `simple_jax/catalog.py` (`stage_key`). Since P16 the Gaussian modes and the noise
+  `jax.random.fold_in(jax.random.key(seed, impl="philox4x32"), stage)`
+  (`catalog.stage_key`), with the stage numbers in `simple_jax/catalog.py`. Since P16 the Gaussian modes and the noise
   are float32 draws, so a seed gives another realization than before
   (section 6). Since 2026-11-04 the keys use JAX's philox4x32 generator
   instead of its default, threefry2x32, so every seed again gives another
