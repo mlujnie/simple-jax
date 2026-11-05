@@ -322,3 +322,13 @@ They are only remade on purpose (`--overwrite`), with a line in
                     and generator_velocities.h5 (make_velocity_reference.py, with
                     the f(k) table of lognormal_galaxies' compute_pk)
       tests/        the tests; conftest.py adds --pipeline and --generator
+
+## License
+
+SIMPLE-JAX is a port of SIMPLE and, like SIMPLE, is free software: you can
+redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version (SPDX: `GPL-3.0-or-later`).
+It is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
