@@ -149,7 +149,7 @@ def jax_meshes(kind):
     from simple_jax.power_spectrum import multipoles
     f = fixed_field(kind)
     I_mean = 3.7  # any mean intensity and n_mean(z); the prepared meshes are in units of them
-    I_s = I_mean * np.fft.irfftn(np.fft.rfftn(f) * smoothing_filter(), s=f.shape)  # step 1
+    I_s = I_mean * np.fft.irfftn(np.fft.rfftn(f) * smoothing_filter(), s=f.shape, axes=(0, 1, 2))  # step 1
     n_mean = 0.02 * n_mean_factor()
     meshes = {"intensity": prepare.prepared_intensity(I_s, I_mean, [BOX] * 3, mask=mask()),
               "n_gal": prepare.prepared_n_gal(n_mean[:, None, None] * (1 + f - np.mean(f)), n_mean, mask())}
@@ -187,7 +187,7 @@ def numpy_meshes(kind, scale):
     """Steps 1-4 (see the top) with numpy, and the multipoles of each tracer."""
     W = mask()
     f = fixed_field(kind)
-    m = scale * np.fft.irfftn(np.fft.rfftn(f / np.mean(f)) * smoothing_filter(), s=f.shape)  # 1, 2
+    m = scale * np.fft.irfftn(np.fft.rfftn(f / np.mean(f)) * smoothing_filter(), s=f.shape, axes=(0, 1, 2))  # 1, 2
     m = m - np.mean(m, axis=(1, 2), keepdims=True)  # 3: whole-slice means
     meshes = {"intensity": W * m, "n_gal": W * (f - np.mean(f))}  # 4
     ft = {t: np.fft.rfftn(meshes[t]) / N**3 for t in meshes}

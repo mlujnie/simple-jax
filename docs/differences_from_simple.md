@@ -516,9 +516,12 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   `run_batch(seeds)` runs it for many seeds in one jitted `jax.vmap` call
   (step P15). For the same seed, `simulate` gives exactly the maps and
   P(k) of `run_from_catalog` on `run_lognormal_simulation`'s catalog (which
-  `run()` gives to float32 rounding), and `run_batch` the same maps and the
+  `run()` gives to float32 rounding), and `run_batch` the same meshes, the
   P(k) to float32 rounding (at most 5e-7 of the tracer's largest P0, ten
-  configs, seed 1). SIMPLE has no such method.
+  configs, seed 1) and the mean intensity to float64 rounding (the same
+  float64 integral or mesh mean: identical on x86-64 Linux, 9e-16 apart
+  on an arm64 Mac, presumably because it is compiled differently, which
+  was not checked on arm64). SIMPLE has no such method.
 * **Attributes.** `mean_intensity` is computed on each access (SIMPLE: a
   cached property); `noise_mesh` is None without `sigma_noise` (SIMPLE: a
   mesh of zeros, which here would take memory); `cat["luminosity"]` is in
