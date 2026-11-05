@@ -7,7 +7,13 @@ name = "simple-jax"
 dynamic = ["version"]  # from simple_jax/__init__.py
 description = "A JAX port of SIMPLE, the Simple Intensity Map Producer for Line Emission"
 readme = "README.md"
-license = {file = "LICENSE"}
+# No `license` key: the LICENSE file (GPL v3) is still put into every wheel
+# and sdist, since setuptools includes files named LICENSE* by default.
+# setuptools 77+ deprecates the old form, license = {file = "LICENSE"}, and
+# license classifiers, and wants an SPDX string (license = "GPL-3.0-...")
+# instead, but setuptools 77+ needs Python 3.9, and the setuptools that
+# Python 3.8 gets (75.3) rejects that string. Add the SPDX string when the
+# Python 3.8 install is dropped.
 # The library (simple_jax/) needs a recent Python with jax. The validation
 # (validation/) also runs in the environment of the current SIMPLE, which
 # needs Python 3.8 with numpy 1.x for pmesh, where jax cannot be installed.
