@@ -21,11 +21,12 @@ Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
   tracer's largest |P0| (jit and vmap may sum the FFTs and bins of the
   float32 meshes in another order: at most 5.0e-7 measured, ten configs at
   64^3, seed 1, PR P15), and a second batch of new seeds compiles nothing.
-  mean_intensity is compared to 1e-12 of itself: in rsd it is the float64
-  integral of the luminosity function, the same for every seed, and the
-  fused program of jit and vmap may round it differently from simulate,
-  which runs op by op (6 ulp = 9.0e-16 apart on an arm64 Mac with
-  Python 3.13, CPU; identical on x86-64 Linux).
+  mean_intensity is compared to 1e-12 of itself: it is a float64 number
+  (in rsd the integral of the luminosity function, the same for every seed;
+  in probabilistic the mean of the float32 intensity mesh, which is compared
+  exactly), and the fused program of jit and vmap may round or sum it
+  differently from simulate, which runs op by op (rsd: 6 ulp = 9.0e-16
+  apart on an arm64 Mac with Python 3.13, CPU; identical on x86-64 Linux).
 * test_too_many_galaxies: with fewer catalog rows than galaxies,
   run_lognormal_simulation draws again with rows for all galaxies (the same
   catalog as with enough rows), simulate gives NaN maps and P(k), and

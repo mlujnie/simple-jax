@@ -519,8 +519,8 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   `run()` gives to float32 rounding), and `run_batch` the same meshes, the
   P(k) to float32 rounding (at most 5e-7 of the tracer's largest P0, ten
   configs, seed 1) and the mean intensity to float64 rounding (the same
-  integral compiled differently: identical on x86-64 Linux, 9e-16 apart
-  on an arm64 Mac). SIMPLE has no such method.
+  float64 integral or mesh mean, compiled differently: identical on x86-64
+  Linux, 9e-16 apart on an arm64 Mac). SIMPLE has no such method.
 * **Attributes.** `mean_intensity` is computed on each access (SIMPLE: a
   cached property); `noise_mesh` is None without `sigma_noise` (SIMPLE: a
   mesh of zeros, which here would take memory); `cat["luminosity"]` is in
