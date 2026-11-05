@@ -24,9 +24,10 @@ Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
   mean_intensity is compared to 1e-12 of itself: it is a float64 number
   (in rsd the integral of the luminosity function, the same for every seed;
   in probabilistic the mean of the float32 intensity mesh, which is compared
-  exactly), and the fused program of jit and vmap may round or sum it
+  exactly), and the program compiled by jit and vmap may round or sum it
   differently from simulate, which runs op by op (rsd: 6 ulp = 9.0e-16
-  apart on an arm64 Mac with Python 3.13, CPU; identical on x86-64 Linux).
+  apart on an arm64 Mac with Python 3.13, CPU; identical on x86-64 Linux;
+  the cause is inferred, it was not reproduced on arm64).
 * test_too_many_galaxies: with fewer catalog rows than galaxies,
   run_lognormal_simulation draws again with rows for all galaxies (the same
   catalog as with enough rows), simulate gives NaN maps and P(k), and
