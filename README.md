@@ -113,7 +113,7 @@ The tests come in three tiers, chosen with pytest markers:
 | --- | --- | --- |
 | `fast` | deterministic tests on stored inputs, no generator | laptop, under a minute |
 | `statistical` | seed ensembles of small configs | laptop or cluster, minutes |
-| `full` | the paper configuration with 100 seeds (`test_paper.py`; first `python -m validation.paper`) | cluster, or a 16 GB machine in about 3 hours with `--pipeline jax --generator jax` |
+| `full` | the paper configuration with 100 seeds (`test_paper.py`; first `python -m validation.paper`) | cluster, or with `--pipeline jax --generator jax` about 3 hours on a 4-core CPU with 16 GB, no GPU (7.2 GB per realization, JAX 0.12) |
 
 ### Install
 

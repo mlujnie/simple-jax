@@ -31,9 +31,12 @@ inputs/sigma_noise_311.h5
     The paper's pixel noise: sigma(z) / sqrt(4 mask), with sigma(z) the
     sigma_noise column of inputs/validation_ifu_sigma_noise.ecsv (HETDEX's
     noise of one IFU divided by 30) at each slice centre; a 2 Mpc/h cell holds
-    2 x 2 cells of 1 Mpc/h, so 4 mask IFUs. 0 where the mask is 0 (no data;
-    what the paper's scripts did there was not checked). Not scaled, unlike
-    realspace_paper_small's.
+    2 x 2 cells of 1 Mpc/h, so 4 mask IFUs: 0, 1 or 2 here (33172, 62355
+    and 1194 of the 311^2 sky cells), the paper's N_IFU. The paper's Sec. 5
+    says the noise is reduced by 300; paper_small.py records that this is a
+    typo for 30, found against the paper's scripts in an earlier step (not
+    re-checked here). 0 where the mask is 0 (no data; what the paper's scripts
+    did there was not checked). Not scaled, unlike realspace_paper_small's.
 """
 import os
 

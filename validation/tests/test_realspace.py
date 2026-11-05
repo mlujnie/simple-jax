@@ -165,10 +165,10 @@ def compute_expected(config_name, reference=None):
 
 def n_gal_signal(ens, expected):
     """n_gal monopole and quadrupole minus each realization's Poisson noise.
-    The field is divided by the expected mean density n_bar_i at the centre
-    of each slice i (n_bar_map), so its noise is white: sum over slices of
-    mean(W^2 in slice i) N_i / (n_bar_i^2 V), with N_i the realized number
-    of galaxies in the slice."""
+    The field is divided by the expected mean density n_bar_map_i at the
+    centre of each slice i, so its noise is white: sum over slices of
+    mean(W^2 in slice i) N_i / (n_bar_map_i^2 V), with N_i the realized
+    number of galaxies in the slice."""
     noise = ((ens["n_gal_per_slice"] / expected["n_bar_map"] ** 2) @ expected["noise_n_gal_weights"])[:, None]
     return (ens["n_gal_P0"] - noise * expected["white_P0"],
             ens["n_gal_P2"] - noise * expected["white_P2"])
@@ -315,7 +315,9 @@ def test_signal_matches_pk_3d_model(expected, tracer, tmp_path, request):
     # SIMPLE takes them at the slice centre, intensity.py averages them over
     # the slice. For the undetected intensity, which falls by a factor 3.3
     # across the box, this changes P by 6e-5; elsewhere by less than 3e-5.
-    # The n_gal signal does not depend on the selection.
+    # The n_gal signal depends on the selection only through the ratio r of
+    # the slice-average to the slice-centre density (below 1e-4 here), so the
+    # model's n_gal signal is right also for realspace_limit_ngal.
     # For a min_flux mesh this needs SIMPLE #20 or later; before it, the model
     # stopped with an AxisError.
     if expected["config"] == "realspace_limit_ngal" and tracer != "n_gal":
