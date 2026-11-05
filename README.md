@@ -19,10 +19,10 @@ later (tested in 3.12 and 3.13):
     pip install git+https://github.com/mlujnie/simple-jax
 
 pip clones the repository into a temporary folder, installs a copy of the
-code into the environment and deletes the clone, so this copy cannot be
-edited. To change the code (developer mode), clone the repository and
-install it editable instead; edits in the folder then take effect without
-reinstalling:
+code into the environment and deletes the clone, so this copy is not meant
+to be edited (edits are lost on the next reinstall). To change the code
+(developer mode), clone the repository and install it editable instead;
+edits in the folder then take effect without reinstalling:
 
     git clone https://github.com/mlujnie/simple-jax.git
     cd simple-jax
