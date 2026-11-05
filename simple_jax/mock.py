@@ -669,8 +669,8 @@ class LognormalIntensityMock:
         instance and holds the settings of the first call: a later change of
         an attribute (RSD, noise, mask, k bins, smoothing, the generator's
         inputs, ...) is ignored, so make a new instance for new settings.
-        On a 4-core CPU, with 4 or 8 seeds per call, it took 1.3-1.6 s per
-        mock at 64^3 cells and 1.6 s at 128^3, against 1.8 s and 2.3 s for
+        On a 4-core CPU, with 4 or 8 seeds per call, it took 1.3-1.4 s per
+        mock at 64^3 cells and 1.4 s at 128^3, against 1.1 s and 1.5 s for
         jax.jit(simulate) one seed at a time (setup in docs/port_notes.md);
         no GPU was measured."""
         if self._batch is None:  # kept, so that it compiles once per number of seeds and rows

@@ -49,7 +49,7 @@ jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made
 import jax.numpy as jnp  # noqa: E402
 
 MPC_CM = u.Mpc.to(u.cm)  # one Mpc in cm
-# Each random step of a mock takes its own key, fold_in(key(seed), stage), so
+# Each random step of a mock takes its own key, stage_key(seed, stage), so
 # that adding a step never changes the numbers of another. Never renumber.
 # All stage numbers are kept here, so that they stay distinct.
 LUMINOSITY_STAGE = 1
@@ -65,10 +65,9 @@ def stage_key(seed, stage):
     """The key of one random step of the mock with seed_lognormal = seed:
     fold_in(key(seed), stage). The keys use JAX's philox4x32 generator,
     Philox4x32-10 of Salmon et al. 2011 (SC11, doi:10.1145/2063384.2063405),
-    which passes TestU01's BigCrush; JAX's default, threefry2x32, gives
-    random numbers of the same quality but is 20-40 % slower per mock on a
-    CPU. Philox4x32 has a 64-bit key, so the keys of different seeds and
-    stages do not collide (test_lognormal_catalog.test_seeds)."""
+    which passes TestU01's BigCrush. JAX's default, threefry2x32, made
+    jax.jit(simulate) 30 % slower per mock on a CPU (docs/port_notes.md). Philox4x32 has a 64-bit key, so the keys of
+    different seeds and stages do not collide (test_lognormal_catalog.test_seeds)."""
     return jax.random.fold_in(jax.random.key(seed, impl="philox4x32"), stage)
 
 

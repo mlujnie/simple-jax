@@ -67,7 +67,15 @@ Each was decided by the maintainer, on the date given.
   3.6 M galaxies, 4-core CPU) was measured in step F3 (simple-jax #86,
   project files f3-optimize/): 1.3 s at 64^3 (8 seeds per call), 1.6 s at
   128^3 (4 or 8 seeds), against 1.8 s and 2.3 s for jax.jit(simulate) one
-  seed at a time.
+  seed at a time. Since the switch to philox4x32 keys (simple-jax #88,
+  project files philox/, measured again on one machine with main fc25b27
+  and the Philox branch cc26132, median of 3 calls after the first):
+  jax.jit(simulate) one seed at a time takes 1.09 s at 64^3, 1.54 s at
+  128^3 and 3.60 s at 256^3 (with threefry2x32 1.54, 2.10 and 5.22 s),
+  and run_batch 1.28-1.36 s at 64^3 (4 or 8 seeds; threefry2x32
+  1.19-1.38 s) and 1.36-1.44 s at 128^3 (threefry2x32 1.39-1.40 s), with
+  2-5 % less peak memory. Why run_batch gains nothing was not
+  investigated (unexplained).
 
 * `catalog`: the redshift table error of 8.7e-6 is for config 1.
 * `files`: SIMPLE a064a48 loses the selection_function in from_file, so the

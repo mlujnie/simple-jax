@@ -54,7 +54,9 @@ re-opened for this page.
   `realspace_limit_ngal` and `realspace_probabilistic` (the probabilistic
   detections), 18 of 18 (simple-jax dfea09d, SIMPLE a064a48); and with the
   C++ generator every statistical test of every config, 93 of 93 (simple-jax
-  a411386, SIMPLE a064a48). A seed gives the same mock
+  a411386, SIMPLE a064a48). With the Philox keys, every statistical test with
+  the JAX pipeline and the JAX generator passes, 93 of 93 (simple-jax
+  cc26132, #88). A seed gives the same mock
   with the same JAX version and platform; across JAX versions only the
   distribution is kept (jax 0.5.0 changed the values, see JAX's "API
   compatibility" page, "Numerics and randomness").
@@ -69,8 +71,9 @@ re-opened for this page.
   a test here, as it needs JAX's private module). Those tests were run on
   the plain counter-based generator; how JAX derives keys from a seed and
   with fold_in was not tested by the paper, only by the statistical tests
-  here. Philox4x32 has a 64-bit key, as threefry2x32, and is faster on a
-  CPU (TIMING_PLACEHOLDER). `jax.random.poisson`, which the generator uses
+  here. Philox4x32 has a 64-bit key, as threefry2x32. On a CPU it made
+  `jax.jit(simulate)` 27-31 % faster per mock, while `run_batch` stayed
+  about as fast (see `docs/port_notes.md`). `jax.random.poisson`, which the generator uses
   for a grid with a mean of 500 or more, accepts only threefry2x32 keys,
   so it gets a threefry2x32 key made of two 32-bit words drawn with the
   Philox key (`lognormal_catalog.threefry_key`).
