@@ -1,7 +1,7 @@
-"""SIMPLE's attribute and method names that simple_jax.mock.LognormalIntensityMock
-keeps as aliases (see docs/differences_from_simple.md), evaluated on the ten
-validation configs with maps (all but generator_only) as plain numbers, for
-test_simple_interface.py: names(lim) works on SIMPLE a064a48's mock and on
+"""SIMPLE's attribute and method names that simple_jax.simple_interface.
+LognormalIntensityMock keeps as aliases (see docs/differences_from_simple.md),
+evaluated on the ten validation configs with maps (all but generator_only)
+as plain numbers, for test_simple_interface.py: names(lim) works on SIMPLE a064a48's mock and on
 simple_jax's. In SIMPLE's Python (named by SIMPLE_PYTHON):
 
     python -m validation.simple_names <out.npz>

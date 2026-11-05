@@ -10,8 +10,9 @@ that SIMPLE calls.
 The entries on results are about the `simple_jax` modules and the JAX
 pipeline that the validation runs from a seed (`validation/backends.py`,
 `run_jax`). simple-jax's SIMPLE-style user class,
-`simple_jax.mock.LognormalIntensityMock`, runs the same pipeline; how its
-interface differs from SIMPLE's is listed at the end.
+`simple_jax.simple_interface.LognormalIntensityMock`, runs the same
+pipeline (`simple_jax.mock.IntensityMock`, see [the two classes](classes.md));
+how its interface differs from SIMPLE's is listed at the end.
 "Config 1" is `validation/configs/realspace_unsmoothed.yaml`: 64³ cells,
 512 Mpc/h box, z = 2.2245, bias 1.5, Planck18 with one 0.06 eV neutrino
 (`validation/inputs/example_cosmology.ecsv`), input P(k) from
@@ -432,13 +433,33 @@ model class; they are listed so that those steps decide them.
 
 ## Interface differences
 
-`simple_jax.mock.LognormalIntensityMock` takes SIMPLE's input dictionary or
-YAML file name and has SIMPLE's step methods, `run`, `Pk_multipoles`,
+`simple_jax.simple_interface.LognormalIntensityMock` takes SIMPLE's input
+dictionary or YAML file name and has SIMPLE's step methods, `run`, `Pk_multipoles`,
 `save_to_file`, `from_file`, `save_galaxy_catalog` and
 `read_galaxy_catalog` with SIMPLE's arguments and attributes (`cat`,
 `intensity_mesh`, `noise_mesh`, `n_gal_mesh`, `mean_intensity`, `N_gal`,
 `box_size`, ...), as numpy arrays and astropy quantities (simple-jax #70,
-step P11a). It differs from SIMPLE a064a48's class in these ways:
+step P11a). It runs the pipeline `simple_jax.mock.IntensityMock`, kept in
+`lim.mock`, and reads every name it does not have itself from it (since
+the split of `mock.py`; [the two classes](classes.md) compares them step
+by step). It differs from SIMPLE a064a48's class in these ways:
+
+* **Settings cannot be changed after the mock is made.** Setting one of
+  the pipeline's settings or steps, e.g. `lim.RSD = True` or
+  `lim.sigma_noise = ...`, raises an AttributeError, and changing one of
+  its arrays in place raises a ValueError (`box_size`, `mask`, a `min_flux`
+  or `sigma_noise` mesh, the flux-limit and detection-probability tables are
+  read-only copies; the dictionaries `input_dict`, `lf` and
+  `galaxy_selection` cannot be frozen, so do not change them); make a
+  new mock with the new inputs (Maja, 2026-11-05). SIMPLE lets a script
+  change an attribute after the mock is made. Here the jitted steps would
+  not see such a change (`run_batch` keeps its compiled function, and
+  `generator_grids` its tables), so it is refused instead of being
+  silently ignored. The dictionaries `input_dict`, `lf` and
+  `galaxy_selection` cannot be frozen by Python and must not be changed
+  either. The class's own names can be set as in SIMPLE: the results
+  (`cat`, `intensity_mesh`, `noise_mesh`, `n_gal_mesh`, ...),
+  `seed_lognormal`, `out_dir` and `outfile_prefix`.
 
 * **I_nu maps in Jy/sr.** A map of a line given by `nu_restframe` (I_nu)
   is in Jy/sr: the intensity and noise meshes, `mean_intensity`, the
@@ -510,7 +531,8 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   and, with RSD, the RSD cells (SIMPLE's `run` only those it paints in).
   `assign_redshift_along_axis(single=...)` takes the choice that SIMPLE
   makes with two methods (both exist).
-* **Many mocks in one call (new).** `simulate(seed)` runs the generator
+* **Many mocks in one call (new).** `IntensityMock.simulate(seed)` (also
+  `lim.simulate(seed)`) runs the generator
   and all steps for one seed as a pure JAX function and returns the maps,
   P(k) and the number of galaxies (no catalog columns, no files);
   `run_batch(seeds)` runs it for many seeds in one jitted `jax.vmap` call
@@ -530,7 +552,7 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   stays infinite (SIMPLE sets it to 1e10 `Lmin`; the luminosity draws and
   integrals are the same, see `simple_jax.mean_intensity`).
 * **SIMPLE's other names.** The class also has, as thin aliases at the
-  end of `simple_jax/mock.py`, SIMPLE a064a48's other attributes and
+  end of `simple_jax/simple_interface.py`, SIMPLE a064a48's other attributes and
   methods that hold something simple-jax computes anyway:
   * the inputs, as SIMPLE keeps them: `lambda_restframe`, `nu_restframe`,
     `dlambda`, `dnu`, `sigma_beam`, `do_spectral_smooth`,
@@ -564,11 +586,12 @@ step P11a). It differs from SIMPLE a064a48's class in these ways:
   finder, and the slice redshifts), the slice redshifts to 7.2e-9 (entry 7)
   and the means per slice, which take them, to 4.6e-8. Where they still differ:
   * all are computed on each access (SIMPLE caches most of them), so they
-    follow later changes of the inputs or the meshes;
+    follow later changes of the meshes;
   * they are read-only: `lim.do_spectral_smooth = False` raises an
     AttributeError (property has no setter), where SIMPLE scripts may
     assign to `min_flux`, the `do_*smooth` flags or
-    `mean_ngal_per_redshift_mesh`; to change an input, make a new mock;
+    `mean_ngal_per_redshift_mesh`; to change an input, make a new mock
+    (as for every setting, see the first item);
   * `dlambda`, `dnu`, `sigma_beam` and the `*_file` names are the inputs
     if given and None if not; `nuObs_mean` is ν₀/(1 + z) whenever ν₀ is
     known. SIMPLE sets them only in some cases (`dlambda` and `dnu` with

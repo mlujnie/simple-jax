@@ -64,7 +64,7 @@ jobs:
           uv venv --python 3.12 /tmp/library
           uv pip install --python /tmp/library .
           cd /tmp && /tmp/library/bin/python -c "
-          import importlib.util, simple_jax.mock
+          import importlib.util, simple_jax.mock, simple_jax.simple_interface
           print('simple_jax', simple_jax.__version__, 'from', simple_jax.__file__)
           for name in ['validation', 'pytest', 'matplotlib']:
               assert importlib.util.find_spec(name) is None, name + ' is installed'

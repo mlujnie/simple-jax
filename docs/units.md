@@ -131,15 +131,17 @@ in simple-jax. Until simple-jax #86, the module docstring of
 
 There are two ways to get them:
 
-* SIMPLE's step methods and attributes (`run`, `paint_intensity_mesh`,
-  `cat`, `intensity_mesh`, `mean_intensity`, ...) hold astropy quantities in
-  these units, as SIMPLE does.
-* The pure steps (`run_from_catalog`, `simulate`, `run_batch`,
-  `multipoles`, ...) take and return plain numbers (numpy or JAX arrays) in
-  these units. A noise mesh given to `run_from_catalog` or `multipoles` is a
-  plain array in the map unit. `mock.units()` gives the unit of each key,
-  `mock.quantities(results)` turns the results into quantities and
-  `mock.numbers(...)` turns quantities back into numbers.
+* SIMPLE's step methods and attributes of
+  `simple_jax.simple_interface.LognormalIntensityMock` (`run`,
+  `paint_intensity_mesh`, `cat`, `intensity_mesh`, `mean_intensity`, ...)
+  hold astropy quantities in these units, as SIMPLE does.
+* The pure steps of `simple_jax.mock.IntensityMock` (`run_from_catalog`,
+  `simulate`, `run_batch`, `multipoles`, ...) take and return plain numbers
+  (numpy or JAX arrays) in these units. A noise mesh given to
+  `run_from_catalog` or `multipoles` is a plain array in the map unit.
+  `mock.units()` gives the unit of each key and `mock.numbers(...)` turns
+  quantities into numbers; `lim.quantities(results)` (LognormalIntensityMock)
+  turns results into quantities.
 
 For the comparisons with SIMPLE, the validation converts simple-jax's I_ν
 results to SIMPLE's unit, in numpy (`validation.backends.in_simple_units`).

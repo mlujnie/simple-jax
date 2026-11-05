@@ -1,9 +1,9 @@
 """SIMPLE's Power_Spectrum_Model class (simple/pk_3d_model.py)
 on top of the pure functions of simple_jax.pk_model.
 
-Power_Spectrum_Model is a simple_jax.mock.LognormalIntensityMock with the
-same input dictionary, so it has the mock's inputs (box, masks, flux limit,
-luminosity function, smoothing, noise, k bins). get_model(tracer) computes
+Power_Spectrum_Model is a simple_jax.simple_interface.LognormalIntensityMock
+with the same input dictionary, so it has the mock's inputs (box, masks,
+flux limit, luminosity function, smoothing, noise, k bins). get_model(tracer) computes
 the model of one tracer as SIMPLE's get_intensity_model, get_n_gal_model or
 get_cross_model do: the per-slice means and noise from the luminosity
 function (luminosity_moment), the windows from the masks, then the signal
@@ -29,7 +29,7 @@ import numpy as np
 
 from simple_jax import (catalog, linear_power, mean_intensity, painting, pk_model,
                         power_spectrum, smoothing)
-from simple_jax.mock import LognormalIntensityMock
+from simple_jax.simple_interface import LognormalIntensityMock
 
 import jax.numpy as jnp  # noqa: E402 (after simple_jax, which sets float64)
 

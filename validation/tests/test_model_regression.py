@@ -352,7 +352,7 @@ def test_model_class_from_file(tmp_path):
     # meshes in only_meshes
     pytest.importorskip("jax")  # skips the test without JAX
     import astropy.units as u
-    from simple_jax.mock import LognormalIntensityMock
+    from simple_jax.simple_interface import LognormalIntensityMock
     from simple_jax.model import Power_Spectrum_Model
 
     config = model_config("realspace_paper_small_detected")

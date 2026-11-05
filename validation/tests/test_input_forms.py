@@ -1,5 +1,6 @@
-"""Tests of SIMPLE's input forms that simple_jax.mock.LognormalIntensityMock
-reads since step P14b (SIMPLE a064a48, docs/input_formats.rst), on the input
+"""Tests of SIMPLE's input forms that simple_jax.simple_interface.
+LognormalIntensityMock (its pipeline, simple_jax.mock.IntensityMock) reads
+since step P14b (SIMPLE a064a48, docs/input_formats.rst), on the input
 dictionaries of validation/simple_input_forms.py.
 
 * test_against_simple: every value of simple_input_forms.values (N_mesh from
@@ -34,7 +35,7 @@ pytestmark = pytest.mark.fast
 
 
 def test_against_simple(tmp_path):
-    mock = pytest.importorskip("simple_jax.mock")
+    interface = pytest.importorskip("simple_jax.simple_interface")
     if "SIMPLE_PYTHON" not in os.environ:
         pytest.skip("set SIMPLE_PYTHON to a Python with SIMPLE")
     subprocess.run([os.environ["SIMPLE_PYTHON"], "-m", "validation.simple_input_forms", str(tmp_path)],
@@ -43,7 +44,7 @@ def test_against_simple(tmp_path):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", FutureWarning)  # dk is deprecated
         for name, config in forms.configs(str(tmp_path)).items():
-            values = forms.values(forms.make_mock(mock.LognormalIntensityMock, config))
+            values = forms.values(forms.make_mock(interface.LognormalIntensityMock, config))
             assert sorted(values) == sorted(key.split("/")[1] for key in expected.files if key.startswith(name + "/"))
             for key, value in values.items():
                 np.testing.assert_allclose(value, expected[f"{name}/{key}"], rtol=1e-6, atol=0,
@@ -51,10 +52,11 @@ def test_against_simple(tmp_path):
 
 
 def test_forms(tmp_path):
-    mock = pytest.importorskip("simple_jax.mock")
+    interface = pytest.importorskip("simple_jax.simple_interface")
     from simple_jax import mean_intensity
+    from simple_jax.mock import N_Z
     configs = forms.configs(str(tmp_path))
-    lim = mock.LognormalIntensityMock(configs["functions"])
+    lim = interface.LognormalIntensityMock(configs["functions"])
     # Planck18 by name; N_mesh from voxel_length, rounded down; SIMPLE's default k bins
     assert lim.astropy_cosmo is Planck18
     assert lim.N_mesh == (61, 42, 22)  # 400 / 6.5 = 61.5, 300 / 7 = 42.9, 200 / 9 = 22.2
@@ -79,7 +81,7 @@ def test_forms(tmp_path):
     # float the table carried the power law past the cut: n_bar +5 %, rho_L x 83)
     def cut(L):
         return 3.37e-4 * (L / 4.87)**-1.8 / 4.87 * (L < 10)
-    lf = mock.LognormalIntensityMock(dict(configs["functions"], luminosity_function=cut)).lf
+    lf = interface.LognormalIntensityMock(dict(configs["functions"], luminosity_function=cut)).lf
     for L_lim in [0.2, 1.0]:
         for m in [0, 1]:
             exact = 3.37e-4 * 4.87**0.8 * (10**(m - 0.8) - L_lim**(m - 0.8)) / (m - 0.8)
@@ -87,20 +89,20 @@ def test_forms(tmp_path):
             assert fine == pytest.approx(exact, rel=2e-4)
     # min_flux(z) tabulated on N_Z redshifts, exact at them
     z, S = lim.S_lim_table
-    assert len(z) == mock.N_Z and z[0] < lim.z_mid - lim.delta_redshift and z[-1] > lim.z_mid + lim.delta_redshift
+    assert len(z) == N_Z and z[0] < lim.z_mid - lim.delta_redshift and z[-1] > lim.z_mid + lim.delta_redshift
     np.testing.assert_allclose(S, forms.min_flux(z).to_value(forms.FLUX), rtol=1e-15)
     # sigma_noise(z) at each slice's redshift, in every cell of the slice
     sigma = forms.sigma_noise(lim.redshift_mesh_axis).to_value(lim.unit)
     np.testing.assert_allclose(lim.sigma_noise, np.broadcast_to(sigma[:, None, None], lim.N_mesh), rtol=1e-15)
     # limit_ngal as a function and as a table of the same function: the same flux limit
     # at the redshifts in the box (the table is interpolated linearly: 2e-4)
-    from_function = mock.LognormalIntensityMock(configs["limit_ngal_function"])
-    from_table = mock.LognormalIntensityMock(configs["limit_ngal_table"])
+    from_function = interface.LognormalIntensityMock(configs["limit_ngal_function"])
+    from_table = interface.LognormalIntensityMock(configs["limit_ngal_table"])
     np.testing.assert_allclose(from_table.min_flux(forms.Z), from_function.min_flux(forms.Z), rtol=2e-4)
     np.testing.assert_allclose(from_table.sigma_noise, lim.sigma_noise, rtol=2e-4)
     # a dict of FlatwCDM's parameters; N_mesh wins over voxel_length; kmin in 1/Mpc; dk
     with pytest.warns(FutureWarning, match="dk is deprecated"):
-        lim = mock.LognormalIntensityMock(configs["cosmology_dict"])
+        lim = interface.LognormalIntensityMock(configs["cosmology_dict"])
     assert isinstance(lim.astropy_cosmo, FlatwCDM) and lim.astropy_cosmo.w0 == -0.9 and lim.N_mesh == (32, 24, 16)
     assert lim.kmin == pytest.approx(0.02 / lim.astropy_cosmo.h, rel=1e-15)
     assert lim.nkbin == int(np.floor((lim.kmax - lim.kmin) / (0.05 / lim.astropy_cosmo.h))) - 1
@@ -108,18 +110,18 @@ def test_forms(tmp_path):
     config = dict(configs["functions"])
     del config["voxel_length"]
     with pytest.raises(ValueError, match="N_mesh"):
-        mock.LognormalIntensityMock(config)
+        interface.LognormalIntensityMock(config)
     with pytest.raises(ValueError, match="limit_ngal"):
-        mock.LognormalIntensityMock(dict(configs["limit_ngal_function"], limit_ngal=lambda z: 1 / u.Mpc**3))
+        interface.LognormalIntensityMock(dict(configs["limit_ngal_function"], limit_ngal=lambda z: 1 / u.Mpc**3))
 
 
 def test_save_and_load(tmp_path):
-    mock = pytest.importorskip("simple_jax.mock")
+    interface = pytest.importorskip("simple_jax.simple_interface")
     configs = forms.configs(str(tmp_path))
     for name in ["functions", "limit_ngal_function"]:
-        lim = mock.LognormalIntensityMock(configs[name])
+        lim = interface.LognormalIntensityMock(configs[name])
         lim.save_to_file(str(tmp_path / f"{name}.h5"))
-        loaded = mock.LognormalIntensityMock.from_file(str(tmp_path / f"{name}.h5"))
+        loaded = interface.LognormalIntensityMock.from_file(str(tmp_path / f"{name}.h5"))
         assert loaded.input_dict["min_flux"] == str(tmp_path / f"{name}_min_flux.ecsv")  # SIMPLE's table file
         for key in ["N_mesh", "kmin", "kmax", "nkbin", "S_lim_table", "sigma_noise"]:
             np.testing.assert_array_equal(getattr(loaded, key), getattr(lim, key), err_msg=key)

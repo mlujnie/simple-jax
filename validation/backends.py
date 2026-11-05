@@ -197,12 +197,12 @@ def run_jax(config, seed, generator):
     what run() returns. Needs JAX, so a recent Python."""
     import jax
     from simple_jax import lognormal_catalog
-    from simple_jax.mock import LognormalIntensityMock
+    from simple_jax.simple_interface import LognormalIntensityMock
 
-    mock = LognormalIntensityMock(dict(config, seed_lognormal=seed))
+    lim = LognormalIntensityMock(dict(config, seed_lognormal=seed))
     # the expected number of galaxies n_bar V, as SIMPLE's n_bar_gal (on 10^5
     # luminosities) and N_gal (rounded down), which the generator is given
-    N_exp = (mock.n_bar_gal * mock.box_volume).to_value(1)
+    N_exp = (lim.n_bar_gal * lim.box_volume).to_value(1)
     if generator == "jax":  # the class's generator (simple_jax.lognormal_catalog.generate)
         # the validation gives the generator the configs' P(k) table: without it the class
         # would compute P(k) from the cosmology instead, which no config means. f(k) for
@@ -211,10 +211,10 @@ def run_jax(config, seed, generator):
         if not os.path.exists(config.get("input_pk_filename") or ""):
             raise ValueError("the JAX generator needs an existing input_pk_filename in the config")
         with tempfile.TemporaryDirectory() as tmp_dir:  # for the generator's table files
-            mock.out_dir = tmp_dir
-            mock.run_lognormal_simulation()
-        position, velocity = (mock.cat[key].value for key in ["Position", "Velocity"])
-        k_G, P_G = mock.pkG
+            lim.out_dir = tmp_dir
+            lim.run_lognormal_simulation()
+        position, velocity = (lim.cat[key].value for key in ["Position", "Velocity"])
+        k_G, P_G = lim.pkG
     else:
         if "SIMPLE_PYTHON" not in os.environ:
             raise RuntimeError("set SIMPLE_PYTHON to a Python with SIMPLE for generator 'cpp'")
@@ -225,29 +225,29 @@ def run_jax(config, seed, generator):
             _, position, velocity = lognormal_catalog.read(os.path.join(tmp_dir, "catalog.bin"))
             k_G, P_G = np.loadtxt(os.path.join(tmp_dir, "inputs", "validation_pkG.dat"),
                                   unpack=True)[:2]
-    out = in_simple_units(mock, config, mock.run_from_catalog(position, seed=seed, velocity=velocity))
+    out = in_simple_units(lim, config, lim.mock.run_from_catalog(position, seed=seed, velocity=velocity))
     # JAX compiles each step again for every new number of galaxies and keeps
     # all of them, which grows the memory by ~0.1 GB per realization (config
     # 1's grid); a new seed has a new number of galaxies anyway, so drop them
     jax.clear_caches()
 
     # the galaxies in the galaxy map, and the slice each is painted in
-    in_map = np.broadcast_to(np.asarray(mock.selected(out, "n_gal")) > 0, (len(position),))
-    x_index = out["RSD_indices" if mock.RSD else "realspace_indices"][:, 0]
+    in_map = np.broadcast_to(np.asarray(lim.selected(out, "n_gal")) > 0, (len(position),))
+    x_index = out["RSD_indices" if lim.RSD else "realspace_indices"][:, 0]
     results = {
         "N_gal": len(position),
-        "n_gal_per_slice": np.bincount(x_index[in_map], minlength=mock.N_mesh[0]),
+        "n_gal_per_slice": np.bincount(x_index[in_map], minlength=lim.N_mesh[0]),
         "N_exp": N_exp,
-        "box_size": np.array(mock.box),
+        "box_size": np.array(lim.box),
         "k_G": k_G,
         "P_G": P_G,
     }
-    if "intensity" in mock.tracers or "cross" in mock.tracers:
+    if "intensity" in lim.tracers or "cross" in lim.tracers:
         results["mean_intensity"] = out["mean_intensity"]
         results["intensity_mean"] = np.mean(out["intensity_mesh"])
         results["intensity_per_slice"] = np.mean(out["intensity_mesh"], axis=(1, 2))
     for tracer in TRACERS:
-        if tracer in mock.tracers:
+        if tracer in lim.tracers:
             for key in ["k", tracer + "_P0", tracer + "_P2"]:
                 results[key] = out[key]
     return results
@@ -365,9 +365,9 @@ def run_reference_injected(config, catalog):
 def run_jax_injected(config, catalog):
     """SIMPLE-JAX's pipeline (simple_jax.mock) on the given catalog, with the
     given luminosities and noise."""
-    from simple_jax.mock import LognormalIntensityMock
+    from simple_jax.mock import IntensityMock
 
-    mock = LognormalIntensityMock(config)
+    mock = IntensityMock(config)
     noise_mesh = None  # the stored noise mesh is in SIMPLE's unit (intensity_unit(config))
     if config.get("sigma_noise") is not None:
         noise_mesh = catalog["noise_mesh"] * intensity_unit(config).to(mock.unit)

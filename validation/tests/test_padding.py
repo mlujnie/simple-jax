@@ -1,6 +1,6 @@
 """Tests of step P15a: the galaxy arrays are padded, so that a new number of
 galaxies N (a new seed) compiles nothing again (simple_jax.catalog.padded_size,
-simple_jax.mock.LognormalIntensityMock.padded).
+simple_jax.mock.IntensityMock.padded).
 
 * test_padded_size: N rounded up to a multiple of 2^(k - 4), for
   2^k <= N < 2^(k + 1): at least N rows, fewer than N / 16 more, and 16
@@ -51,7 +51,7 @@ def run(lim, catalog, n):
 def test_padding_changes_nothing(name):
     mock = pytest.importorskip("simple_jax.mock")
     catalog, _ = load_injection()
-    lim = mock.LognormalIntensityMock(run_config(name))
+    lim = mock.IntensityMock(run_config(name))
     results = run(lim, catalog, None)
     # the pure steps on the 20,000 rows, without padding
     cat = lim.catalog(catalog["Position"], catalog["luminosity"], catalog["Velocity"], seed=7)
@@ -66,7 +66,7 @@ def test_draws_keep_their_first_rows():
     mock = pytest.importorskip("simple_jax.mock")
     from simple_jax import catalog as jax_catalog
 
-    lim = mock.LognormalIntensityMock(run_config("realspace_paper_small_all"))
+    lim = mock.IntensityMock(run_config("realspace_paper_small_all"))
     for n in [20000, 19999]:
         np.testing.assert_array_equal(lim.luminosities(7, n),
                                       lim.luminosities(7, jax_catalog.padded_size(n))[:n])
@@ -92,7 +92,7 @@ def test_no_compilation_for_new_N(path):
     import jax
     from jax import monitoring
     from simple_jax import catalog as jax_catalog
-    from simple_jax.mock import LognormalIntensityMock
+    from simple_jax.simple_interface import LognormalIntensityMock
 
     compilations = []
 
