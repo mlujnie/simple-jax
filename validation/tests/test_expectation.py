@@ -108,7 +108,7 @@ def test_masked_fields_against_mocks():
     results = []
     for _ in range(n_real):
         G = np.fft.irfftn(np.fft.rfftn(rng.standard_normal((n, n, n))) * np.sqrt(P_G_grid * n**3 / V),
-                          s=(n, n, n))
+                          s=(n, n, n), axes=(0, 1, 2))
         counts = rng.poisson(n_bar * Vc * np.exp(G - np.mean(G**2) / 2))
         cell = np.repeat(np.arange(n**3), counts.ravel())
         x = (cell // n**2 + rng.uniform(size=cell.size)) * h   # x is axis 0
@@ -183,13 +183,13 @@ def test_smoothed_noisy_intensity_against_mocks():
     results = []
     for _ in range(n_real):
         G = np.fft.irfftn(np.fft.rfftn(rng.standard_normal((n, n, n))) * np.sqrt(P_G_grid * n**3 / V),
-                          s=(n, n, n))
+                          s=(n, n, n), axes=(0, 1, 2))
         counts = rng.poisson(n_bar * Vc * np.exp(G - np.mean(G**2) / 2))
         cell = np.repeat(np.arange(n**3), counts.ravel())
         x = (cell // n**2 + rng.uniform(size=cell.size)) * h
         lum = rng.lognormal(0.0, s, size=cell.size)
         F_I = np.bincount(cell, K(x) * lum / Vc, minlength=n**3).reshape(n, n, n) / I_bar
-        F_I = np.fft.irfftn(np.fft.rfftn(F_I) * D_mock, s=(n, n, n))   # smoothing
+        F_I = np.fft.irfftn(np.fft.rfftn(F_I) * D_mock, s=(n, n, n), axes=(0, 1, 2))   # smoothing
         F_I = F_I + sigma * rng.standard_normal((n, n, n))              # pixel noise
         F_I = (F_I - F_I.mean(axis=(1, 2))[:, None, None]) * W
         F_g = (counts / (n_bar * Vc) - 1) * W

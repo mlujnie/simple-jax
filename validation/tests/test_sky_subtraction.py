@@ -169,7 +169,7 @@ def test_sky_subtracted_mesh(masked, noisy, code):
     f = m + n if noisy else m
     D = tophat_D()[0]
     expected_I_k = np.fft.rfftn(W * (f - f.mean(axis=(1, 2))[:, None, None]))
-    expected_I_sub_k = np.fft.rfftn(W * np.fft.irfftn((1 - D) * np.fft.rfftn(f), s=f.shape))
+    expected_I_sub_k = np.fft.rfftn(W * np.fft.irfftn((1 - D) * np.fft.rfftn(f), s=f.shape, axes=(0, 1, 2)))
     check_modes(I_k, expected_I_k, expected_I_k, TOL[code])
     check_modes(I_sub_k, expected_I_sub_k, expected_I_k, TOL[code])
     if not masked:

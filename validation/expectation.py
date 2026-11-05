@@ -51,7 +51,7 @@ def grid_lognormal_pk(P_G, box_size, n):
     k = k_grid(box_size, n)[0]
     P_G_grid = np.where(k > 0, P_G(np.where(k > 0, k, 1.0)), 0.0)  # no k = 0 mode
     # xi_G(r) = (1/V) sum_k P_G e^{ik.r}; irfftn includes a factor 1/N_cells
-    xi_G = np.fft.irfftn(P_G_grid, s=(n, n, n)) * (N_cells / V)
+    xi_G = np.fft.irfftn(P_G_grid, s=(n, n, n), axes=(0, 1, 2)) * (N_cells / V)
     # P_LN(k) = V_c sum_r [exp(xi_G) - 1] e^{-ik.r}, with V_c = V / N_cells
     return np.fft.rfftn(np.expm1(xi_G)).real * (V / N_cells)
 
@@ -75,8 +75,8 @@ def convolve_window(P, W1, W2):
     shape = (P.shape[0],) * 3
     W1, W2 = np.broadcast_to(W1, shape), np.broadcast_to(W2, shape)
     # irfftn(W1(k) W2(k)^*) = sum_x W1(x + r) W2(x) for unnormalized FFTs
-    R = np.fft.irfftn(np.fft.rfftn(W1) * np.conj(np.fft.rfftn(W2)), s=shape) / W1.size
-    xi = np.fft.irfftn(P, s=shape)  # (1/N) sum_q P(q) e^{iq.r}
+    R = np.fft.irfftn(np.fft.rfftn(W1) * np.conj(np.fft.rfftn(W2)), s=shape, axes=(0, 1, 2)) / W1.size
+    xi = np.fft.irfftn(P, s=shape, axes=(0, 1, 2))  # (1/N) sum_q P(q) e^{iq.r}
     return np.fft.rfftn(xi * R).real
 
 
