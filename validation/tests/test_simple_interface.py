@@ -1,6 +1,7 @@
-"""Tests of SIMPLE's interface of simple_jax.mock.LognormalIntensityMock:
-SIMPLE's step methods, run(), its files, from_file and the deprecated names
-(steps P11a and P11b; SIMPLE a064a48, simple/simple.py).
+"""Tests of SIMPLE's interface, simple_jax.simple_interface.
+LognormalIntensityMock: SIMPLE's step methods, run(), its files, from_file
+and the deprecated names (steps P11a and P11b; SIMPLE a064a48,
+simple/simple.py).
 
 * test_steps_as_run_from_catalog: on the injection runs of test_files.py (a
   fixed catalog of 20,000 galaxies with fixed luminosities and noise; seed 7
@@ -36,7 +37,14 @@ SIMPLE's step methods, run(), its files, from_file and the deprecated names
   and write them, with the Gaussian tables, as HDF5 under SIMPLE's names.
 * test_partial_run (P11b): examples/partial_run.py makes only the catalog
   and the intensity mesh, the same as run_from_catalog's, and its files load.
+* test_settings_cannot_change (the split of mock.py): setting a setting or
+  step of IntensityMock, or of the pipeline through LognormalIntensityMock,
+  raises an AttributeError, and so does changing one of its arrays in
+  place; the arrays given in the inputs stay writable; LognormalIntensityMock's
+  own names (results, seed, out_dir) can be set; copy.deepcopy of a
+  LognormalIntensityMock works (its __getattr__ does not recurse).
 """
+import copy
 import importlib.util
 import os
 import subprocess
@@ -59,11 +67,12 @@ TRACERS = ["intensity", "n_gal", "cross", "sky_subtracted_intensity", "sky_subtr
 
 @pytest.mark.parametrize("name", RUNS + NEW_RUNS)
 def test_steps_as_run_from_catalog(name):
-    mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
+    interface = pytest.importorskip("simple_jax.simple_interface")  # skips the test if JAX is not installed
+    from simple_jax.mock import I_UNIT
     catalog, _ = load_injection()
     config = dict(run_config(name), seed_lognormal=7)
     noise = catalog["noise_mesh"] if config.get("sigma_noise") is not None else None
-    lim = mock.LognormalIntensityMock(config)
+    lim = interface.LognormalIntensityMock(config)
     expected = lim.run_from_catalog(catalog["Position"], catalog["luminosity"], noise, seed=7,
                                     velocity=catalog["Velocity"])
 
@@ -78,7 +87,7 @@ def test_steps_as_run_from_catalog(name):
     lim.paint_intensity_mesh()
     lim.paint_galaxy_mesh()
     if noise is not None:
-        lim.noise_mesh = noise * mock.I_UNIT
+        lim.noise_mesh = noise * I_UNIT
 
     # the catalog and the meshes exactly, as quantities in the units of lim.units()
     for key, value in lim.numbers(dict(lim.cat, intensity_mesh=lim.intensity_mesh,
@@ -118,11 +127,11 @@ def test_steps_as_run_from_catalog(name):
 
 
 def test_run(tmp_path):
-    mock = pytest.importorskip("simple_jax.mock")
+    interface = pytest.importorskip("simple_jax.simple_interface")
     files = pytest.importorskip("simple_jax.files")
     config = load_config("rsd_full")
-    lim = mock.LognormalIntensityMock(dict(config, seed_lognormal=1, out_dir=str(tmp_path),
-                                           outfile_prefix="test"))
+    lim = interface.LognormalIntensityMock(dict(config, seed_lognormal=1, out_dir=str(tmp_path),
+                                                outfile_prefix="test"))
     P = lim.run(save_meshes=True)
     expected = backends.run(config, 1, "jax", "jax")
     assert len(lim.cat["Position"]) == expected["N_gal"] and lim.N_gal == int(expected["N_exp"])
@@ -149,7 +158,7 @@ def test_run(tmp_path):
             np.testing.assert_array_equal(value, P[key if key == "k" else tracer + key])
 
     # from_file gives the catalog, the meshes, the seed and the P(k)
-    new = mock.LognormalIntensityMock.from_file(str(instance), catalog_filename=str(catalog))
+    new = interface.LognormalIntensityMock.from_file(str(instance), catalog_filename=str(catalog))
     assert new.seed_lognormal == 1 and new.out_dir == str(tmp_path) and new.outfile_prefix == "test"
     assert sorted(new.cat) == sorted(lim.cat)
     for key in new.cat:  # positions via Mpc (see simple_jax.files)
@@ -166,11 +175,11 @@ def test_run(tmp_path):
 
 
 def test_tables_from_the_cosmology(tmp_path):
-    mock = pytest.importorskip("simple_jax.mock")
+    interface = pytest.importorskip("simple_jax.simple_interface")
     from simple_jax import linear_power
     config = {key: value for key, value in load_config("rsd_full").items()
               if key not in ["input_pk_filename", "f_growth_filename"]}
-    lim = mock.LognormalIntensityMock(dict(config, seed_lognormal=1, out_dir=str(tmp_path)))
+    lim = interface.LognormalIntensityMock(dict(config, seed_lognormal=1, out_dir=str(tmp_path)))
     lim.run_lognormal_simulation()
     k, P, f = linear_power.compute_pk_simple(lim.astropy_cosmo, lim.n_s, lim.lnAs, lim.z_mid)
     with h5py.File(tmp_path / "inputs" / "example_pk.h5", "r") as table:  # SIMPLE's default prefix
@@ -184,11 +193,11 @@ def test_tables_from_the_cosmology(tmp_path):
 
 
 def test_velocities_without_rsd(tmp_path):
-    mock = pytest.importorskip("simple_jax.mock")
+    interface = pytest.importorskip("simple_jax.simple_interface")
     from simple_jax import linear_power, lognormal_catalog
     config = dict(load_config("realspace_unsmoothed"), seed_lognormal=1, out_dir=str(tmp_path))
     assert not config["RSD"] and "f_growth_filename" not in config
-    lim = mock.LognormalIntensityMock(config)
+    lim = interface.LognormalIntensityMock(config)
     lim.run_lognormal_simulation()
     x, v = lim.cat["Position"].to_value(lim.Mpch), lim.cat["Velocity"].to_value(u.km / u.s)
     assert np.all(np.isfinite(v)) and np.std(v) > 10  # velocities in every run, as SIMPLE
@@ -208,30 +217,30 @@ def test_velocities_without_rsd(tmp_path):
 
 
 def test_yaml_and_defaults(tmp_path):
-    mock = pytest.importorskip("simple_jax.mock")
+    interface = pytest.importorskip("simple_jax.simple_interface")
     config = load_config("realspace_paper_small_all")
     with open(tmp_path / "config.yaml", "w") as f:
         yaml.safe_dump(dict(config, seed_lognormal=3), f)
-    from_yaml = mock.LognormalIntensityMock(str(tmp_path / "config.yaml"))
-    from_dict = mock.LognormalIntensityMock(dict(config, seed_lognormal=3))
+    from_yaml = interface.LognormalIntensityMock(str(tmp_path / "config.yaml"))
+    from_dict = interface.LognormalIntensityMock(dict(config, seed_lognormal=3))
     for key in ["seed_lognormal", "box", "N_mesh", "tracers", "S_lim_table", "s_par", "sigma_noise"]:
         np.testing.assert_array_equal(getattr(from_yaml, key), getattr(from_dict, key), err_msg=key)
     # SIMPLE's defaults: out_dir, outfile_prefix, and a random seed_lognormal, kept in the inputs
-    lim = mock.LognormalIntensityMock(config)
+    lim = interface.LognormalIntensityMock(config)
     assert (lim.out_dir, lim.outfile_prefix) == ("./data", "example")
     assert 0 <= lim.seed_lognormal < 2**32 - 1 and lim.input_dict["seed_lognormal"] == lim.seed_lognormal
-    assert mock.LognormalIntensityMock(dict(config, outfile_prefix="m")).input_dict["outfile_prefix"] == "m"
+    assert interface.LognormalIntensityMock(dict(config, outfile_prefix="m")).input_dict["outfile_prefix"] == "m"
     assert lim.box_size.unit == lim.Mpch
     np.testing.assert_allclose(lim.box_size.to_value(u.Mpc), 512 / lim.astropy_cosmo.h, rtol=1e-15)
 
 
 def test_simple_names(tmp_path):
-    mock = pytest.importorskip("simple_jax.mock")
+    interface = pytest.importorskip("simple_jax.simple_interface")
     from validation import simple_names
     # the inputs under SIMPLE's names, and SIMPLE's defaults for those not given
     config = load_config("realspace_paper_small_detected")
     del config["do_spectral_tophat_smooth"], config["footprint_radius"]
-    lim = mock.LognormalIntensityMock(dict(config, run_pk={"n_gal": True}))
+    lim = interface.LognormalIntensityMock(dict(config, run_pk={"n_gal": True}))
     assert lim.dlambda == 5.41 * u.AA and lim.sigma_beam == 1.8076 * u.arcmin  # as in the config
     assert lim.do_spectral_smooth is True and lim.do_spectral_tophat_smooth is False
     assert lim.footprint_radius is None and lim.dnu is None and lim.limit_ngal_file is None
@@ -246,7 +255,7 @@ def test_simple_names(tmp_path):
                    check=True, cwd=backends.REPOSITORY_DIR)
     expected = np.load(tmp_path / "simple.npz")
     for name in simple_names.CONFIGS:
-        values = simple_names.names(simple_names.make_mock(mock.LognormalIntensityMock, name, tmp_path))
+        values = simple_names.names(simple_names.make_mock(interface.LognormalIntensityMock, name, tmp_path))
         assert sorted(values) == sorted(key.split("/")[1] for key in expected.files if key.startswith(name + "/"))
         for key, value in values.items():
             b = expected[name + "/" + key]
@@ -260,8 +269,8 @@ def test_simple_names(tmp_path):
 
 
 def test_deprecated_names():
-    mock = pytest.importorskip("simple_jax.mock")
-    lim = mock.LognormalIntensityMock(dict(load_config("realspace_unsmoothed"), seed_lognormal=1))
+    interface = pytest.importorskip("simple_jax.simple_interface")
+    lim = interface.LognormalIntensityMock(dict(load_config("realspace_unsmoothed"), seed_lognormal=1))
     calls = []
     lim.run_lognormal_simulation = lambda *args: calls.append(args)  # instead of the generator
     with pytest.warns(FutureWarning, match="deprecated"):
@@ -272,12 +281,12 @@ def test_deprecated_names():
 
 
 def test_generator_outputs(tmp_path):
-    mock = pytest.importorskip("simple_jax.mock")
+    interface = pytest.importorskip("simple_jax.simple_interface")
     from simple_jax import gaussian_power, lognormal_field as lf
     config = dict(load_config("rsd_full"), seed_lognormal=1, out_dir=str(tmp_path), outfile_prefix="t")
-    plain = mock.LognormalIntensityMock(config)
+    plain = interface.LognormalIntensityMock(config)
     plain.run_lognormal_simulation()
-    lim = mock.LognormalIntensityMock(config)
+    lim = interface.LognormalIntensityMock(config)
     lim.run_lognormal_simulation(output_velocity=True, output_matter=True)
 
     # the grids only on request, and the same catalog with or without them
@@ -318,15 +327,15 @@ def test_generator_outputs(tmp_path):
     np.testing.assert_array_equal(lim.pkG, pkG)
 
     # without RSD, output_matter alone gives the matter grid, and no velocity grid
-    real = mock.LognormalIntensityMock(dict(load_config("realspace_unsmoothed"), seed_lognormal=1,
-                                            out_dir=str(tmp_path)))
+    real = interface.LognormalIntensityMock(dict(load_config("realspace_unsmoothed"), seed_lognormal=1,
+                                                 out_dir=str(tmp_path)))
     real.run_lognormal_simulation(output_matter=True)
     assert real.velocity_mesh is None and real.matter_mesh.min() > -1
     assert (tmp_path / "lognormal" / "example_density_lognormal_rlz0.h5").exists()
 
 
 def test_partial_run(tmp_path):
-    mock = pytest.importorskip("simple_jax.mock")
+    interface = pytest.importorskip("simple_jax.simple_interface")
     spec = importlib.util.spec_from_file_location(
         "partial_run", os.path.join(backends.REPOSITORY_DIR, "examples", "partial_run.py"))
     example = importlib.util.module_from_spec(spec)
@@ -344,7 +353,7 @@ def test_partial_run(tmp_path):
     np.testing.assert_array_equal(lim.intensity_mesh.value, expected["intensity_mesh"])
 
     # its files: the catalog columns, the inputs with the intensity mesh, and the velocity grid
-    new = mock.LognormalIntensityMock.from_file(str(tmp_path / "lognormal" / "rsd" / "example_lim_instance.h5"),
+    new = interface.LognormalIntensityMock.from_file(str(tmp_path / "lognormal" / "rsd" / "example_lim_instance.h5"),
                                                 str(tmp_path / "lognormal" / "example_catalog.h5"))
     assert new.n_gal_mesh is None and new.noise_mesh is None
     np.testing.assert_array_equal(new.intensity_mesh, lim.intensity_mesh)
@@ -366,3 +375,32 @@ def test_partial_run_single_redshift(tmp_path):
     lim = example.partial_run(dict(load_config("single_redshift"), seed_lognormal=1), str(tmp_path))
     # z_mid to float32 rounding (along the axis z changes far more than that)
     np.testing.assert_allclose(lim.cat["cosmo_redshift"], lim.z_mid, rtol=1e-6)
+
+
+def test_settings_cannot_change():
+    interface = pytest.importorskip("simple_jax.simple_interface")
+    from simple_jax.mock import IntensityMock
+    lim = interface.LognormalIntensityMock(dict(load_config("realspace_probabilistic"), seed_lognormal=1))
+    # a setting or step, set on the pipeline or through SIMPLE's class
+    for obj in (lim.mock, lim):
+        for name, value in [("RSD", True), ("box", (1.0, 1.0, 1.0)), ("sigma_noise", None),
+                            ("intensity_map", None), ("new_name", 1)]:
+            if obj is lim and name == "new_name":  # SIMPLE's class can take new names
+                continue
+            with pytest.raises(AttributeError, match="cannot set"):
+                setattr(obj, name, value)
+    # the arrays among the settings, changed in place
+    for array in (lim.mask, lim.S_lim_mesh, lim.sigma_noise, lim.p_table[0]):
+        with pytest.raises(ValueError, match="read-only"):
+            array[0] = 0
+    # the array given stays writable
+    mask = np.ones((64, 64, 64))
+    IntensityMock(dict(load_config("realspace_unsmoothed"), obs_mask=mask))
+    mask[0, 0, 0] = 0
+    # SIMPLE's class's own names can be set, and are not the pipeline's
+    lim.seed_lognormal, lim.out_dir, lim.cat = 2, "elsewhere", {}
+    assert "seed_lognormal" not in vars(lim.mock) and "out_dir" not in vars(lim.mock)
+    # a copy is a new mock with the same settings
+    new = copy.deepcopy(lim)
+    assert new.mock is not lim.mock and new.box == lim.box and new.seed_lognormal == 2
+    np.testing.assert_array_equal(new.S_lim_mesh, lim.S_lim_mesh)

@@ -62,7 +62,8 @@ import numpy as np
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
-from simple_jax.mock import FLUX_UNIT, TRACERS, LognormalIntensityMock
+from simple_jax.mock import FLUX_UNIT, TRACERS
+from simple_jax.simple_interface import LognormalIntensityMock
 
 MESHES = ["intensity_mesh", "noise_mesh", "n_gal_mesh"]
 CATALOG_KEYS = ["Position", "RSD_Position", "Velocity", "cosmo_redshift", "RSD_redshift",
@@ -162,9 +163,9 @@ def save_to_file(mock, results, filename, catalog_filename=None):
 
 def from_file(filename, catalog_filename=None):
     """Load a file of save_to_file or of SIMPLE's save_to_file: returns the
-    mock (simple_jax.mock.LognormalIntensityMock) and a dictionary of the
-    meshes and mean_intensity (and the catalog columns of catalog_filename)
-    in the units of simple_jax.mock. Only load files you trust: text
+    mock (simple_jax.simple_interface.LognormalIntensityMock) and a
+    dictionary of the meshes and mean_intensity (and the catalog columns of
+    catalog_filename) in the units of simple_jax.mock. Only load files you trust: text
     attributes are evaluated with eval, as in SIMPLE."""
     with h5py.File(filename, "r") as f:
         d = dict(f.attrs)  # the parameters with one value

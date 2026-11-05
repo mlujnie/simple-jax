@@ -17,11 +17,13 @@ them again. The validation config is used as the example input; with your
 own YAML file, give LognormalIntensityMock its name instead. The validation
 configs are not installed with the library, so this runs from a clone of the
 repository installed with `pip install -e .` (no extras needed).
+examples/jitted_partial_run.py makes the same mesh with the pure pipeline
+under jax.jit, without files.
 """
 import os
 import sys
 
-from simple_jax.mock import LognormalIntensityMock
+from simple_jax.simple_interface import LognormalIntensityMock
 from validation.configs import load_config  # the config with absolute file names
 
 

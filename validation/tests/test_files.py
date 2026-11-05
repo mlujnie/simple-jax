@@ -58,10 +58,10 @@ SIMPLE_UNITS = {"n_gal_mesh": u.Mpc**-3, "Position": u.Mpc, "RSD_Position": u.Mp
 
 def jax_run(name):
     """The JAX mock of the run and its results on the stored catalog."""
-    mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
+    interface = pytest.importorskip("simple_jax.simple_interface")  # skips the test if JAX is not installed
     catalog, _ = load_injection()
     config = run_config(name)
-    lim = mock.LognormalIntensityMock(config)
+    lim = interface.LognormalIntensityMock(config)
     noise = catalog["noise_mesh"] if config.get("sigma_noise") is not None else None
     results = lim.run_from_catalog(catalog["Position"], catalog["luminosity"], noise, seed=7,
                                    velocity=catalog["Velocity"])
@@ -110,10 +110,12 @@ def test_round_trip(name, tmp_path):
             sigma = u.Quantity(f.attrs["sigma_noise"])
             np.testing.assert_allclose(sigma.to_value(expected.unit), expected.value, rtol=1e-14)
 
-    # every input of the mock: numbers, arrays (mask, meshes, tables) and the cosmology
-    for key, value in vars(lim).items():
-        if key not in ["input_dict", "astropy_cosmo"]:  # the inputs as given; the cosmology below
-            assert_same(vars(new)[key], value, key)
+    # every input of the mock (of SIMPLE's class and of its pipeline lim.mock): numbers,
+    # arrays (mask, meshes, tables) and the cosmology
+    for old, loaded_mock in [(lim, new), (lim.mock, new.mock)]:
+        for key, value in vars(old).items():
+            if key not in ["input_dict", "astropy_cosmo", "mock"]:  # the inputs as given; the cosmology below
+                assert_same(vars(loaded_mock)[key], value, key)
     assert new.astropy_cosmo.is_equivalent(lim.astropy_cosmo)
 
     # and so the same P(k) from the loaded meshes, and the saved P(k)

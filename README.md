@@ -54,11 +54,42 @@ simple-jax: a mock step by step, its plots, saving and loading, the power
 spectra, and the power spectrum model against the mean of 20 mocks. It runs
 in about two minutes on a 4-core CPU.
 
-`simple_jax.mock.LognormalIntensityMock` is used as SIMPLE's class of the
-same name, with SIMPLE's input dictionary or YAML file:
+simple-jax has two classes, both made from SIMPLE's input dictionary or the
+name of its YAML file. [docs/classes.md](docs/classes.md) compares them step
+by step.
+
+`simple_jax.mock.IntensityMock` is the pipeline itself: its methods are pure
+JAX functions of their arguments (a seed, a catalog) and the inputs, which
+keep nothing and write no files, so they can be jitted, chained and run on a GPU. Many mocks of the
+same inputs can run in one call, with `jax.vmap` over the seeds; each gives
+the maps and P(k) that `LognormalIntensityMock.run()` (below) gives for that seed, to float32 rounding (see
+`docs/differences_from_simple.md`). The settings cannot be changed after
+the mock is made (setting one raises an error), so make a new mock for new
+inputs. On a 4-core CPU, with `rsd_full`'s settings without its mask
+(3.6 M galaxies), `run_batch` with 4 or 8 seeds took 1.3-1.4 s per mock at
+64³ cells and 1.4 s at 128³, and `jax.jit(mock.simulate)` one seed at a time
+1.1 s at 64³, 1.5 s at 128³ and 3.6 s at 256³ (simple-jax #88; setup in
+`docs/port_notes.md`). It has not been measured on a GPU:
 
 ```python
-from simple_jax.mock import LognormalIntensityMock
+import jax
+from simple_jax.mock import IntensityMock
+
+mock = IntensityMock("example_input_file.yaml")
+results = mock.run_batch([1, 2, 3, 4])  # results["intensity_P0"] has shape (4, nkbin)
+one = jax.jit(mock.simulate)(5)  # one seed: the maps and P(k), as JAX arrays (no catalog)
+```
+
+Any chain of its steps can be jitted on its own, as in
+[examples/jitted_partial_run.py](examples/jitted_partial_run.py) (only the
+catalog and the intensity mesh).
+
+`simple_jax.simple_interface.LognormalIntensityMock` is SIMPLE's class of
+the same name on top of the pipeline, so a script written for SIMPLE only
+changes its import line:
+
+```python
+from simple_jax.simple_interface import LognormalIntensityMock
 
 lim = LognormalIntensityMock("example_input_file.yaml")
 lim.run(save_meshes=True)  # catalog, meshes and P(k), saved under lim.out_dir
@@ -77,27 +108,14 @@ lim.paint_galaxy_mesh()
 k, P0, P2 = lim.Pk_multipoles(tracer="intensity", save=True)
 ```
 
-Many mocks of the same inputs can run in one call, with `jax.vmap` over the
-seeds; each gives the maps and P(k) that `run()` gives for that seed, to
-float32 rounding (see `docs/differences_from_simple.md`). The settings are
-those of the first call, so change them in a new instance. On a 4-core
-CPU, with `rsd_full`'s settings without its mask (3.6 M galaxies),
-`run_batch` with 4 or 8 seeds took 1.3-1.4 s per mock at 64³ cells and
-1.4 s at 128³, and `jax.jit(lim.simulate)` one seed at a time 1.1 s at 64³,
-1.5 s at 128³ and 3.6 s at 256³ (simple-jax #88; setup in
-`docs/port_notes.md`). It has not been measured on
-a GPU:
-
-```python
-results = lim.run_batch([1, 2, 3, 4])  # results["intensity_P0"] has shape (4, nkbin)
-one = lim.simulate(5)  # one seed, as a pure JAX function (no files, no catalog)
-```
-
-The results are kept on the instance as numpy arrays and astropy quantities
+It keeps the results on the instance as numpy arrays and astropy quantities
 (`lim.cat`, `lim.intensity_mesh`, ...), and every file is HDF5 in SIMPLE's
-`out_dir` layout. Any part of the run can be done alone, as in
-[examples/partial_run.py](examples/partial_run.py) (only the catalog and the
-intensity mesh). How it differs from SIMPLE is listed in
+`out_dir` layout. Its pipeline is `lim.mock`, and the pipeline's settings and
+steps can be read on `lim` too (`lim.box`, `lim.simulate(5)`). Unlike in
+SIMPLE, a setting cannot be changed after the mock is made. Any part of the
+run can be done alone, as in [examples/partial_run.py](examples/partial_run.py)
+(only the catalog and the intensity mesh, with files). How simple-jax
+differs from SIMPLE is listed in
 [docs/differences_from_simple.md](docs/differences_from_simple.md).
 
 ## Validation
@@ -241,11 +259,13 @@ They are only remade on purpose (`--overwrite`), with a line in
       prepare.py         sky subtraction, noise, slice means and mask applied to the meshes, as SIMPLE's _get_prepared_intensity_mesh and _get_prepared_n_gal_mesh
       pk_model.py        the power spectrum model (signal and noise) as pure functions, as in SIMPLE's Power_Spectrum_Model
       model.py           Power_Spectrum_Model, used as SIMPLE's class of that name, on top of pk_model.py
-      mock.py            LognormalIntensityMock, used as SIMPLE's class of that name: the step methods, run() and the pure, jitted pipeline from a catalog to the power spectra
+      mock.py            IntensityMock: the pure, jittable pipeline from the seed (or a catalog) to the power spectra, with simulate() and run_batch()
+      simple_interface.py  LognormalIntensityMock, used as SIMPLE's class of that name on top of IntensityMock: the step methods, run() and the files
       files.py           save and load the mock, its meshes, catalog and P(k) in SIMPLE's file formats
     examples/
       tutorial.ipynb  SIMPLE's tutorial notebook with simple-jax, and the model against 20 mocks
-      partial_run.py  only the catalog with velocities and luminosities, and the intensity mesh
+      partial_run.py  only the catalog with velocities and luminosities, and the intensity mesh, with SIMPLE's class and files
+      jitted_partial_run.py  the catalog and the intensity mesh for a seed with IntensityMock, under one jax.jit
     validation/
       backends.py   run(config, seed, pipeline, generator): one realization
       ensemble.py   run_ensemble(config, seeds, ...), load_reference(name)

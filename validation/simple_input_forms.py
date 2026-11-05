@@ -1,5 +1,5 @@
-"""SIMPLE's input forms that simple_jax.mock.LognormalIntensityMock reads
-since step P14b (SIMPLE a064a48, docs/input_formats.rst), on four input
+"""SIMPLE's input forms that simple_jax.simple_interface.LognormalIntensityMock
+reads since step P14b (SIMPLE a064a48, docs/input_formats.rst), on four input
 dictionaries, and the values that depend on them, for test_input_forms.py:
 values(lim) works on SIMPLE's mock and on simple_jax's. In SIMPLE's Python
 (named by SIMPLE_PYTHON):

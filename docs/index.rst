@@ -5,11 +5,15 @@ simple-jax is a JAX port of `SIMPLE <https://github.com/mlujnie/simple>`_, the
 Simple Intensity Map Producer for Line Emission (paper:
 `ApJ 958 4 <https://iopscience.iop.org/article/10.3847/1538-4357/acfef4>`_,
 `arXiv:2307.08475 <https://arxiv.org/abs/2307.08475>`_). It is used like SIMPLE:
-``simple_jax.mock.LognormalIntensityMock`` takes SIMPLE's input dictionary.
+``simple_jax.simple_interface.LognormalIntensityMock`` takes SIMPLE's input
+dictionary. Its pipeline, ``simple_jax.mock.IntensityMock``, is a set of pure
+JAX steps that can be jitted and run for many seeds at once.
 
 * How to install and use it: the
   `README <https://github.com/mlujnie/simple-jax#readme>`_ and the
   `tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb>`_.
+* What each step of the two classes does, side by side with SIMPLE's
+  methods: :doc:`classes`.
 * The units of the inputs and results, and why I_nu maps are in Jy/sr:
   :doc:`units`.
 * What differs from SIMPLE: :doc:`differences_from_simple`.
@@ -27,6 +31,7 @@ later (the build imports simple_jax, which needs jax)::
    :maxdepth: 1
    :hidden:
 
+   classes
    units
    differences_from_simple
    port_notes

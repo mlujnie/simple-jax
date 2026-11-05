@@ -29,6 +29,7 @@ mock = pytest.importorskip("simple_jax.mock")  # skips the module if jax is not 
 import jax.numpy as jnp  # noqa: E402
 
 from simple_jax import lognormal_catalog, lognormal_field as lf, pk_model  # noqa: E402
+from simple_jax.simple_interface import LognormalIntensityMock  # noqa: E402
 from validation.simple_files import run_config  # noqa: E402
 from validation.tests.test_injection import load_injection  # noqa: E402
 
@@ -51,7 +52,7 @@ def test_generator_dtypes():
 
 def test_pipeline_dtypes():
     catalog, _ = load_injection()
-    lim = mock.LognormalIntensityMock(dict(run_config(RUN), seed_lognormal=7))
+    lim = LognormalIntensityMock(dict(run_config(RUN), seed_lognormal=7))
     results = lim.run_from_catalog(catalog["Position"], catalog["luminosity"], catalog["noise_mesh"],
                                    seed=7, velocity=catalog["Velocity"])
     for key in ["intensity_mesh", "noise_mesh", "n_gal_mesh", "Position", "Velocity"]:
@@ -73,7 +74,7 @@ def test_pipeline_dtypes():
 
 def test_ffts_are_float32():
     catalog, _ = load_injection()
-    lim = mock.LognormalIntensityMock(dict(run_config(RUN), seed_lognormal=7))
+    lim = mock.IntensityMock(run_config(RUN))
     cat = lim.catalog(catalog["Position"], jnp.asarray(catalog["luminosity"]), catalog["Velocity"])
     weights = lim.intensity(cat["luminosity"], cat["cosmo_redshift"], lim.V_cell)
     lowered = [
@@ -104,7 +105,7 @@ def test_float64_positions_are_rounded_first():
     """float64 positions give the cells and redshifts of their float32 Position,
     so that a saved catalog paints the same maps again."""
     catalog, _ = load_injection()
-    lim = mock.LognormalIntensityMock(dict(run_config(RUN), seed_lognormal=7))
+    lim = mock.IntensityMock(run_config(RUN))
     rng = np.random.default_rng(1)
     position = catalog["Position"] + rng.uniform(-1e-5, 1e-5, catalog["Position"].shape)  # float64
     luminosity = jnp.asarray(catalog["luminosity"])

@@ -210,7 +210,7 @@ def test_jax_draws():
     import jax
     from simple_jax import catalog, noise
     config = load_config(INJECTION_CONFIGS[0])
-    lim = mock.LognormalIntensityMock(config)
+    lim = mock.IntensityMock(config)
     table = Table.read(config["luminosity_function"], format="csv")
     # config 3: L in units of 1e42 erg/s, Lmin = 1e41 erg/s, Lmax = inf
     cells = catalog.luminosity_cells(table["L"].data, table["dn/dL"].data, 0.1, np.inf)
@@ -224,7 +224,7 @@ def test_jax_draws():
     np.testing.assert_allclose(lim.noise_cube(5, I_mean),
                                noise.noise_cube(5, sigma / I_mean, config["N_mesh"]), rtol=1e-12)
     # without sigma_noise (config 1) the noise is 0, and no seed is needed
-    assert mock.LognormalIntensityMock(load_config("realspace_unsmoothed")).noise_cube(None, I_mean) == 0
+    assert mock.IntensityMock(load_config("realspace_unsmoothed")).noise_cube(None, I_mean) == 0
 
 
 def test_jax_mask_shape(tmp_path):
@@ -235,7 +235,7 @@ def test_jax_mask_shape(tmp_path):
         f["mask"] = np.ones((1, 64, 64))
     config = dict(load_config(INJECTION_CONFIGS[0]), obs_mask=str(tmp_path / "mask.h5"))
     with pytest.raises(ValueError, match="obs_mask"):
-        mock.LognormalIntensityMock(config)
+        mock.IntensityMock(config)
 
 
 def test_jax_config_reading():
@@ -245,14 +245,14 @@ def test_jax_config_reading():
     # s_perp = (1 + z) D_A(z) sigma_beam = D(z) sigma_beam, in Mpc/h
     mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
     # (a beam width with do_angular_smooth False is not used either, as in SIMPLE)
-    lim = mock.LognormalIntensityMock(dict(load_config("realspace_unsmoothed"),
-                                           sigma_beam="1 * u.arcmin"))
+    lim = mock.IntensityMock(dict(load_config("realspace_unsmoothed"),
+                                  sigma_beam="1 * u.arcmin"))
     assert (lim.s_par, lim.s_perp) == (0.0, 0.0)
     assert lim.mask is None and lim.S_lim_table is None and lim.sigma_noise is None
     with pytest.raises(ValueError, match="seed"):  # the luminosities are drawn
         lim.run_from_catalog(np.zeros((1, 3)))
     config = load_config(INJECTION_CONFIGS[0])
-    lim = mock.LognormalIntensityMock(config)
+    lim = mock.IntensityMock(config)
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
     z, Mpch = config["redshift"], u.Mpc / cosmo.h
     s_par = const.c * evaluate(config["dlambda"]) / (evaluate(config["lambda_restframe"]) * cosmo.H(z))
@@ -270,7 +270,7 @@ def test_jax_branch_config_reading():
     # the sky radius D(z) theta of the footprint; a flux limit as a number
     mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
     config = injection_config("detected_nu_restframe")
-    lim = mock.LognormalIntensityMock(config)
+    lim = mock.IntensityMock(config)
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
     z, Mpch = config["redshift"], u.Mpc / cosmo.h
     nu_0 = evaluate(config["nu_restframe"])
@@ -278,16 +278,16 @@ def test_jax_branch_config_reading():
     np.testing.assert_allclose(lim.s_par, s_par.to_value(Mpch), rtol=1e-10)
     assert (lim.lambda_0, lim.nu_0, lim.unit) == (None, nu_0.to_value(u.Hz), u.Jy / u.sr)  # SIMPLE: erg/s/cm^2/arcsec^2/Hz
     # with both lambda_restframe and nu_restframe given, lambda_restframe wins (as in SIMPLE)
-    lim = mock.LognormalIntensityMock(dict(config, lambda_restframe="1215.67 * u.angstrom",
-                                           dlambda="5.41 * u.angstrom"))
+    lim = mock.IntensityMock(dict(config, lambda_restframe="1215.67 * u.angstrom",
+                                  dlambda="5.41 * u.angstrom"))
     assert (lim.lambda_0, lim.nu_0, lim.unit) == (1215.67, None, mock.I_UNIT)
-    lim = mock.LognormalIntensityMock(injection_config("detected_brightness_temperature"))
+    lim = mock.IntensityMock(injection_config("detected_brightness_temperature"))
     assert lim.unit == u.uK and lim.lambda_0 == 1215.67
     np.testing.assert_allclose(lim.nu_0, (const.c / (1215.67 * u.AA)).to_value(u.Hz), rtol=1e-12)
     config = injection_config("detected_sky_subtracted")
     R = cosmo.comoving_distance(z) * evaluate(config["footprint_radius"]).to_value(u.rad)
-    np.testing.assert_allclose(mock.LognormalIntensityMock(config).sky_R, R.to_value(Mpch), rtol=1e-10)
-    lim = mock.LognormalIntensityMock(injection_config("detected_min_flux_number"))
+    np.testing.assert_allclose(mock.IntensityMock(config).sky_R, R.to_value(Mpch), rtol=1e-10)
+    lim = mock.IntensityMock(injection_config("detected_min_flux_number"))
     np.testing.assert_array_equal(lim.flux_limit(np.array([2.0, 2.5])), [5e-18, 5e-18])
 
 
@@ -299,18 +299,18 @@ def test_jax_refuses_what_is_not_translated(tmp_path):
     mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
     detected = load_config(INJECTION_CONFIGS[1])
     with pytest.raises(ValueError, match="min_flux"):
-        mock.LognormalIntensityMock(dict(detected, min_flux=np.full((64, 64, 32), 5e-18) * u.erg / u.s / u.cm**2))
+        mock.IntensityMock(dict(detected, min_flux=np.full((64, 64, 32), 5e-18) * u.erg / u.s / u.cm**2))
     with h5py.File(tmp_path / "min_flux.h5", "w") as f:
         f["min_flux"] = np.full((64, 64, 32), 5e-18)
         f["min_flux"].attrs["unit"] = "erg / (s cm2)"
     with pytest.raises(ValueError, match="min_flux"):
-        mock.LognormalIntensityMock(dict(detected, min_flux=str(tmp_path / "min_flux.h5")))
+        mock.IntensityMock(dict(detected, min_flux=str(tmp_path / "min_flux.h5")))
     # a target density above that of all galaxies (8.27e-3 Mpc^-3) or below 0, as SIMPLE refuses the first
     for n_lim in ["1e-2 / u.Mpc**3", "-1e-3 / u.Mpc**3"]:
         with pytest.raises(ValueError, match="limit_ngal"):
-            mock.LognormalIntensityMock(dict(detected, min_flux=None, limit_ngal=n_lim))
+            mock.IntensityMock(dict(detected, min_flux=None, limit_ngal=n_lim))
     with pytest.raises(u.UnitConversionError):  # sigma_noise is an I_lambda, the map a T_b
-        mock.LognormalIntensityMock(dict(detected, brightness_temperature=True))
+        mock.IntensityMock(dict(detected, brightness_temperature=True))
 
 
 def test_reference_refuses_noise_in_another_unit():
@@ -339,15 +339,15 @@ def test_jax_selection_reading():
     from validation import intensity
     config = load_config("realspace_limit_ngal")
     cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
-    lim = mock.LognormalIntensityMock(config)
+    lim = mock.IntensityMock(config)
     np.testing.assert_allclose(lim.S_lim, intensity.flux_limit(config, cosmo)(2.0), rtol=1e-5)
     assert lim.S_lim_table is None and lim.S_lim_mesh is None
     # min_flux wins over limit_ngal, as in SIMPLE
-    lim = mock.LognormalIntensityMock(dict(config, min_flux="5e-18 * u.erg / u.s / u.cm**2"))
+    lim = mock.IntensityMock(dict(config, min_flux="5e-18 * u.erg / u.s / u.cm**2"))
     assert lim.S_lim == 5e-18
 
     config = load_config("realspace_probabilistic")
-    lim = mock.LognormalIntensityMock(config)
+    lim = mock.IntensityMock(config)
     with h5py.File(config["min_flux"], "r") as f:
         assert f["min_flux"].attrs["unit"] == "erg / (s cm2)"
         np.testing.assert_array_equal(lim.S_lim_mesh, f["min_flux"][:])
@@ -356,7 +356,7 @@ def test_jax_selection_reading():
     n_bar = lim.mesh_n_bar(lim.slice_redshifts()) * cosmo.h**-3  # (Mpc/h)^-3 = h^-3 Mpc^-3, as line_weights
     np.testing.assert_allclose(n_bar, intensity.line_weights(config)["n_bar"], rtol=1e-5)
     without_mesh = dict(load_config(INJECTION_CONFIGS[1]), selection_function=config["selection_function"])
-    assert mock.LognormalIntensityMock(without_mesh).p_table is None
+    assert mock.IntensityMock(without_mesh).p_table is None
 
 
 def test_jax_mesh_n_bar_shortcut():
@@ -365,14 +365,20 @@ def test_jax_mesh_n_bar_shortcut():
     # with all cells; a mesh that differs across a slice is averaged over its cells
     mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
     from simple_jax import mean_intensity
-    lim = mock.LognormalIntensityMock(load_config("realspace_probabilistic"))
+
+    def mesh_mock(S_lim_mesh):
+        """realspace_probabilistic on 3 x 4 x 5 cells with this flux-limit mesh (erg/s/cm^2)."""
+        return mock.IntensityMock(dict(load_config("realspace_probabilistic"), N_mesh=[3, 4, 5],
+                                       obs_mask=None, sigma_noise=None, min_flux=S_lim_mesh * mock.FLUX_UNIT))
+
     z = np.array([2.1, 2.2, 2.3])
-    lim.S_lim_mesh = np.array([3e-18, 5e-18, 8e-18])[:, None, None] * np.ones((3, 4, 5))
+    S_lim_mesh = np.array([3e-18, 5e-18, 8e-18])[:, None, None] * np.ones((3, 4, 5))
+    lim = mesh_mock(S_lim_mesh)
     full = np.asarray(mean_intensity.mesh_mean_per_slice(z, lim.S_lim_mesh, "n_gal", "detected", lim.lf,
                                                          lim.cosmo, *lim.thresholds))
     np.testing.assert_allclose(lim.mesh_n_bar(z), full, rtol=1e-12)
-    lim.S_lim_mesh[1, 0, 0] = 1e-17  # one cell of the second slice changes, and only its n_bar
-    changed = np.asarray(lim.mesh_n_bar(z))
+    S_lim_mesh[1, 0, 0] = 1e-17  # one cell of the second slice changes, and only its n_bar
+    changed = np.asarray(mesh_mock(S_lim_mesh).mesh_n_bar(z))
     np.testing.assert_allclose(changed[[0, 2]], full[[0, 2]], rtol=1e-12)
     one_cell = mean_intensity.mesh_mean_per_slice(z[1:2], np.full((1, 1, 1), 1e-17), "n_gal",
                                                   "detected", lim.lf, lim.cosmo, *lim.thresholds)
@@ -396,7 +402,7 @@ def test_jax_probabilistic_detection():
     config = dict(load_config(INJECTION_CONFIGS[1]), **{
         key: load_config("realspace_probabilistic")[key] for key in ("min_flux", "selection_function")})
     for rsd in (False, True):
-        lim = mock.LognormalIntensityMock(dict(config, RSD=rsd))
+        lim = mock.IntensityMock(dict(config, RSD=rsd))
         cat = lim.catalog(catalog["Position"], catalog["luminosity"], catalog["Velocity"], seed=7)
         i, j, k = np.asarray(lim.indices(cat)).T
         p = np.interp(np.asarray(cat["flux"]) / lim.S_lim_mesh[i, j, k], *lim.p_table, left=0, right=1)
