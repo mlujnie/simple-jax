@@ -177,7 +177,7 @@ pmesh from the bccp channel), these errors came up and were fixed as follows:
 The warnings `numpy.ndarray size changed` and `numpy.ufunc size changed` mean
 that a compiled package was built against an older numpy; they are harmless.
 
-### Run
+### Test
 
     pytest -m fast
     pytest -m statistical
