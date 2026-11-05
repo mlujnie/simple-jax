@@ -16,16 +16,24 @@ Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
   and P(k) of run_from_catalog on run_lognormal_simulation's catalog for
   that seed, the path that the statistical tests check (backends.run_jax),
   and its N_galaxies is that catalog's length.
-* test_run_batch_is_simulate: run_batch([3, 2^32 - 1]) gives the maps of
+* test_run_batch_is_simulate: run_batch([3, 2^32 - 1]) gives the meshes of
   simulate(3) and simulate(2^32 - 1) exactly, and their P0 and P2 to 1e-6 of the
   tracer's largest |P0| (jit and vmap may sum the FFTs and bins of the
   float32 meshes in another order: at most 5.0e-7 measured, ten configs at
   64^3, seed 1, PR P15), a second batch of new seeds compiles nothing, and
   a copy of the mock (copy.deepcopy) does not take the compiled batch along.
+  mean_intensity is compared to 1e-12 of itself: it is a float64 number
+  (in rsd the integral of the luminosity function, the same for every seed;
+  in probabilistic the mean of the float32 intensity mesh, which is compared
+  exactly), and the program compiled by jit and vmap may round or sum it
+  differently from simulate, which runs op by op (rsd: 6 ulp = 9.0e-16
+  apart on an arm64 Mac with Python 3.13, CPU; identical on x86-64 Linux;
+  the cause is inferred, it was not reproduced on arm64).
 * test_too_many_galaxies: with fewer catalog rows than galaxies,
   run_lognormal_simulation draws again with rows for all galaxies (the same
   catalog as with enough rows), simulate gives NaN maps and P(k), and
-  run_batch runs again with enough rows (the maps of run_from_catalog).
+  run_batch runs again with enough rows (the maps of run_from_catalog, as
+  in test_run_batch_is_simulate).
 * test_steps_under_one_jit: draw_catalog, luminosities, catalog and
   intensity_map chained under one jax.jit (examples/jitted_partial_run.py)
   give exactly simulate's intensity_mesh for the same seed.
@@ -62,13 +70,16 @@ def small_mock(name, simple_interface=False):
 
 
 def assert_close(results, reference, rtol=0.0):
-    """The maps and P(k) of `results` equal those of `reference`, P0 and P2
-    to rtol of the tracer's largest |P0| (the maps and k exactly)."""
+    """The maps and P(k) of `results` equal those of `reference`: P0 and P2
+    to rtol of the tracer's largest |P0|, and, if rtol > 0 (a batch against
+    one seed), mean_intensity to 1e-12 of itself (see the module docstring);
+    the meshes and k exactly."""
     for key, value in results.items():
         if key != "N_galaxies":
             tracer = key.rsplit("_P", 1)[0]
             tol = rtol * np.nanmax(np.abs(reference[tracer + "_P0"])) if "_P" in key else 0.0
-            np.testing.assert_allclose(value, reference[key], rtol=0, atol=tol, err_msg=key)
+            rel = 1e-12 if key == "mean_intensity" and rtol > 0 else 0.0
+            np.testing.assert_allclose(value, reference[key], rtol=rel, atol=tol, err_msg=key)
 
 
 @pytest.mark.parametrize("name", ["rsd", "probabilistic"])
