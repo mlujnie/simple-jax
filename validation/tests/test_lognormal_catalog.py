@@ -184,7 +184,7 @@ def test_counts_are_poisson():
     histogram of the counts passes a chi^2 test against the Poisson
     probabilities (bins with at least 20 expected cells, the tail merged into
     the last one), Sidak-corrected for the number of means."""
-    key = jax.random.key(11)
+    key = catalog.stage_key(11, catalog.COUNTS_STAGE)
     lams = np.array([1e-3, 1e-2, 0.1, 1, 10, 100, 499])
     lam = np.repeat(lams[:, None], 10**5, axis=1)
     N = np.asarray(lc.counts(key, lam - 1, lam.size))  # lambda = N_gal / cells (1 + delta_g)
@@ -218,12 +218,12 @@ def test_counts_under_vmap():
     bit for bit, and each sampler's own counts."""
     delta_g = np.stack([np.linspace(1e-3, 499, 4000), np.linspace(1e-3, 600, 4000)]) - 1
     lam = 1 + delta_g  # the means, as counts computes them: N_gal / cells = 4000 / 4000
-    keys = jax.random.split(jax.random.key(5))
+    keys = jax.random.split(catalog.stage_key(5, catalog.COUNTS_STAGE))
     N = jax.vmap(lc.counts, in_axes=(0, 0, None))(keys, delta_g, 4000)
     for i in range(2):
         np.testing.assert_array_equal(N[i], lc.counts(keys[i], delta_g[i], 4000))
     np.testing.assert_array_equal(N[0], lc.poisson_inversion(keys[0], lam[0]))
-    np.testing.assert_array_equal(N[1], jax.random.poisson(keys[1], lam[1]))
+    np.testing.assert_array_equal(N[1], jax.random.poisson(lc.threefry_key(keys[1]), lam[1]))
 
 
 @pytest.mark.parametrize("largest", [499, 600])
@@ -243,7 +243,7 @@ def test_counts_under_vmap_run_one_sampler(monkeypatch, largest):
 
     monkeypatch.setattr(jax.random, "poisson", counted)
     delta_g = np.stack([np.linspace(1e-3, 499, 4000), np.linspace(1e-3, largest, 4000)]) - 1
-    N = jax.vmap(lc.counts.__wrapped__, in_axes=(0, 0, None))(jax.random.split(jax.random.key(5)), delta_g, 4000)
+    N = jax.vmap(lc.counts.__wrapped__, in_axes=(0, 0, None))(jax.random.split(catalog.stage_key(5, catalog.COUNTS_STAGE)), delta_g, 4000)
     jax.block_until_ready(N)
     jax.effects_barrier()  # wait for the callbacks
     assert len(calls) == (largest >= lc.LAM_SPLIT)
@@ -259,17 +259,16 @@ def test_seeds():
     assert a == b and a != c
     ref = reference("odd")  # the keys of galaxies(): fold_in(key(seed), stage) for each step
     D = ref["box"][0] / ref["shape"][0]
-    key = jax.random.key(7)
-    N_cell = lc.counts(jax.random.fold_in(key, catalog.COUNTS_STAGE), ref["delta_g"], 4000)
-    x = lc.positions(jax.random.fold_in(key, catalog.POSITIONS_STAGE), N_cell, D)[0]
+    N_cell = lc.counts(catalog.stage_key(7, catalog.COUNTS_STAGE), ref["delta_g"], 4000)
+    x = lc.positions(catalog.stage_key(7, catalog.POSITIONS_STAGE), N_cell, D)[0]
     assert np.array_equal(x, lc.galaxies(7, ref["delta_g"], ref["velocity"], 4000, D)[0])
     stages = [value for name, value in vars(catalog).items() if name.endswith("_STAGE")]
     seeds = np.arange(10**5)
-    keys = [jax.vmap(lambda s: jax.random.key_data(jax.random.fold_in(jax.random.key(s), stage)))(seeds)
+    keys = [jax.vmap(lambda s: jax.random.key_data(catalog.stage_key(s, stage)))(seeds)
             for stage in stages]
     keys = np.concatenate([np.asarray(k) for k in keys])
     assert len(np.unique(keys, axis=0)) == len(stages) * len(seeds)
-    assert not np.array_equal(jax.random.key_data(jax.random.key(1)), jax.random.key_data(jax.random.key(2**32 + 1)))
+    assert not np.array_equal(*(jax.random.key_data(catalog.stage_key(s, 1)) for s in [1, 2**32 + 1]))
 
 
 def test_stages():

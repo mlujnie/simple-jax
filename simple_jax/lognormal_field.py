@@ -60,7 +60,7 @@ import jax
 import numpy as np
 from scipy.interpolate import CubicSpline
 
-from simple_jax.catalog import GAUSSIAN_MODES_STAGE  # one key per random step
+from simple_jax.catalog import GAUSSIAN_MODES_STAGE, stage_key  # one key per random step
 
 jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
@@ -98,7 +98,7 @@ def power_on_grid(k_table, P_table, shape, box):
 def gaussian_modes(seed, shape, box, P_g, P_m):
     """G~_g and G~_m on the rfft half grid, from P_G,g and P_G,m on that grid
     (power_on_grid): the FFT of white noise times sqrt(V P_G / N)."""
-    key = jax.random.fold_in(jax.random.key(seed), GAUSSIAN_MODES_STAGE)
+    key = stage_key(seed, GAUSSIAN_MODES_STAGE)
     w = jnp.fft.rfftn(jax.random.normal(key, shape, jnp.float32))  # w~(k), see the module docstring
     V_over_N = float(np.prod(box) / np.prod(shape))
     # the amplitudes in float64, then float32; P_G(0) = 0 sets G~(0) = 0

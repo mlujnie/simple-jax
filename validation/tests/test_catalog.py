@@ -216,7 +216,7 @@ def test_luminosity_draw(code):
                                         skiprows=1, unpack=True)
         cells = catalog.luminosity_cells(L_table * unit, phi_table, LMIN,
                                          evaluate(CONFIG["Lmax"]).to_value(u.erg / u.s))
-        key = jax.random.fold_in(jax.random.key(seed), catalog.LUMINOSITY_STAGE)
+        key = catalog.stage_key(seed, catalog.LUMINOSITY_STAGE)
         return np.asarray(catalog.draw_luminosity(key, n_gal, *cells))
 
     L = draw()

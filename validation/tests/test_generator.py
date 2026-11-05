@@ -93,7 +93,7 @@ def test_padded_positions():
     # jit needs a fixed number of rows; the first N rows must not depend on it
     lc = pytest.importorskip("simple_jax.lognormal_catalog")
     import jax
-    key = jax.random.key(3)
+    key = jax.random.key(3, impl="philox4x32")  # the generator of simple_jax.catalog.stage_key
     N_cell = lc.counts(key, np.zeros((4, 5, 6)), 1000)
     N = int(N_cell.sum())
     x, flat = lc.positions(key, N_cell, 2.0)

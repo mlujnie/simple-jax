@@ -61,6 +61,17 @@ SELECTION_STAGE = 6  # simple_jax.mock, the detection probability
 SHOT_NOISE_STAGE = 7  # simple_jax.model, the random catalogs of model_shot_noise
 
 
+def stage_key(seed, stage):
+    """The key of one random step of the mock with seed_lognormal = seed:
+    fold_in(key(seed), stage). The keys use JAX's philox4x32 generator,
+    Philox4x32-10 of Salmon et al. 2011 (SC11, doi:10.1145/2063384.2063405),
+    which passes TestU01's BigCrush; JAX's default, threefry2x32, gives
+    random numbers of the same quality but is 20-40 % slower per mock on a
+    CPU. Philox4x32 has a 64-bit key, so the keys of different seeds and
+    stages do not collide (test_lognormal_catalog.test_seeds)."""
+    return jax.random.fold_in(jax.random.key(seed, impl="philox4x32"), stage)
+
+
 def padded_size(N):
     """The number of rows that the arrays of N galaxies get before JAX works
     on them: N rounded up to a multiple of 2^(k - 4), where 2^k <= N < 2^(k + 1).

@@ -521,7 +521,7 @@ class LognormalIntensityMock:
             return selection.detected(flux, S_lim)
         if seed is None:
             raise ValueError("a detection probability (selection_function) needs a seed")
-        key = jax.random.fold_in(jax.random.key(seed), catalog.SELECTION_STAGE)
+        key = catalog.stage_key(seed, catalog.SELECTION_STAGE)
         return selection.detected_probabilistic(key, flux / S_lim, *self.p_table)
 
     def indices(self, cat):
@@ -583,7 +583,7 @@ class LognormalIntensityMock:
 
     def luminosities(self, seed, n_gal):
         """Step 1's draw: n_gal luminosities in erg/s from the luminosity function."""
-        key = jax.random.fold_in(jax.random.key(seed), catalog.LUMINOSITY_STAGE)
+        key = catalog.stage_key(seed, catalog.LUMINOSITY_STAGE)
         cells = catalog.luminosity_cells(np.asarray(self.lf["L"]), np.asarray(self.lf["phi"]),
                                          self.lf["Lmin"], self.lf["Lmax"])
         return catalog.draw_luminosity(key, n_gal, *cells) * self.lf["unit"]

@@ -165,7 +165,7 @@ def test_jax_key():
     # so that it never repeats the numbers of another random step; float32
     jax = pytest.importorskip("jax")
     from simple_jax import catalog, noise
-    key = jax.random.fold_in(jax.random.key(1), catalog.NOISE_STAGE)
+    key = catalog.stage_key(1, catalog.NOISE_STAGE)
     expected = 2.0 * jax.random.normal(key, (4, 4, 4), jax.numpy.float32)
     assert expected.dtype == jax.numpy.float32
     assert np.array_equal(noise.noise_cube(1, 2.0, (4, 4, 4)), expected)

@@ -64,6 +64,6 @@ def noise_cube(seed, sigma, N_mesh, z=None):
     """The noise cube, in units of I_mean: standard normal numbers times sigma,
     in float32 (sigma rounded to float32). A float32 normal number lies
     between about -5.42 and 5.22 (see simple_jax.lognormal_field)."""
-    key = jax.random.fold_in(jax.random.key(seed), NOISE_STAGE)
+    key = catalog.stage_key(seed, NOISE_STAGE)
     sigma = jnp.asarray(sigma_mesh(sigma, N_mesh, z), jnp.float32)
     return jax.random.normal(key, tuple(N_mesh), jnp.float32) * sigma

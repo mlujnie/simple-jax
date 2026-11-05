@@ -214,7 +214,7 @@ def test_jax_draws():
     table = Table.read(config["luminosity_function"], format="csv")
     # config 3: L in units of 1e42 erg/s, Lmin = 1e41 erg/s, Lmax = inf
     cells = catalog.luminosity_cells(table["L"].data, table["dn/dL"].data, 0.1, np.inf)
-    key = jax.random.fold_in(jax.random.key(5), catalog.LUMINOSITY_STAGE)
+    key = catalog.stage_key(5, catalog.LUMINOSITY_STAGE)
     np.testing.assert_allclose(lim.luminosities(5, 1000),
                                catalog.draw_luminosity(key, 1000, *cells) * 1e42, rtol=1e-12)
     with h5py.File(config["sigma_noise"], "r") as f:
@@ -402,7 +402,7 @@ def test_jax_probabilistic_detection():
         p = np.interp(np.asarray(cat["flux"]) / lim.S_lim_mesh[i, j, k], *lim.p_table, left=0, right=1)
         detected = np.asarray(cat["detected"])
         # drawn with the selection key, fold_in(key(seed), SELECTION_STAGE)
-        key = jax.random.fold_in(jax.random.key(7), catalog_stage.SELECTION_STAGE)
+        key = catalog_stage.stage_key(7, catalog_stage.SELECTION_STAGE)
         np.testing.assert_array_equal(detected, selection.detected_probabilistic(
             key, cat["flux"] / lim.S_lim_mesh[i, j, k], *lim.p_table))
         for in_bin in [p < 1 / 3, (p >= 1 / 3) & (p < 2 / 3), p >= 2 / 3, p >= 0]:

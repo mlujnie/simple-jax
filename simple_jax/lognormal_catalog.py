@@ -45,7 +45,7 @@ import numpy as np
 
 from simple_jax import gaussian_power, lognormal_field as lf
 # the stages (one key per random step) and the padded number of rows
-from simple_jax.catalog import COUNTS_STAGE, POSITIONS_STAGE, padded_size
+from simple_jax.catalog import COUNTS_STAGE, POSITIONS_STAGE, padded_size, stage_key
 
 jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
@@ -87,11 +87,20 @@ def counts(key, delta_g, N_gal):
     # jax.random.poisson(key, lam), which does not change in the loop, once
     # before the loop, on every grid.
     def poisson(state):
-        return False, jax.random.poisson(key, jax.lax.optimization_barrier((state[1], lam))[1])
+        lam_in_loop = jax.lax.optimization_barrier((state[1], lam))[1]
+        return False, jax.random.poisson(threefry_key(key), lam_in_loop)
 
     N_inversion = poisson_inversion(key, lam, small)
     N_poisson = jax.lax.while_loop(lambda state: state[0], poisson, (~small, jnp.zeros(lam.shape, int)))[1]
     return jnp.where(small, N_inversion, N_poisson)
+
+
+def threefry_key(key):
+    """A threefry2x32 key made of two random 32-bit words drawn with key, for
+    jax.random.poisson, which accepts no other generator (jax 0.12). The
+    inversion draws its uniforms with key itself; that is fine, as a grid
+    keeps the counts of only one of the two samplers."""
+    return jax.random.wrap_key_data(jax.random.bits(key, (2,), jnp.uint32), impl="threefry2x32")
 
 
 def poisson_inversion(key, lam, run=True):
@@ -136,8 +145,8 @@ def padded_positions(key, N_cell, cell, size):
     array sizes that are known before it runs, and N is random, so the rows
     after the first N (in the last cell of the grid) are cut off by the caller
     (positions, galaxies, from_tables) or given zero weight (mock.simulate).
-    With JAX's default random bits (jax_threefry_partitionable = True, the
-    default in jax 0.12) the first N rows are the same for any size."""
+    With philox4x32 keys (catalog.stage_key) the first N rows are the same
+    for any size (test_generator.py)."""
     flat = jnp.repeat(jnp.arange(N_cell.size), N_cell.ravel(), total_repeat_length=size)
     i = jnp.stack(jnp.unravel_index(flat, N_cell.shape), axis=1)  # (size, 3) cell indices
     u = jax.random.uniform(key, (size, 3))  # in [0, 1), as gsl_rng_uniform
@@ -168,9 +177,8 @@ def padded_galaxies(seed, delta_g, velocity, N_gal, cell, rows):
     From the galaxy density delta_g and the velocity grid of shape
     delta_g.shape + (3,) in km/s. Galaxies beyond `rows` are dropped, so N
     must be checked against rows (catalog_rows gives enough rows)."""
-    key = jax.random.key(seed)
-    N_cell = counts(jax.random.fold_in(key, COUNTS_STAGE), delta_g, N_gal)
-    x, flat = padded_positions(jax.random.fold_in(key, POSITIONS_STAGE), N_cell, cell, rows)
+    N_cell = counts(stage_key(seed, COUNTS_STAGE), delta_g, N_gal)
+    x, flat = padded_positions(stage_key(seed, POSITIONS_STAGE), N_cell, cell, rows)
     v = jnp.asarray(velocity, jnp.float32).reshape(-1, 3)[flat]  # each galaxy gets its cell's velocity
     return x, v, jnp.sum(N_cell)
 
