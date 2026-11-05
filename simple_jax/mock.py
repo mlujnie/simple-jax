@@ -311,7 +311,9 @@ class LognormalIntensityMock:
         # interp1d sorts it, a function of z (tabulated, N_Z), or a mesh of
         # S_lim per cell (an HDF5 file or a quantity). Beyond the table S_lim
         # is that at its smallest or largest z; SIMPLE takes the first or last
-        # row, which differs only for an unsorted table (no config has one)
+        # row, which differs only for a table whose first and last rows are not
+        # at its ends (realspace_paper's HETDEX table is unsorted, but its
+        # first and last rows are its smallest and largest z)
         self.S_lim, self.S_lim_table, self.S_lim_mesh = None, None, None
         min_flux = d.get("min_flux")
         if isinstance(min_flux, str) and h5py.is_hdf5(min_flux):

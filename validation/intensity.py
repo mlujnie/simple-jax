@@ -224,9 +224,15 @@ def line_weights(config):
     n_bar   mean density of the galaxies in the galaxy map
             (config["galaxy_selection"]["n_gal"]) in each slice, the average of
             n_bar(z), in (h/Mpc)^3
+    n_bar_map  n_bar(z) at the centre of each slice, which SIMPLE divides
+            the galaxy map by (SIMPLE takes the flux limit at the slice
+            centre); it differs from n_bar where the flux limit changes
+            within a slice: by up to 4e-2 for the HETDEX table of
+            realspace_paper on its 2 Mpc/h slices, by less than 1e-4 for
+            config 3's smooth cubic (test_paper_small.py)
     cross   Poisson noise of the cross power spectrum in each slice: the
             average of K(z) rho_L(z) of the galaxies that are in both maps,
-            divided by n_bar (the galaxy map is divided by n_bar), in
+            divided by n_bar_map (the galaxy map is divided by it), in
             intensity_unit (Mpc/h)^3; 0 if no galaxy is in both
 
     With config["single_redshift"], z is the box's redshift in every slice.
@@ -244,9 +250,9 @@ def line_weights(config):
     # with single_redshift, SIMPLE gives every galaxy the redshift of the box
     # centre (assign_single_redshift), so each slice has the same weights
     if config.get("single_redshift", False):
-        z = np.full((config["N_mesh"][0], 1), config["redshift"])
+        z = z_centre = np.full((config["N_mesh"][0], 1), config["redshift"])
     else:
-        z = slice_redshifts(config, cosmo)
+        z, z_centre = slice_redshifts(config, cosmo), slice_redshifts(config, cosmo, n_sub=1)
     K = line_factor(config, cosmo, z)
     # the thresholds along a new last axis; the same threshold for a galaxy in both maps
     low_I, high_I = luminosity_limits(config, z[..., None], selection["intensity"], r)
@@ -256,13 +262,16 @@ def line_weights(config):
     # the galaxies in both maps have L in both ranges (none for detected and undetected)
     low = np.maximum(low_I, low_g)
     rho_L_both = moments(low, np.maximum(low, np.minimum(high_I, high_g)))[1]
+    n_bar_map = moments(*luminosity_limits(config, z_centre[..., None], selection["n_gal"], r))[0]
     h = cosmo.h
     n_bar = n_bar.mean(axis=1) / h**3  # Mpc^-3 = h^-3 (h/Mpc)^3
+    n_bar_map = n_bar_map[:, 0] / h**3
     return {
         "I": np.mean(K * rho_L, axis=1),
         "shot_I": np.mean(K**2 * rho_L2, axis=1) * h**3,  # Mpc^3 = h^3 (Mpc/h)^3
         "n_bar": n_bar,
-        "cross": np.mean(K * rho_L_both, axis=1) / n_bar,
+        "n_bar_map": n_bar_map,
+        "cross": np.mean(K * rho_L_both, axis=1) / n_bar_map,
     }
 
 
@@ -283,7 +292,8 @@ def smoothing_lengths(config):
     s_par = 0 * u.Mpc
     if config["do_spectral_smooth"]:
         s_par = const.c * evaluate(config["dlambda"]) / (evaluate(config["lambda_restframe"]) * cosmo.H(z))
-    s_perp = cosmo.comoving_transverse_distance(z) * evaluate(config["sigma_beam"]).to_value(u.rad)
+    s_perp = 0 * u.Mpc  # sigma_beam is read only with angular smoothing
+    if config["do_angular_smooth"]:
+        s_perp = cosmo.comoving_transverse_distance(z) * evaluate(config["sigma_beam"]).to_value(u.rad)
     # a length in Mpc times h is the length in Mpc/h
-    return (s_par.to_value(u.Mpc) * cosmo.h,
-            config["do_angular_smooth"] * s_perp.to_value(u.Mpc) * cosmo.h)
+    return s_par.to_value(u.Mpc) * cosmo.h, s_perp.to_value(u.Mpc) * cosmo.h

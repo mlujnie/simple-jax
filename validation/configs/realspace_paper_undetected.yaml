@@ -1,0 +1,65 @@
+# The full tier: the SIMPLE paper's real-space validation (Lujan Niemeyer,
+# Bernal & Komatsu 2023, ApJ 958, 4, Sec. 5) at its own size, as described
+# in the validation framework proposal (the paper's scripts were not read):
+# a 622 Mpc/h box on 311^3 cells of 2 Mpc/h, Planck18, z = 2.22, b = 1.5,
+# the luminosity function of the other configs (a Schechter function with
+# L* = 4.87e42 erg/s, phi* = 3.37e-4 / Mpc^3, alpha = -1.8, which the framework
+# proposal attributes to Konno et al. 2016; not checked) above 4e40 erg/s, the HETDEX
+# flux limits / 5 (the table, not config 3's smooth cubic), the HETDEX-like
+# mask, the HETDEX pixel noise / 30 per IFU, sigma / sqrt(4 mask) per cell
+# (not scaled), and Gaussian spectral smoothing of 2.38 A (no angular
+# smoothing). The box spans z = 1.881-2.568; the flux-limit and noise tables
+# start at z = 1.893, and below it SIMPLE (and simple-jax) take the table's
+# first value (6 slices). n_gal uses the detected galaxies, the intensity all
+# of them (this file), the detected (_detected) or the undetected
+# (_undetected) ones.
+# The meshes and the P(k) table are made by python -m validation.paper.
+#
+# File names starting with "inputs/" are relative to the validation folder.
+# seed_lognormal, out_dir and outfile_prefix are set by validation/backends.py.
+
+verbose : False
+redshift : 2.224537598696936
+bias : 1.5
+box_size : 'np.array([622, 622, 622]) * u.Mpc / cosmo.h'
+N_mesh : [311, 311, 311]
+single_redshift : False
+RSD : False
+obs_mask : 'inputs/hetdex_like_mask_311.h5'
+
+# luminosity function and selection
+luminosity_function : 'inputs/luminosity_function_example.csv'
+luminosity_unit : '1e42 * u.erg / u.s'
+Lmin : '(4e40 * u.erg / u.s)'
+Lmax : '(np.inf * u.erg / u.s)'
+min_flux : 'inputs/validation_fluxlimits_wavedep_sensitivity.ecsv'
+galaxy_selection :
+  intensity : 'undetected'
+  n_gal : 'detected'
+
+# line, smoothing and noise
+lambda_restframe : '1215.67 * u.angstrom'
+brightness_temperature : False
+do_spectral_smooth : True
+do_spectral_tophat_smooth : False
+do_angular_smooth : False
+dlambda : '2.38 * u.angstrom'
+footprint_radius : '9 * u.arcmin'
+sigma_noise : 'inputs/sigma_noise_311.h5'
+
+# power spectra
+run_pk :
+  intensity : True
+  n_gal : True
+  cross : True
+kmin : 0.04
+kmax : 1.0
+nkbin : 24
+
+# cosmology and input P(k) (simple_jax.linear_power for this cosmology)
+calc_pk_lognormal : False
+cosmology : 'inputs/planck18_cosmology.ecsv'
+lnAs : 3.094
+n_s : 0.9645
+input_pk_filename : 'inputs/paper_pk.dat'
+f_growth_filename : 'inputs/paper_fnu.dat'

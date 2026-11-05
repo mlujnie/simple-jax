@@ -69,13 +69,17 @@ def smooth_flux_limit(table, z_low, z_high):
     return Table({"redshift": z_new, "min_flux": fit(z_new) * table["min_flux"].unit})
 
 
-def sigma_noise_mesh(table, z_slices, mask):
-    """sigma(z) / sqrt(64 mask) in each cell, 0 where mask = 0, as an
-    (n, n, n) array in the unit of the table's sigma_noise column. z_slices
+def sigma_noise_mesh(table, z_slices, mask, ifus_per_cell=64):
+    """sigma(z) / sqrt(ifus_per_cell mask) in each cell, 0 where mask = 0, as an
+    (n, n, n) array in the unit of the table's sigma_noise column;
+    ifus_per_cell is the number of 1 Mpc/h cells in a cell (64 on the 64^3
+    grid of a 512 Mpc/h box). z_slices
     are the redshifts of the slice centres; sigma(z) is interpolated linearly
     in the table, as SIMPLE does for a sigma_noise table."""
-    sigma = interp1d(table["redshift"], table["sigma_noise"])(z_slices)
-    n_ifu = 64 * mask
+    # beyond the table its first and last values, as SIMPLE does
+    sigma = interp1d(table["redshift"], table["sigma_noise"], bounds_error=False,
+                     fill_value=(table["sigma_noise"][0], table["sigma_noise"][-1]))(z_slices)
+    n_ifu = ifus_per_cell * mask
     return np.where(n_ifu > 0, sigma[:, None, None] / np.sqrt(np.where(n_ifu > 0, n_ifu, 1)), 0.0)
 
 

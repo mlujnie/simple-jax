@@ -45,6 +45,12 @@ LIST are indices into seeds.CALIBRATION (default: all), so that several
 processes can run different lists.
 The ensemble files do not say which pipeline made them, and `run` skips the
 ones that exist, so each pipeline needs its own OUT_DIR.
+
+With --pipeline jax, backends.run_jax clears JAX's compiled functions after
+each realization, so each one compiles again (17 s per run on config 3,
+4-core CPU). JAX's persistent compilation cache brings this to 6 s:
+JAX_COMPILATION_CACHE_DIR=<a folder> JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0
+JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES=0 in the environment.
 """
 import argparse
 import itertools

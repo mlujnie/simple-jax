@@ -113,7 +113,7 @@ The tests come in three tiers, chosen with pytest markers:
 | --- | --- | --- |
 | `fast` | deterministic tests on stored inputs, no generator | laptop, under a minute |
 | `statistical` | seed ensembles of small configs | laptop or cluster, minutes |
-| `full` | the paper configuration with 100 seeds | cluster |
+| `full` | the paper configuration with 100 seeds (`test_paper.py`; first `python -m validation.paper`) | cluster, or with `--pipeline jax --generator jax` about 3 hours on a 4-core CPU with 16 GB, no GPU (7.2 GB per realization, JAX 0.12) |
 
 ### Install
 
@@ -255,6 +255,10 @@ They are only remade on purpose (`--overwrite`), with a line in
                     (python -m validation.paper_small writes inputs/flux_limits_smooth.ecsv,
                     inputs/sigma_noise_64.h5, inputs/min_flux_mesh_64.h5 and
                     inputs/selection_function.csv)
+      paper.py      the inputs of the realspace_paper configs (python -m validation.paper
+                    writes inputs/planck18_cosmology.ecsv, paper_pk.dat, paper_fnu.dat,
+                    hetdex_like_mask_311.h5 and sigma_noise_311.h5; the two meshes
+                    are not in git)
       configs/      the configs, as SIMPLE input files: realspace_unsmoothed (config 1),
                     realspace_masked (config 1 with the mask),
                     realspace_paper_small_all, _detected, _undetected (config 3: the
@@ -263,7 +267,9 @@ They are only remade on purpose (`--overwrite`), with a line in
                     single_redshift (config 1 with every galaxy at the box's redshift),
                     realspace_probabilistic (realspace_paper_small_detected with
                     a detection probability instead of a hard flux limit)
-                    and generator_only (config 1 with RSD, galaxy map only)
+                    and generator_only (config 1 with RSD, galaxy map only);
+                    realspace_paper_all, _detected, _undetected (the full tier: the
+                    SIMPLE paper's validation at its size, 311^3 cells in 622 Mpc/h)
       inputs/       tables the configs use (from SIMPLE's tests/input at d9fcd9b),
                     the mask, the smooth flux limit, the noise mesh, the min_flux mesh and
                     selection-function table of realspace_probabilistic, and

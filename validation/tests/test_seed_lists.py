@@ -1,4 +1,4 @@
-"""The seed lists of the statistical tier are disjoint, and no two of their
+"""The seed lists of the statistical and full tiers are disjoint, and no two of their
 seeds give lognormal_galaxies the same density field."""
 import pytest
 
@@ -7,12 +7,14 @@ from validation import seeds
 pytestmark = pytest.mark.fast
 
 
-ALL_SEEDS = seeds.TEST + seeds.RERUN + seeds.REFERENCE + sum(seeds.CALIBRATION, [])
+ALL_SEEDS = (seeds.TEST + seeds.RERUN + seeds.REFERENCE + sum(seeds.CALIBRATION, [])
+             + seeds.FULL + seeds.FULL_RERUN)
 
 
 def test_seed_lists_are_disjoint():
     assert len(set(ALL_SEEDS)) == len(ALL_SEEDS)
     assert [len(seed_list) for seed_list in seeds.CALIBRATION] == [50] * 10
+    assert len(seeds.FULL) == len(seeds.FULL_RERUN) == 100
 
 
 def test_no_shared_mode_seeds():
