@@ -216,7 +216,7 @@ def test_luminosity_draw(code):
                                         skiprows=1, unpack=True)
         cells = catalog.luminosity_cells(L_table * unit, phi_table, LMIN,
                                          evaluate(CONFIG["Lmax"]).to_value(u.erg / u.s))
-        key = jax.random.fold_in(jax.random.key(seed), catalog.LUMINOSITY_STAGE)
+        key = catalog.stage_key(seed, catalog.LUMINOSITY_STAGE)
         return np.asarray(catalog.draw_luminosity(key, n_gal, *cells))
 
     L = draw()
@@ -260,7 +260,8 @@ def test_luminosity_cells_zeros_and_finite_lmax():
     np.testing.assert_allclose(edges[[0, -1]], np.log10([Lmin, Lmax]), rtol=1e-14)
     expected = 10.0**-centres
     np.testing.assert_allclose(probability, expected / expected.sum(), rtol=1e-10)
-    L = np.asarray(catalog.draw_luminosity(jax.random.key(1), 10**5, centres, probability, width))
+    key = catalog.stage_key(1, catalog.LUMINOSITY_STAGE)  # a philox4x32 key, as the mock's
+    L = np.asarray(catalog.draw_luminosity(key, 10**5, centres, probability, width))
     assert L.min() >= Lmin and L.max() <= Lmax
     # Lmax = inf: 10^4 cells of 10^-3 dex from Lmin to 10^10 Lmin, as SIMPLE's
     centres = catalog.luminosity_cells(L_table, phi_table, Lmin, np.inf)[0]

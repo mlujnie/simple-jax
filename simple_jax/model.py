@@ -223,7 +223,7 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         seed_lognormal (stage catalog.SHOT_NOISE_STAGE); SIMPLE draws them from
         numpy's global state."""
         _, _, _, n_bar, I_mean = self.slice_inputs()
-        key = jax.random.fold_in(jax.random.key(self.seed_lognormal), catalog.SHOT_NOISE_STAGE)
+        key = catalog.stage_key(self.seed_lognormal, catalog.SHOT_NOISE_STAGE)
         key_position, key_shuffle = jax.random.split(key)
         N = self.N_gal
         position = jax.random.uniform(key_position, (N, 3)) * jnp.asarray(self.box)

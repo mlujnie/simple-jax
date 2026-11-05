@@ -222,10 +222,10 @@ def test_probabilistic_selection(tmp_path, backend, RSD, use_indices):
         selection = jax_selection()
         import jax  # installed, since simple_jax.selection imported
         flux_ratio = S / selection.flux_limit_in_cell(mesh, cell)
-        detected = np.asarray(selection.detected_probabilistic(jax.random.PRNGKey(5), flux_ratio,
-                                                               r_table, p_table))
+        key, other_key = (jax.random.key(s, impl="philox4x32") for s in [5, 6])  # the mock's generator
+        detected = np.asarray(selection.detected_probabilistic(key, flux_ratio, r_table, p_table))
         # another key gives other detections, so the draw depends on the key
-        other = selection.detected_probabilistic(jax.random.PRNGKey(6), flux_ratio, r_table, p_table)
+        other = selection.detected_probabilistic(other_key, flux_ratio, r_table, p_table)
         assert (np.asarray(other) != detected).any()
     else:
         lim.cat["flux"] = S * FLUX

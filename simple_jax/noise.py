@@ -20,8 +20,8 @@ lambda z: jnp.interp(z, z_table, sigma_table / I_mean), with z_table
 increasing (jnp.interp does not sort it, unlike interp1d).
 
 The random numbers come from jax.random with the key
-fold_in(key(seed), NOISE_STAGE), so a seed gives the same cube on every run
-with the same JAX version and platform. SIMPLE draws from dask's global
+catalog.stage_key(seed, NOISE_STAGE), so a seed gives the same cube on
+every run with the same JAX version and platform. SIMPLE draws from dask's global
 generator seeded with seed_lognormal, so the two agree only in distribution.
 """
 import jax
@@ -64,6 +64,6 @@ def noise_cube(seed, sigma, N_mesh, z=None):
     """The noise cube, in units of I_mean: standard normal numbers times sigma,
     in float32 (sigma rounded to float32). A float32 normal number lies
     between about -5.42 and 5.22 (see simple_jax.lognormal_field)."""
-    key = jax.random.fold_in(jax.random.key(seed), NOISE_STAGE)
+    key = catalog.stage_key(seed, NOISE_STAGE)
     sigma = jnp.asarray(sigma_mesh(sigma, N_mesh, z), jnp.float32)
     return jax.random.normal(key, tuple(N_mesh), jnp.float32) * sigma

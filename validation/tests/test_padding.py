@@ -12,8 +12,8 @@ simple_jax.mock.LognormalIntensityMock.padded).
   unpadded columns and the meshes painted from it.
 * test_draws_keep_their_first_rows: the luminosity draw of n rows gives the
   first n rows of a draw of padded_size(n) rows, which assign_luminosity and
-  run_from_catalog rely on (jax.random with threefry partitionable, the
-  default in jax 0.12; the detection draw is covered by
+  run_from_catalog rely on (jax.random with philox4x32 keys,
+  simple_jax.catalog.stage_key; the detection draw is covered by
   test_padding_changes_nothing's run with a detection probability).
 * test_no_compilation_for_new_N: run_from_catalog, and SIMPLE's step
   methods as run() calls them, on 19,999 galaxies of that catalog after

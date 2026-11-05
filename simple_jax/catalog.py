@@ -49,9 +49,12 @@ jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made
 import jax.numpy as jnp  # noqa: E402
 
 MPC_CM = u.Mpc.to(u.cm)  # one Mpc in cm
-# Each random step of a mock takes its own key, fold_in(key(seed), stage), so
+# Each random step of a mock takes its own key, stage_key(seed, stage), so
 # that adding a step never changes the numbers of another. Never renumber.
 # All stage numbers are kept here, so that they stay distinct.
+# With philox4x32, fold_in(K, d) equals split(K)[d], and the first 64-bit
+# draw with K equals the key data of fold_in(K, 0): so a key is either drawn
+# with or split/folded, never both.
 LUMINOSITY_STAGE = 1
 GAUSSIAN_MODES_STAGE = 2  # simple_jax.lognormal_field
 NOISE_STAGE = 3  # simple_jax.noise
@@ -59,6 +62,19 @@ COUNTS_STAGE = 4  # simple_jax.lognormal_catalog
 POSITIONS_STAGE = 5  # simple_jax.lognormal_catalog
 SELECTION_STAGE = 6  # simple_jax.mock, the detection probability
 SHOT_NOISE_STAGE = 7  # simple_jax.model, the random catalogs of model_shot_noise
+
+
+def stage_key(seed, stage):
+    """The key of one random step of the mock with seed_lognormal = seed:
+    fold_in(key(seed), stage). The keys use JAX's philox4x32 generator,
+    Philox4x32-10 of Salmon et al. 2011 (SC11, doi:10.1145/2063384.2063405),
+    which passes TestU01's BigCrush. Compared with JAX's default,
+    threefry2x32, it made jax.jit(simulate) 27-31 % faster per mock on a
+    CPU (docs/port_notes.md). Philox4x32 has a 64-bit key, so the keys of
+    different seeds and stages are unlikely to collide (probability about
+    n^2 / 2^65 for n keys; test_lognormal_catalog.test_seeds finds the
+    7 x 10^5 keys of seeds 0-99,999 distinct)."""
+    return jax.random.fold_in(jax.random.key(seed, impl="philox4x32"), stage)
 
 
 def padded_size(N):
@@ -125,7 +141,7 @@ def luminosity_cells(L_table, phi_table, Lmin, Lmax, n_cells=10000):
 def draw_luminosity(key, n_gal, centres, probability, width):
     """n_gal luminosities: a cell drawn with its probability, plus a uniform
     offset within the cell, in log10 L (cells from luminosity_cells). key is
-    a jax.random key; a mock passes fold_in(key(seed), LUMINOSITY_STAGE)."""
+    a jax.random key; a mock passes stage_key(seed, LUMINOSITY_STAGE)."""
     key_cell, key_offset = jax.random.split(key)
     log_L = jax.random.choice(key_cell, jnp.asarray(centres), (n_gal,), p=jnp.asarray(probability))
     log_L = log_L + jax.random.uniform(key_offset, (n_gal,), minval=-width / 2, maxval=width / 2)

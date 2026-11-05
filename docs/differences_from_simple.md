@@ -32,10 +32,12 @@ re-opened for this page.
   modes, the Poisson counts and the positions of the generator, the
   luminosities, the pixel noise and the probabilistic detections
   (`selection_function`). Each random step uses its own key,
-  `jax.random.fold_in(jax.random.key(seed), stage)`, with the stage numbers
-  in `simple_jax/catalog.py`. Since P16 the Gaussian modes and the noise
+  `jax.random.fold_in(jax.random.key(seed, impl="philox4x32"), stage)`
+  (`catalog.stage_key`), with the stage numbers in `simple_jax/catalog.py`. Since P16 the Gaussian modes and the noise
   are float32 draws, so a seed gives another realization than before
-  (section 6). SIMPLE draws from numpy's and dask's global
+  (section 6). Since simple-jax #88 the keys use JAX's philox4x32 generator
+  instead of its default, threefry2x32, so every seed again gives another
+  realization (see "Random number generator" below). SIMPLE draws from numpy's and dask's global
   generators and from three mt19937 streams in lognormal_galaxies, seeded
   with three numbers that Python's `random.randint(1, 100000)` draws from
   `seed_lognormal`.
@@ -52,10 +54,42 @@ re-opened for this page.
   `realspace_limit_ngal` and `realspace_probabilistic` (the probabilistic
   detections), 18 of 18 (simple-jax dfea09d, SIMPLE a064a48); and with the
   C++ generator every statistical test of every config, 93 of 93 (simple-jax
-  a411386, SIMPLE a064a48). A seed gives the same mock
+  a411386, SIMPLE a064a48). With the Philox keys, every statistical test with
+  the JAX pipeline and the JAX generator passes, 93 of 93 (simple-jax
+  cc26132, #88). A seed gives the same mock
   with the same JAX version and platform; across JAX versions only the
   distribution is kept (jax 0.5.0 changed the values, see JAX's "API
   compatibility" page, "Numerics and randomness").
+* **Random number generator.** philox4x32 is Philox4x32-10 of Salmon et
+  al. (2011, "Parallel random numbers: as easy as 1, 2, 3", Proc. SC11,
+  doi:10.1145/2063384.2063405). Their generators all pass TestU01's
+  BigCrush (abstract). Philox4x32 passes all their tests (SmallCrush,
+  Crush and BigCrush on many parallel streams, Sec. 2.2.1) already with 7
+  rounds (Sec. 4.3). They recommend the 10-round version, with its extra
+  rounds as a safety margin, for GPUs (Sec. 5). JAX's version gives
+  Random123's known-answer test vectors for Philox4x32-10 (checked with
+  jax 0.12, project files `philox/kat.py`; not a test here, as it needs
+  JAX's private module).
+  **Unverified:** the paper tested the generator's own output, the four
+  32-bit words of each block in counter order. JAX makes its numbers from
+  the blocks in another way (jax 0.12, `jax/_src/random/philox4x32.py`): a
+  32-bit draw is the XOR of the four words of one block; a 64-bit draw
+  (every float64 uniform) is the block's first two words, and the other
+  two are dropped; key(seed) is the first two words of the block with key
+  0 at counter (0, 0, seed_hi, seed_lo); fold_in(K, d) is the first two
+  words of the block with key K at counter (0, 0, 0, d). That a fixed
+  function of the blocks keeps their quality is an inference. Only the
+  statistical tests here and weaker checks of 200 seeds × 7 stages
+  (uniformity, correlations between neighbouring seeds and stages, bit
+  frequencies; project files `philox/review/streams.py`, all pass)
+  support it. (threefry2x32 also made a 32-bit draw as the XOR of its
+  words.)
+  Philox4x32 has a 64-bit key, as threefry2x32. On a CPU it made
+  `jax.jit(simulate)` 27-31 % faster per mock, while `run_batch` stayed
+  about as fast (see `docs/port_notes.md`). `jax.random.poisson`, which the generator uses
+  for a grid with a mean of 500 or more, accepts only threefry2x32 keys,
+  so it gets a threefry2x32 key made of two 32-bit words drawn with the
+  Philox key (`lognormal_catalog.threefry_key`).
 * **Source.** Catalog-stage plan, question 4 (Maja, 2026-10-29); simple-jax
   #25 (luminosities), #29 (modes), #36 (noise), #41 (counts, positions),
   #62 (detections), #61, #62, #67 (statistical tests; project files

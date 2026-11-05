@@ -521,7 +521,7 @@ class LognormalIntensityMock:
             return selection.detected(flux, S_lim)
         if seed is None:
             raise ValueError("a detection probability (selection_function) needs a seed")
-        key = jax.random.fold_in(jax.random.key(seed), catalog.SELECTION_STAGE)
+        key = catalog.stage_key(seed, catalog.SELECTION_STAGE)
         return selection.detected_probabilistic(key, flux / S_lim, *self.p_table)
 
     def indices(self, cat):
@@ -583,7 +583,7 @@ class LognormalIntensityMock:
 
     def luminosities(self, seed, n_gal):
         """Step 1's draw: n_gal luminosities in erg/s from the luminosity function."""
-        key = jax.random.fold_in(jax.random.key(seed), catalog.LUMINOSITY_STAGE)
+        key = catalog.stage_key(seed, catalog.LUMINOSITY_STAGE)
         cells = catalog.luminosity_cells(np.asarray(self.lf["L"]), np.asarray(self.lf["phi"]),
                                          self.lf["Lmin"], self.lf["Lmax"])
         return catalog.draw_luminosity(key, n_gal, *cells) * self.lf["unit"]
@@ -669,8 +669,8 @@ class LognormalIntensityMock:
         instance and holds the settings of the first call: a later change of
         an attribute (RSD, noise, mask, k bins, smoothing, the generator's
         inputs, ...) is ignored, so make a new instance for new settings.
-        On a 4-core CPU, with 4 or 8 seeds per call, it took 1.3-1.6 s per
-        mock at 64^3 cells and 1.6 s at 128^3, against 1.8 s and 2.3 s for
+        On a 4-core CPU, with 4 or 8 seeds per call, it took 1.3-1.4 s per
+        mock at 64^3 cells and 1.4 s at 128^3, against 1.1 s and 1.5 s for
         jax.jit(simulate) one seed at a time (setup in docs/port_notes.md);
         no GPU was measured."""
         if self._batch is None:  # kept, so that it compiles once per number of seeds and rows
