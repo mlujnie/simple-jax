@@ -1,4 +1,4 @@
-"""The fixed seed lists of the statistical tier.
+"""The fixed seed lists of the statistical and full tiers.
 
 The lists are disjoint, so that the tested ensemble, its rerun, the stored
 reference ensemble and the calibration ensembles are independent. SIMPLE
@@ -19,6 +19,11 @@ REFERENCE = list(range(101, 151))
 # 151 to 652 without 264 and 501, which share a mode seed with 252 and 42
 _calibration_seeds = [seed for seed in range(151, 653) if seed not in (264, 501)]
 CALIBRATION = [_calibration_seeds[50 * i:50 * (i + 1)] for i in range(10)]
+# the full tier (tests/test_paper.py): 100 seeds, and 100 more used only if a
+# check fails with the first; the seeds 653 to 853 without 659, which shares a
+# mode seed with a calibration seed
+_full_seeds = [seed for seed in range(653, 854) if seed != 659]
+FULL, FULL_RERUN = _full_seeds[:100], _full_seeds[100:]
 
 
 def simple_mode_seed(seed):

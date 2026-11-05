@@ -45,7 +45,15 @@ estimated without the mask), below the errors of 50 realizations.
 SIMPLE divides the n_gal map by the expected mean density of each slice, for
 every config. With a min_flux mesh (realspace_probabilistic) it divided by
 the measured slice means up to SIMPLE 18264e6; since SIMPLE #21 (22eac18)
-it divides by the expected ones, as here.
+it divides by the expected ones, as here. It takes that density at the
+slice centre, while the slice holds its average over the slice, so the
+map's mean in slice i is r_i = n_bar_i / n_bar_map_i; the expectation has
+W r as the galaxy map's window and n_bar_map in its noise. r_i - 1 is below
+1e-4 for config 3's smooth flux limit; for the HETDEX table of the full
+tier (test_paper.py) it raises the n_gal signal and noise by 3e-4. The
+mean r_i - 1 that the window W r leaves in the map adds a fixed field
+W (r - 1), whose power is left out: at most 2e-5 of the n_gal monopole and
+9e-5 of it in the quadrupole there.
 """
 import astropy.units as u
 import h5py
@@ -85,7 +93,7 @@ def expected(request):
     return compute_expected(request.param)
 
 
-def compute_expected(config_name):
+def compute_expected(config_name, reference=None):
     """For one config: the expected multipoles without noise of n_gal
     (n_gal_P0, n_gal_P2), intensity (intensity_P0, _P2, in intensity_unit^2
     (Mpc/h)^3) and cross (cross_P0, _P2, in intensity_unit (Mpc/h)^3; I_UNIT,
@@ -96,9 +104,12 @@ def compute_expected(config_name):
     mean intensity of the box (I_mean) and of each slice after the smoothing
     (I_per_slice); the mean density of the galaxy map in each slice (n_bar);
     the grid-lognormal P_LN on the rfft half grid; and which bins are below
-    half the Nyquist frequency (low_k)."""
+    half the Nyquist frequency (low_k). The P_G table and the box come from
+    the config's stored reference, or from `reference` (a dictionary with
+    k_G, P_G and box_size as there) if it is given."""
     config = load_config(config_name)
-    reference = load_reference(config_name)
+    if reference is None:
+        reference = load_reference(config_name)
     L = reference["box_size"][0][0]
     n = config["N_mesh"][0]
     bins = (config["kmin"], config["kmax"], config["nkbin"])
@@ -108,6 +119,9 @@ def compute_expected(config_name):
     shot_I = line["shot_I"][:, None, None]  # intensity Poisson noise of each slice
     c = line["cross"][:, None, None]        # cross Poisson noise of each slice
     W = window(config)
+    # the galaxy map is divided by n_bar at the slice centre, so its mean in
+    # a slice is r = n_bar / n_bar_map instead of 1: its window is W r
+    r = (line["n_bar"] / line["n_bar_map"])[:, None, None]
     k_grid, mu, k_perp = expectation.k_grid(L, n)
     P_LN = expectation.grid_lognormal_pk(P_G, L, n)
     white = np.ones_like(k_grid)
@@ -123,24 +137,25 @@ def compute_expected(config_name):
     # all k_perp = 0. The intensity map is smoothed (D^2 for its signal and
     # Poisson noise, D for the cross); the pixel noise is added after the
     # smoothing and is white.
-    k, *n_gal = E(P_LN, k_grid == 0, W)
+    k, *n_gal = E(P_LN, k_grid == 0, W * r)
     _, *intensity_P = E(P_LN * D**2, k_perp == 0, W * I)
     _, *noise_intensity = E(D**2, k_perp == 0, W * np.sqrt(shot_I))
     V_cell = (L / n) ** 3
     pixel = expectation.slice_mean_white_noise(W, pixel_noise_variance(config) * V_cell, n)
     noise_intensity = np.add(noise_intensity, expectation.bin_multipoles(pixel, k_grid, mu, *bins)[1:])
-    _, *cross = E(P_LN * D, k_perp == 0, W * I, W)
-    _, *noise_cross = E(D, k_perp == 0, W * c, W)
+    _, *cross = E(P_LN * D, k_perp == 0, W * I, W * r)
+    _, *noise_cross = E(D, k_perp == 0, W * c, W)  # c has the 1 / n_bar_map
     # the mean of each slice after the smoothing along the line of sight
     k_par = 2 * np.pi * np.fft.rfftfreq(n, d=L / n)
     I_per_slice = np.fft.irfft(np.fft.rfft(line["I"]) * np.exp(-(k_par * s_par) ** 2 / 2), n=n)
     result = {"config": config_name, "I_mean": np.mean(I), "I_per_slice": I_per_slice,
-              "n_bar": line["n_bar"], "P_LN": P_LN, "low_k": k < np.pi * n / L / 2,
+              "n_bar": line["n_bar"], "n_bar_map": line["n_bar_map"], "P_LN": P_LN,
+              "low_k": k < np.pi * n / L / 2,
               "noise_n_gal_weights": np.mean(np.broadcast_to(W, (n, n, n)) ** 2, axis=(1, 2)) / L**3}
     # the multipoles of a white noise of power 1 (on the grid its quadrupole is
-    # not quite 0), and the expected n_gal noise, white with power mean(W^2 / n_bar)
+    # not quite 0), and the expected n_gal noise, white with power mean(W^2 n_bar / n_bar_map^2)
     result["white_P0"], result["white_P2"] = expectation.bin_multipoles(white, k_grid, mu, *bins)[1:]
-    noise_n_gal = np.mean(W**2 / line["n_bar"][:, None, None])
+    noise_n_gal = np.mean(W**2 * r / line["n_bar_map"][:, None, None])
     result["noise_n_gal_P0"], result["noise_n_gal_P2"] = noise_n_gal * result["white_P0"], noise_n_gal * result["white_P2"]
     for name, P in [("n_gal", n_gal), ("intensity", intensity_P), ("cross", cross),
                     ("noise_intensity", noise_intensity), ("noise_cross", noise_cross)]:
@@ -150,10 +165,11 @@ def compute_expected(config_name):
 
 def n_gal_signal(ens, expected):
     """n_gal monopole and quadrupole minus each realization's Poisson noise.
-    The field is divided by the expected mean density n_bar_i of each slice
-    i, so its noise is white: sum over slices of mean(W^2 in slice i) N_i /
-    (n_bar_i^2 V), with N_i the realized number of galaxies in the slice."""
-    noise = ((ens["n_gal_per_slice"] / expected["n_bar"] ** 2) @ expected["noise_n_gal_weights"])[:, None]
+    The field is divided by the expected mean density n_bar_i at the centre
+    of each slice i (n_bar_map), so its noise is white: sum over slices of
+    mean(W^2 in slice i) N_i / (n_bar_i^2 V), with N_i the realized number
+    of galaxies in the slice."""
+    noise = ((ens["n_gal_per_slice"] / expected["n_bar_map"] ** 2) @ expected["noise_n_gal_weights"])[:, None]
     return (ens["n_gal_P0"] - noise * expected["white_P0"],
             ens["n_gal_P2"] - noise * expected["white_P2"])
 

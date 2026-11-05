@@ -4,3 +4,7 @@ __pycache__/
 build/
 dist/
 tutorial_output/
+
+# made by python -m validation.paper (0.2 GB each unpacked)
+validation/inputs/hetdex_like_mask_311.h5
+validation/inputs/sigma_noise_311.h5
