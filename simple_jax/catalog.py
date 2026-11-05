@@ -52,6 +52,9 @@ MPC_CM = u.Mpc.to(u.cm)  # one Mpc in cm
 # Each random step of a mock takes its own key, stage_key(seed, stage), so
 # that adding a step never changes the numbers of another. Never renumber.
 # All stage numbers are kept here, so that they stay distinct.
+# With philox4x32, fold_in(K, d) equals split(K)[d], and the first 64-bit
+# draw with K equals the key data of fold_in(K, 0): so a key is either drawn
+# with or split/folded, never both.
 LUMINOSITY_STAGE = 1
 GAUSSIAN_MODES_STAGE = 2  # simple_jax.lognormal_field
 NOISE_STAGE = 3  # simple_jax.noise
@@ -68,8 +71,9 @@ def stage_key(seed, stage):
     which passes TestU01's BigCrush. Compared with JAX's default,
     threefry2x32, it made jax.jit(simulate) 27-31 % faster per mock on a
     CPU (docs/port_notes.md). Philox4x32 has a 64-bit key, so the keys of
-    different seeds and stages do not collide
-    (test_lognormal_catalog.test_seeds)."""
+    different seeds and stages are unlikely to collide (probability about
+    n^2 / 2^65 for n keys; test_lognormal_catalog.test_seeds finds the
+    7 x 10^5 keys of seeds 0-99,999 distinct)."""
     return jax.random.fold_in(jax.random.key(seed, impl="philox4x32"), stage)
 
 

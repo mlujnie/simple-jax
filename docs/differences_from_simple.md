@@ -35,7 +35,7 @@ re-opened for this page.
   `jax.random.fold_in(jax.random.key(seed, impl="philox4x32"), stage)`
   (`catalog.stage_key`), with the stage numbers in `simple_jax/catalog.py`. Since P16 the Gaussian modes and the noise
   are float32 draws, so a seed gives another realization than before
-  (section 6). Since 2026-11-04 the keys use JAX's philox4x32 generator
+  (section 6). Since simple-jax #88 the keys use JAX's philox4x32 generator
   instead of its default, threefry2x32, so every seed again gives another
   realization (see "Random number generator" below). SIMPLE draws from numpy's and dask's global
   generators and from three mt19937 streams in lognormal_galaxies, seeded
@@ -66,12 +66,25 @@ re-opened for this page.
   BigCrush (abstract). Philox4x32 passes all their tests (SmallCrush,
   Crush and BigCrush on many parallel streams, Sec. 2.2.1) already with 7
   rounds (Sec. 4.3). They recommend the 10-round version, with its extra
-  rounds as a safety margin, for GPUs (Sec. 5). JAX's version gives Random123's known-answer test vectors for
-  Philox4x32-10 (checked with jax 0.12, project files `philox/kat.py`; not
-  a test here, as it needs JAX's private module). Those tests were run on
-  the plain counter-based generator; how JAX derives keys from a seed and
-  with fold_in was not tested by the paper, only by the statistical tests
-  here. Philox4x32 has a 64-bit key, as threefry2x32. On a CPU it made
+  rounds as a safety margin, for GPUs (Sec. 5). JAX's version gives
+  Random123's known-answer test vectors for Philox4x32-10 (checked with
+  jax 0.12, project files `philox/kat.py`; not a test here, as it needs
+  JAX's private module).
+  **Unverified:** the paper tested the generator's own output, the four
+  32-bit words of each block in counter order. JAX makes its numbers from
+  the blocks in another way (jax 0.12, `jax/_src/random/philox4x32.py`): a
+  32-bit draw is the XOR of the four words of one block; a 64-bit draw
+  (every float64 uniform) is the block's first two words, and the other
+  two are dropped; key(seed) is the first two words of the block with key
+  0 at counter (0, 0, seed_hi, seed_lo); fold_in(K, d) is the first two
+  words of the block with key K at counter (0, 0, 0, d). That a fixed
+  function of the blocks keeps their quality is an inference. Only the
+  statistical tests here and weaker checks of 200 seeds × 7 stages
+  (uniformity, correlations between neighbouring seeds and stages, bit
+  frequencies; project files `philox/review/streams.py`, all pass)
+  support it. (threefry2x32 also made a 32-bit draw as the XOR of its
+  words.)
+  Philox4x32 has a 64-bit key, as threefry2x32. On a CPU it made
   `jax.jit(simulate)` 27-31 % faster per mock, while `run_batch` stayed
   about as fast (see `docs/port_notes.md`). `jax.random.poisson`, which the generator uses
   for a grid with a mean of 500 or more, accepts only threefry2x32 keys,
