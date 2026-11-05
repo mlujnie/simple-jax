@@ -30,8 +30,9 @@ edits in the folder then take effect without reinstalling:
 
 Either way, this installs the library (`simple_jax`, version in
 `simple_jax.__version__`, now 0.1.0.dev0: not released yet) with numpy,
-scipy, astropy, h5py, pyyaml and JAX for CPUs. For an NVIDIA GPU (Linux x86_64 or aarch64 only), add
-JAX's CUDA build in the same environment, as in [JAX's installation guide](https://docs.jax.dev/en/latest/installation.html):
+scipy, astropy, h5py, pyyaml and JAX for CPUs. For an NVIDIA GPU (Linux
+x86_64 or aarch64 only), add JAX's CUDA build in the same environment, as in
+[JAX's installation guide](https://docs.jax.dev/en/latest/installation.html):
 
     pip install -U "jax[cuda13]"   # or "jax[cuda12]" if the driver is too old for CUDA 13
 
