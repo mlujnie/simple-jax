@@ -81,17 +81,17 @@ density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
 weight with L = rho_L and V_cell = 1 Mpc^3, as in SIMPLE's
 intensity_per_luminosity_density.
 
-It reads every input form of SIMPLE (docs/input_formats.rst and the
-class docstring): the cosmology as an astropy cosmology, the name of one in
-astropy.cosmology (e.g. Planck18), an ECSV file or a dict of FlatwCDM's
-parameters; the luminosity function as a CSV file, a table or a Python
-function; the flux limit min_flux as a number, a mesh (array or HDF5 file),
-an ECSV table of z or a function of z; limit_ngal as a number, an ECSV table
-of z or a function of z; sigma_noise as one quantity, a mesh (a quantity
-array or HDF5 file), an ECSV table of z or a function of z; N_mesh or voxel_length; and
-SIMPLE's defaults for kmin, kmax and nkbin (or the deprecated dk). The
-functions and tables are turned into the forms the JAX steps use, once, in
-__init__:
+It reads every input form of SIMPLE (SIMPLE a064a48's docs/input_formats.rst
+and its class docstring; docs/inputs.md here lists every key): the cosmology
+as an astropy cosmology, the name of one in astropy.cosmology (e.g.
+Planck18), an ECSV file or a dict of FlatwCDM's parameters; the luminosity
+function as a CSV file, a table or a Python function; the flux limit
+min_flux as a number, a mesh (array or HDF5 file), an ECSV table of z or a
+function of z; limit_ngal as a number, an ECSV table of z or a function of
+z; sigma_noise as one quantity, a mesh (a quantity array or HDF5 file), an
+ECSV table of z or a function of z; N_mesh or voxel_length; and SIMPLE's
+defaults for kmin, kmax and nkbin (or the deprecated dk). The functions and
+tables are turned into the forms the JAX steps use, once, in __init__:
 
 * the luminosity function f(L): the table of f at N_LF luminosities spaced
   evenly in log L from Lmin to Lmax (1e10 Lmin for Lmax = inf), interpolated
@@ -217,7 +217,8 @@ def read_only(value):
 
 class IntensityMock:
     """The pure JAX pipeline of one setup, made from SIMPLE's input dictionary
-    or the name of a YAML file of it (see the module docstring). Its settings
+    or the name of a YAML file of it (see the module docstring; every key is
+    described in docs/inputs.md). Its settings
     cannot be changed after it is made: make a new IntensityMock instead."""
 
     def __init__(self, input_dict):

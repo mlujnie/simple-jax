@@ -12,6 +12,7 @@ JAX steps that can be jitted and run for many seeds at once.
 * How to install and use it: the
   `README <https://github.com/mlujnie/simple-jax#readme>`_ and the
   `tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb>`_.
+* Every key of the input dictionary: :doc:`inputs`.
 * What each step of the two classes does, side by side with SIMPLE's
   methods: :doc:`classes`.
 * What a mock returns (the results of ``run_batch`` and ``simulate``, the
@@ -31,6 +32,7 @@ JAX steps that can be jitted and run for many seeds at once.
    :maxdepth: 1
    :hidden:
 
+   inputs
    classes
    outputs
    units
