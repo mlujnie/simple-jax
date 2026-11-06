@@ -9,12 +9,14 @@ the detected galaxies at z = 2 in a 256 Mpc/h box with 64^3 cells, prints
 the keys and shapes of the results, and plots the mean monopole P0 of the
 intensity, galaxy and cross power spectra over the four mocks. The setup is
 that of SIMPLE's tutorial (demo/simple_tutorial_notebook.ipynb in SIMPLE;
-examples/tutorial.ipynb here), in a smaller box with other k bins. examples/quickstart_yaml.py does the same with the inputs in a YAML
+simple-jax's copy is examples/tutorial.ipynb), in a smaller box with other k
+bins. examples/quickstart_yaml.py does the same with the inputs in a YAML
 file, examples/quickstart.yaml, which explains every input.
 docs/outputs.md explains the results.
 """
 import os
 import subprocess
+import textwrap
 
 import astropy.units as u
 import matplotlib.pyplot as plt
@@ -29,8 +31,10 @@ luminosity_unit = 1e42 * u.erg / u.s
 
 def luminosity_function(L):
     """dn/dL in 1/Mpc^3/luminosity_unit at L in luminosity_unit: a Schechter
-    function with L* = 4.87e42 erg/s, phi* = 3.37e-4 Mpc^-3 and alpha = -1.8
-    (Konno et al. 2016, arXiv:1512.01854, Table 5, as in SIMPLE's tutorial)."""
+    function with L* = 4.87e42 erg/s, phi* = 3.37e-4 Mpc^-3 and alpha = -1.8,
+    fitted to the EW_0 > 60 Angstrom sample at z = 2.2 with alpha fixed
+    (Konno et al. 2016, arXiv:1512.01854, Table 5, row "This work (EWgt60
+    sample)"; as in SIMPLE's tutorial)."""
     Lstar, phistar, alpha = 4.87, 3.37e-4, -1.8
     return phistar * (L / Lstar)**alpha * np.exp(-L / Lstar) / Lstar
 
@@ -74,6 +78,9 @@ inputs = {
     "nkbin": 31,
 }
 
+# for the plot caption (change it when you change the luminosity function)
+lf_description = "Schechter LF of Konno et al. 2016 (z = 2.2, EW_0 > 60 AA, alpha fixed)"
+
 # make the mock and run four seeds in one call (the first call compiles, which takes most of the time)
 mock = IntensityMock(inputs)
 seeds = [1, 2, 3, 4]
@@ -87,7 +94,7 @@ for key, value in results.items():
 # plot the mean and scatter of P0 over the four mocks
 k = np.asarray(results["k"][0])  # the same k bins for every seed
 k_N = np.pi * mock.N_mesh[0] / mock.box[0]  # Nyquist frequency in h/Mpc
-fig, ax = plt.subplots(figsize=(7, 5.5))
+fig, ax = plt.subplots(figsize=(7, 6.5))
 for tracer in ["intensity", "n_gal", "cross"]:
     P0 = np.asarray(results[tracer + "_P0"])
     ax.errorbar(k, P0.mean(axis=0), P0.std(axis=0, ddof=1), label=tracer, capsize=2)
@@ -96,25 +103,34 @@ for n in range(1, 6):  # vertical lines at k_N, k_N/2, ..., k_N/5
 ax.set(yscale="log", xlabel=r"$k$ [$h$/Mpc]", ylabel=r"$P_0(k)$ [(Mpc/$h$)$^3$]",
        title=f"quickstart.py: mean and scatter of {len(seeds)} mocks")
 ax.legend()
-# the code that made the plot: the simple-jax version and, from a git checkout, its commit
-try:
+# The caption states the setup. All of it but the luminosity function is read
+# from the mock, so it stays right when the inputs change.
+try:  # the code that made the plot: the simple-jax version and, from a git checkout, its commit
     commit = subprocess.run(["git", "describe", "--always", "--dirty"], capture_output=True, text=True,
                             cwd=os.path.dirname(simple_jax.__file__)).stdout.strip() or "unknown commit"
 except OSError:
     commit = "unknown commit"
 d = mock.input_dict  # the inputs, evaluated
+line = f"{mock.lambda_0} AA" if mock.lambda_0 is not None else f"{mock.nu_0:.4g} Hz"  # rest frame
+if d.get("input_pk_filename") and d.get("f_growth_filename"):
+    pk = f"from {d['input_pk_filename']} and {d['f_growth_filename']}"
+else:
+    pk = (f"linear, from {mock.astropy_cosmo.name} with n_s = {d['n_s']}, ln(10^10 A_s) = {d['lnAs']} "
+          f"(A_s at 0.05/Mpc; simple_jax.linear_power)")
 setup = (f"simple-jax {simple_jax.__version__} ({commit}), JAX generator, seeds {seeds}. "
-         f"Lyman-alpha I_lambda at z = {mock.redshift}, {'RSD' if mock.RSD else 'real space'}, "
-         f"{mock.box[0]:.0f} Mpc/h box, {mock.N_mesh[0]}^3 cells, b = {mock.bias}.\n"
-         f"Input P(k): linear, from {mock.astropy_cosmo.name} with n_s = {d['n_s']}, ln(10^10 A_s) = {d['lnAs']} "
-         f"(simple_jax.linear_power). Schechter LF (Konno+16) above {d['Lmin']:.0e}.\n"
-         f"n_gal: detected galaxies (flux above {d['min_flux']:.0e}); "
-         f"Gaussian smoothing: beam {d['sigma_beam']}, resolution {d['dlambda']}.\n"
-         f"Pixel noise {d['sigma_noise'].value:.0e} {mock.unit}, no mask. "
-         f"Noise and shot noise are not subtracted. No theory curve.\n"
+         f"Map in {mock.unit} of the line at {line} (rest frame), z = {mock.redshift}, "
+         f"{'RSD' if mock.RSD else 'real space'}, box {' x '.join(f'{L:.0f}' for L in mock.box)} Mpc/h, "
+         f"{' x '.join(str(N) for N in mock.N_mesh)} cells. "
+         f"Input P(k): {pk}. Bias b = {mock.bias}. {lf_description} above Lmin = {d['Lmin']:.1e}. "
+         f"Intensity map: {mock.galaxy_selection['intensity']} galaxies; galaxy map: "
+         f"{mock.galaxy_selection['n_gal']} galaxies (flux limit {d.get('min_flux', 'none')}). "
+         f"Smoothing lengths: {'top-hat' if mock.tophat else 'Gaussian'} {mock.s_par:.3g} Mpc/h along "
+         f"and Gaussian {mock.s_perp:.3g} Mpc/h across the line of sight (0: none). "
+         f"Pixel noise sigma: {d.get('sigma_noise', 'none')}. {'No mask' if mock.mask is None else 'Masked'}. "
+         f"P0 of I/I_mean and n_gal/n_mean; noise and shot noise are not subtracted. No theory curve. "
          f"{mock.nkbin} linear k bins from {mock.kmin} to {mock.kmax} h/Mpc. "
          f"Dashed: Nyquist frequency k_N; dotted: k_N/2 to k_N/5.")
-fig.text(0.01, 0.01, setup, fontsize=7)
-fig.subplots_adjust(bottom=0.3)
+fig.text(0.01, 0.01, "\n".join(textwrap.wrap(setup, 150)), fontsize=7)  # in lines of 150 characters
+fig.subplots_adjust(bottom=0.24)
 fig.savefig("quickstart_P0.png", dpi=150)
 print("plot saved to quickstart_P0.png")
