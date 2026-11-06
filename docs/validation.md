@@ -23,7 +23,7 @@ The tests come in three tiers, chosen with pytest markers:
 
 | Marker | Contents | Runs on |
 | --- | --- | --- |
-| `fast` | deterministic tests on stored inputs, no generator | laptop, under a minute |
+| `fast` | deterministic tests on stored inputs, no generator | laptop: about 11 minutes with JAX on a 4-core CPU; under a minute in Python 3.8 without JAX, where the JAX tests are skipped |
 | `statistical` | seed ensembles of small configs | laptop or cluster, minutes |
 | `full` | the paper configuration with 100 seeds (`test_paper.py`; first `python -m validation.paper`) | cluster, or with `--pipeline jax --generator jax` about 3 hours on a 4-core CPU with 16 GB, no GPU (7.2 GB per realization, JAX 0.12) |
 
