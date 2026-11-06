@@ -33,7 +33,8 @@ from simple.simple import LognormalIntensityMock
 luminosity_unit = 1e42 * u.erg / u.s
 
 def luminosity_function(L):
-    # dn/dL in 1/Mpc^3/luminosity_unit at L in luminosity_unit (Konno et al. 2016)
+    # dn/dL in 1/Mpc^3/luminosity_unit at L in luminosity_unit: the Schechter fit of
+    # Konno et al. 2016 (ApJ 823, 20), Table 5, EW > 60 A sample with alpha fixed at -1.8
     Lstar, phistar, alpha = 4.87, 3.37e-4, -1.8
     return phistar * (L / Lstar)**alpha * np.exp(-L / Lstar) / Lstar
 
@@ -131,10 +132,16 @@ same seed, `run_batch` gives the P(k) that `lim.run()` gives, to float32
 rounding (at most 4e-8 of the largest P0 for seeds 1 to 20 here).
 
 On a 4-core CPU, the loop above took 1.8 s per mock, and `run_batch`
-0.18 s per mock once compiled, with 20 seeds per call. The first call
-compiles, so it took 12 s for its 20 mocks, and a call with another number
-of seeds compiles again (simple-jax 4e02509, JAX 0.12.0.1, CPU, the setup
-of the script above).
+0.13 to 0.18 s per mock once compiled (two runs of 20 seeds per call). Most
+of the gain comes from compiling the whole mock into one program:
+`jax.jit(mock.simulate)`, called for one seed at a time, took 0.22 s per
+mock. The first call of `run_batch` compiles, so it took 12 s for its 20
+mocks, and a call with another number of seeds compiles again (simple-jax
+4e02509, JAX 0.12.0.1, CPU, the setup of the script above, with
+2.8 × 10⁵ galaxies per mock). The times grow with the number of galaxies:
+with 3.6 × 10⁶ galaxies at 64³, `run_batch` took about 1.3 s per mock and
+was no faster than `jax.jit(simulate)` ([Port notes](port_notes.md),
+"Where the numbers in the docstrings come from").
 
 `run_batch` keeps every mock of the call in memory: the intensity, noise
 and galaxy meshes alone take up to 3 × 4 bytes × (number of cells) per
