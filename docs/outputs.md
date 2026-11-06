@@ -74,9 +74,10 @@ the k = 0 mode, so `k[0]` is 0 and P0[0] = V ⟨δ_1⟩⟨δ_2⟩, the product o
 mean contrasts of the two maps (P2[0] = -2.5 P0[0], since μ = 0 there).
 This bin says nothing about clustering; leave it out. It is not small for
 the galaxy map, whose contrast is taken relative to the expected n̄(z), not
-the measured mean: on simple-jax 7eff61b, config `realspace_unsmoothed`,
-seed 1 (64³ cells, 512 Mpc/h box), `n_gal_P0[0]` is 469 (Mpc/h)³. This
-binning is SIMPLE's.
+the measured mean: on simple-jax 7eff61b, config `realspace_unsmoothed`
+(64³ cells, 512 Mpc/h box) with kmin, kmax and nkbin left at their
+defaults (0, 0.393 h/Mpc, 32 bins), seed 1, `n_gal_P0[0]` is 469 (Mpc/h)³.
+This binning is SIMPLE's.
 
 ### `run_from_catalog` and `multipoles`
 
