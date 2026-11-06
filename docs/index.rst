@@ -23,6 +23,8 @@ JAX steps that can be jitted and run for many seeds at once.
 
 **For SIMPLE users and developers**
 
+* How to move a SIMPLE script to simple-jax, and what catches people out:
+  :doc:`migrating`.
 * What each step of the two classes does, side by side with SIMPLE's
   methods: :doc:`classes`.
 * What differs from SIMPLE: :doc:`differences_from_simple`.
@@ -49,6 +51,7 @@ JAX steps that can be jitted and run for many seeds at once.
    :caption: For SIMPLE users and developers
    :hidden:
 
+   migrating
    classes
    differences_from_simple
    port_notes

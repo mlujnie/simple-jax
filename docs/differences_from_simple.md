@@ -180,8 +180,10 @@ re-opened for this page.
   Fortran (P up to 5e-7). f(k) does not depend on A_s.
 * **Not changed.** The massive neutrinos are treated as in SIMPLE, on
   purpose, to be fixed later (Maja, 2026-11-02; see "Kept as in SIMPLE").
-* **Not wired in yet.** No simple-jax pipeline calls `linear_power` yet; the
-  validation configs give both files.
+* **Where it is used.** Both classes compute P(k) and f(k) with it when
+  `input_pk_filename` or `f_growth_filename` is not given
+  (`IntensityMock.generator_inputs`, since step P11a, #70). The validation
+  configs give both files, so the statistical tests do not use it.
 * **Source.** simple-jax #66; `simple_jax/linear_power.py` docstring;
   project files `linear-power/omega_k_and_sigma8.py` (+ `_out.txt`),
   `linear-power/compare_compute_pk.py`.
