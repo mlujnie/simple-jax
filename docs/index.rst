@@ -9,16 +9,22 @@ Simple Intensity Map Producer for Line Emission (paper:
 dictionary. Its pipeline, ``simple_jax.mock.IntensityMock``, is a set of pure
 JAX steps that can be jitted and run for many seeds at once.
 
-* How to install and use it: the
-  `README <https://github.com/mlujnie/simple-jax#readme>`_ and the
-  `tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb>`_.
+**Using simple-jax**
+
+* How to install it, the quickstart step by step, and what happens in a
+  mock: :doc:`getting_started`.
 * Every key of the input dictionary: :doc:`inputs`.
-* What each step of the two classes does, side by side with SIMPLE's
-  methods: :doc:`classes`.
 * What a mock returns (the results of ``run_batch`` and ``simulate``, the
   power spectra and the files): :doc:`outputs`.
 * The units of the inputs and results, and why I_nu maps are in Jy/sr:
   :doc:`units`.
+* SIMPLE's tutorial run with simple-jax: the
+  `tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb>`_.
+
+**For SIMPLE users and developers**
+
+* What each step of the two classes does, side by side with SIMPLE's
+  methods: :doc:`classes`.
 * What differs from SIMPLE: :doc:`differences_from_simple`.
 * Which SIMPLE version each module comes from, and the port's decisions:
   :doc:`port_notes`.
@@ -30,12 +36,20 @@ JAX steps that can be jitted and run for many seeds at once.
 
 .. toctree::
    :maxdepth: 1
+   :caption: Using simple-jax
    :hidden:
 
+   getting_started
    inputs
-   classes
    outputs
    units
+
+.. toctree::
+   :maxdepth: 1
+   :caption: For SIMPLE users and developers
+   :hidden:
+
+   classes
    differences_from_simple
    port_notes
    api

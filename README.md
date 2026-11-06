@@ -1,15 +1,33 @@
-# SIMPLE-JAX
+# simple-jax
 
-A port of the Simple Intensity Map Producer for Line Emission
-([SIMPLE](https://github.com/mlujnie/simple)) to JAX.
+simple-jax makes lognormal mock line-intensity maps and the matching
+galaxy maps, and measures their power spectra. It is a port to
+[JAX](https://docs.jax.dev) of SIMPLE, the Simple Intensity Map Producer for
+Line Emission ([code](https://github.com/mlujnie/simple), paper:
+[arXiv:2307.08475](https://arxiv.org/abs/2307.08475),
+[ApJ 958 4](https://iopscience.iop.org/article/10.3847/1538-4357/acfef4)).
 
-Work in progress. The first step is a validation framework that compares the
-port with the current SIMPLE code.
+From a cosmology (any astropy cosmology), a luminosity function and a
+description of the survey, it draws a lognormal galaxy catalog in a box, gives each galaxy a line
+luminosity, and paints the galaxies into a line-intensity map (I_λ, I_ν or
+a brightness temperature T_b) and a galaxy map. It can apply a flux limit,
+smoothing by the beam and the spectral resolution, pixel noise, a mask and
+sky subtraction. It then measures the monopole P0 and quadrupole P2 of the
+intensity, galaxy and cross power spectra, and a model gives the
+matching P0 and P2. It takes SIMPLE's inputs, and because every step is
+written in JAX, a whole mock can be compiled, run on a GPU, and run for
+many seeds in one call.
 
-If you use SIMPLE, please cite the paper
-([arXiv:2307.08475](https://arxiv.org/abs/2307.08475),
-[ApJ 958 4](https://iopscience.iop.org/article/10.3847/1538-4357/acfef4)) or the
-code on Zenodo (http://doi.org/10.5281/zenodo.8319528).
+simple-jax follows SIMPLE's pipeline:
+
+<img src="docs/SIMPLE_pipeline.png" alt="SIMPLE's pipeline: inputs (luminosity function, cosmology, noise, smoothing, selection function, sky subtraction, mask) lead to a lognormal galaxy catalog, its luminosities, the intensity mesh, the detected galaxy catalog and mesh, and the power spectrum multipoles" width="600"/>
+
+*Figure from SIMPLE's README (`docs/SIMPLE_pipeline.png` in SIMPLE,
+commit 54dd081), copied with credit. In simple-jax, as in SIMPLE, the
+noise is kept in its own map and added to the intensity map when the power
+spectra are measured.*
+[The two classes, step by step](docs/classes.md) names the function that
+does each step.
 
 ## Install
 
@@ -18,116 +36,147 @@ later (tested in 3.12 and 3.13):
 
     pip install git+https://github.com/mlujnie/simple-jax
 
-pip clones the repository into a temporary folder, installs a copy of the
-code into the environment and deletes the clone, so this copy is not meant
-to be edited (edits are lost on the next reinstall). To change the code
-(developer mode), clone the repository and install it editable instead;
-edits in the folder then take effect without reinstalling:
+This installs `simple_jax` with numpy, scipy, astropy, h5py, pyyaml and JAX
+for CPUs. To edit the code, clone the repository and install it editable
+instead (`git clone https://github.com/mlujnie/simple-jax.git`, then
+`pip install -e .` in the clone).
 
-    git clone https://github.com/mlujnie/simple-jax.git
-    cd simple-jax
-    pip install -e .
-
-Either way, this installs the library (`simple_jax`, version in
-`simple_jax.__version__`, now 0.1.0.dev0: not released yet) with numpy,
-scipy, astropy, h5py, pyyaml and JAX for CPUs. For an NVIDIA GPU (Linux
-x86_64 or aarch64 only), add JAX's CUDA build in the same environment, as in
+For an NVIDIA GPU (Linux only), add JAX's CUDA build, as in
 [JAX's installation guide](https://docs.jax.dev/en/latest/installation.html):
 
     pip install -U "jax[cuda13]"   # or "jax[cuda12]" if the driver is too old for CUDA 13
 
-On a GPU, JAX reserves 75 % of the total GPU memory when its first operation
-runs ([GPU memory allocation](https://docs.jax.dev/en/latest/gpu_memory_allocation.html)).
-To change that, set one of these before starting Python:
+JAX then reserves 75 % of the GPU memory when it starts
+([GPU memory allocation](https://docs.jax.dev/en/latest/gpu_memory_allocation.html));
+`export XLA_PYTHON_CLIENT_MEM_FRACTION=.50` before starting Python reserves
+50 % instead.
 
-    export XLA_PYTHON_CLIENT_PREALLOCATE=false   # take memory as needed (more fragmentation)
-    export XLA_PYTHON_CLIENT_MEM_FRACTION=.50    # reserve 50 % instead of 75 %
+## Quickstart
 
-The validation (`validation/`, with pytest and matplotlib) is not part of
-this install; it runs from a clone of the repository (see
-[Validation](#validation)).
-
-## Usage
-
-The [tutorial](examples/tutorial.ipynb) is SIMPLE's tutorial notebook run with
-simple-jax: a mock step by step, its plots, saving and loading, the power
-spectra, and the power spectrum model against the mean of 20 mocks. It runs
-in about two minutes on a 4-core CPU.
-
-simple-jax has two classes, both made from SIMPLE's input dictionary or the
-name of its YAML file. [docs/classes.md](docs/classes.md) compares them step
-by step.
-
-`simple_jax.mock.IntensityMock` is the pipeline itself: its methods are pure
-JAX functions of their arguments (a seed, a catalog) and the inputs, which
-keep nothing and write no files, so they can be jitted, chained and run on a GPU. Many mocks of the
-same inputs can run in one call, with `jax.vmap` over the seeds; each gives
-the maps and P(k) that `LognormalIntensityMock.run()` (below) gives for that seed, to float32 rounding (see
-`docs/differences_from_simple.md`). The settings cannot be changed after
-the mock is made (setting one raises an error), so make a new mock for new
-inputs. On a 4-core CPU, with `rsd_full`'s settings without its mask
-(3.6 M galaxies), `run_batch` with 4 or 8 seeds took 1.3-1.4 s per mock at
-64³ cells and 1.4 s at 128³, and `jax.jit(mock.simulate)` one seed at a time
-1.1 s at 64³, 1.5 s at 128³ and 3.6 s at 256³ (simple-jax #88; setup in
-`docs/port_notes.md`). It has not been measured on a GPU:
+[examples/quickstart.py](examples/quickstart.py) makes four mocks of the
+Lyman-alpha line intensity and of the detected galaxies at z = 2, in a
+256 Mpc/h box with 64³ cells. It runs in about 15 s on a 4-core laptop CPU,
+most of it compiling. Its core is:
 
 ```python
-import jax
+import astropy.units as u
+import numpy as np
+from astropy.cosmology import Planck18
 from simple_jax.mock import IntensityMock
 
-mock = IntensityMock("example_input_file.yaml")
-results = mock.run_batch([1, 2, 3, 4])  # results["intensity_P0"] has shape (4, nkbin)
-one = jax.jit(mock.simulate)(5)  # one seed: the maps and P(k), as JAX arrays (no catalog)
+inputs = {
+    "cosmology": Planck18,                    # distances, H(z), and the input P(k)
+    "n_s": 0.9645, "lnAs": 3.094,             # primordial P(k): n_s and ln(10^10 A_s)
+    "redshift": 2.0,                          # redshift of the box centre
+    "box_size": np.array([256, 256, 256]) * u.Mpc / Planck18.h,  # 256 Mpc/h
+    "N_mesh": [64, 64, 64],                   # cells; axis 0 is the line of sight
+    "RSD": True,                              # redshift-space distortions
+    "bias": 1.5,                              # linear galaxy bias
+    "luminosity_function": luminosity_function,  # dn/dL: a function, a table or a CSV file
+    "luminosity_unit": 1e42 * u.erg / u.s,    # the unit of L in the luminosity function
+    "Lmin": 2e41 * u.erg / u.s,               # the faintest galaxy made
+    "lambda_restframe": 1215.67 * u.angstrom, # the line: Lyman-alpha, so the map is I_lambda
+    "min_flux": 3e-17 * u.erg / u.s / u.cm**2,  # flux limit of the detected galaxies
+    "galaxy_selection": {"intensity": "all", "n_gal": "detected"},  # which galaxies each map has
+    "do_angular_smooth": True, "sigma_beam": 6 * u.arcsec,    # Gaussian beam (sigma, not FWHM)
+    "do_spectral_smooth": True, "dlambda": 5 * u.angstrom,    # spectral resolution (sigma)
+    "sigma_noise": 2e-22 * u.erg / u.s / u.cm**2 / u.angstrom / u.arcsec**2,  # pixel noise
+    "run_pk": {"intensity": True, "n_gal": True, "cross": True},  # which power spectra
+    "kmin": 0.02, "kmax": 0.78, "nkbin": 31,  # k bins in h/Mpc
+}
+mock = IntensityMock(inputs)
+results = mock.run_batch([1, 2, 3, 4])  # four mocks, seeds 1 to 4, in one call
+print(results["intensity_P0"].shape)    # (4, 31): one row per seed, one column per k bin
 ```
 
-Any chain of its steps can be jitted on its own, as in
-[examples/jitted_partial_run.py](examples/jitted_partial_run.py) (only the
-catalog and the intensity mesh).
+The script defines `luminosity_function` (a Schechter function) and plots
+the mean P0 of the four mocks (`pip install matplotlib` for the plot). [examples/quickstart_yaml.py](examples/quickstart_yaml.py)
+runs the same mock from the YAML file [examples/quickstart.yaml](examples/quickstart.yaml),
+which explains every input with its unit and default. All inputs are
+listed in [Inputs](docs/inputs.md).
 
-`simple_jax.simple_interface.LognormalIntensityMock` is SIMPLE's class of
-the same name on top of the pipeline, so a script written for SIMPLE only
-changes its import line:
+## What you get
+
+`results` is a dictionary of JAX arrays, each with a first axis of one row
+per seed (`np.asarray` turns one into a numpy array):
+
+| Key | Shape | Unit | What it is |
+| --- | --- | --- | --- |
+| `k` | (seeds, nkbin) | h/Mpc | mean \|k\| of the Fourier modes in each k bin |
+| `<tracer>_P0`, `<tracer>_P2` | (seeds, nkbin) | (Mpc/h)³ | monopole and quadrupole of the power spectrum |
+| `intensity_mesh` | (seeds, *N_mesh) | map unit | line intensity in each cell, smoothed, without noise |
+| `noise_mesh` | (seeds, *N_mesh) | map unit | pixel noise in each cell |
+| `n_gal_mesh` | (seeds, *N_mesh) | Mpc⁻³ | number density of the galaxies of the galaxy map |
+| `mean_intensity` | (seeds,) | map unit | expected mean intensity Ī |
+| `N_galaxies` | (seeds,) | | number of galaxies drawn |
+
+The tracers are those set True in `run_pk`: `intensity`, `n_gal`, `cross`
+(intensity × galaxies), `sky_subtracted_intensity` and
+`sky_subtracted_cross`. The map unit `mock.unit` is erg/s/cm²/arcsec²/Å for
+I_λ, Jy/sr for I_ν and μK for T_b ([Units](docs/units.md)).
+
+P0 and P2 are the power spectra of the maps divided by their expected mean
+(I/Ī and n_gal/n̄(z)), averaged over the Fourier modes in each of `nkbin`
+equal-width bins from `kmin` to `kmax`, with P2 weighted by 5 L₂(μ). Shot
+noise and pixel noise are not subtracted, and the mask, smoothing and
+painting are not corrected for; `simple_jax.model.Power_Spectrum_Model`
+gives the model P0 and P2 with these effects included. If a mock draws more
+galaxies than `simulate` made room for, its results are NaN, and
+`run_batch` runs it again. [Outputs](docs/outputs.md) has the details.
+
+## Two classes
+
+`simple_jax.mock.IntensityMock`, used above, is the fast way: its methods
+return JAX arrays, keep nothing, write no files, and can be compiled with
+`jax.jit` and run for many seeds at once.
+
+`simple_jax.simple_interface.LognormalIntensityMock` is SIMPLE's class: a
+script written for SIMPLE runs after changing its import line. It runs one
+seed (`seed_lognormal` in the inputs), keeps the results as numpy arrays
+and astropy quantities, and writes SIMPLE's HDF5 files to `out_dir`:
 
 ```python
 from simple_jax.simple_interface import LognormalIntensityMock
 
-lim = LognormalIntensityMock("example_input_file.yaml")
-lim.run(save_meshes=True)  # catalog, meshes and P(k), saved under lim.out_dir
-
-# or step by step, as in SIMPLE's tutorial notebook
-lim.run_lognormal_simulation()  # the JAX generator, from seed_lognormal
-# (output_matter=True, output_velocity=True also keep and save its grids)
-lim.assign_redshift_along_axis()
-lim.assign_luminosity()
-lim.assign_flux()
-lim.get_galaxy_indices("RSD_Position", "RSD_indices")  # with RSD
-lim.apply_selection_function()
-lim.paint_intensity_mesh()
-lim.get_intensity_noise_cube()
-lim.paint_galaxy_mesh()
-k, P0, P2 = lim.Pk_multipoles(tracer="intensity", save=True)
+lim = LognormalIntensityMock({**inputs, "seed_lognormal": 1, "out_dir": "./my_mock"})  # or a YAML file
+lim.run(save_meshes=True)                          # one mock: catalog, maps and P(k), saved in out_dir
+k, P0, P2 = lim.Pk_multipoles(tracer="intensity")  # or step by step, as in SIMPLE's tutorial
 ```
 
-It keeps the results on the instance as numpy arrays and astropy quantities
-(`lim.cat`, `lim.intensity_mesh`, ...), and every file is HDF5 in SIMPLE's
-`out_dir` layout. Its pipeline is `lim.mock`, and the pipeline's settings and
-steps can be read on `lim` too (`lim.box`, `lim.simulate(5)`). Unlike in
-SIMPLE, a setting cannot be changed after the mock is made. Any part of the
-run can be done alone, as in [examples/partial_run.py](examples/partial_run.py)
-(only the catalog and the intensity mesh, with files). How simple-jax
-differs from SIMPLE is listed in
-[docs/differences_from_simple.md](docs/differences_from_simple.md).
+## Learn more
+
+* [Getting started](docs/getting_started.md): the quickstart step by step,
+  and what happens in a mock.
+* [Tutorial notebook](examples/tutorial.ipynb): SIMPLE's tutorial run with
+  simple-jax, a mock step by step, its plots, and the model against the
+  mean of 20 mocks.
+* [Inputs](docs/inputs.md), [Outputs](docs/outputs.md) and
+  [Units](docs/units.md).
+* [The two classes, step by step](docs/classes.md), next to SIMPLE's
+  methods.
+* [Differences from SIMPLE](docs/differences_from_simple.md): random
+  numbers, float32, and what is read differently.
 
 ## Validation
 
-How simple-jax is compared with SIMPLE, and how to install and run the
-tests, is in [docs/validation.md](docs/validation.md). The layout of the
-repository and the rules for changes are in
-[docs/developer.md](docs/developer.md).
+simple-jax is tested against SIMPLE: deterministic tests compare each step
+with references stored from SIMPLE, and statistical tests compare the
+power spectra of seed ensembles. In a clone, `pip install -e ".[validation]"`
+and `pytest -m fast` run the quick tests (about 11 minutes on a 4-core
+CPU). [Validation](docs/validation.md) explains the tests
+and how to run them, and [Developer notes](docs/developer.md) the layout of
+the repository.
+
+## Citing
+
+If you use simple-jax, please cite the SIMPLE paper
+([arXiv:2307.08475](https://arxiv.org/abs/2307.08475),
+[ApJ 958 4](https://iopscience.iop.org/article/10.3847/1538-4357/acfef4)) or
+the SIMPLE code on Zenodo (http://doi.org/10.5281/zenodo.8319528).
 
 ## License
 
-SIMPLE-JAX is a port of SIMPLE and, like SIMPLE, is free software: you can
+simple-jax is a port of SIMPLE and, like SIMPLE, is free software: you can
 redistribute it and/or modify it under the terms of the GNU General Public
 License as published by the Free Software Foundation, either version 3 of the
 License, or (at your option) any later version (SPDX: `GPL-3.0-or-later`).

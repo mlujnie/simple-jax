@@ -59,7 +59,8 @@ as unconfirmed, not left out and not stated as fact.
   `git clone https://github.com/mlujnie/simple`;
 * the lognormal_galaxies paper (Agrawal et al. 2017,
   [arXiv:1706.09195](https://arxiv.org/abs/1706.09195));
-* this repository's README, docstrings and `validation/references/CHANGELOG.md`.
+* this repository's README, the pages in `docs/`, docstrings and
+  `validation/references/CHANGELOG.md`.
 
 ### When and how deep
 
@@ -127,8 +128,8 @@ Each item is marked with how deep to check it:
     in `pyproject.toml`.
   * (normal) Its licence is compatible with GPL-3.0.
 * **Public docs**
-  * (normal) The README, docstrings and comments match the code; the
-    README's commands work as written.
+  * (normal) The README and docs/, docstrings and comments match the code;
+    the commands in the README and docs/ work as written.
   * (normal) Nothing private is added (local paths, internal notes,
     personal names).
 * **Speed and GPU**
