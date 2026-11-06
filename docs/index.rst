@@ -20,12 +20,10 @@ JAX steps that can be jitted and run for many seeds at once.
 * Which SIMPLE version each module comes from, and the port's decisions:
   :doc:`port_notes`.
 * Every module, class and function: :doc:`api`.
-
-To build these pages locally, in a clone of the repository, in Python 3.12 or
-later (the build imports simple_jax, which needs jax)::
-
-    pip install -e ".[docs]"
-    sphinx-build docs docs/_build/html
+* How simple-jax is validated against SIMPLE, and how to run the tests:
+  :doc:`validation`.
+* The layout of the repository, how to build these pages, and the rules for
+  changes: :doc:`developer`.
 
 .. toctree::
    :maxdepth: 1
@@ -36,3 +34,5 @@ later (the build imports simple_jax, which needs jax)::
    differences_from_simple
    port_notes
    api
+   validation
+   developer
