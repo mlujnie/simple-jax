@@ -115,9 +115,14 @@ Without them, the mock is still made, but the first draw raises a
 | `input_pk_filename` | text file | computed | the linear matter P(k) |
 | `f_growth_filename` | text file | computed | the linear growth rate f(k), used for the velocities with RSD |
 
-simple-jax currently accepts only flat cosmologies, astropy's
-`FlatLambdaCDM` and `FlatwCDM`, and raises a `ValueError` for any other
-(`simple_jax.cosmology.from_astropy`). SIMPLE accepts any astropy cosmology.
+Any astropy cosmology works, as in SIMPLE: flat or curved, w0waCDM,
+wpwaCDM, w0wzCDM or a class of your own. For the JAX code,
+`simple_jax.cosmology.from_astropy` evaluates astropy's H(z), D(z) and
+D_L(z) once per mock and interpolates them with cubic splines (see
+[Differences from SIMPLE](differences_from_simple.md), entry 7). Note that
+the input P(k) and f(k) computed from the cosmology hold w fixed at
+w(z_mid) and pass Om0 and Ode0 only, as SIMPLE does (simple/simple.py:1514),
+so for a w0wa cosmology they are an approximation.
 
 * **A dict** is passed to astropy's `FlatwCDM`, with its defaults for
   missing parameters. In astropy 8.0.2 those include `Tcmb0 = 0 K`, which
@@ -393,7 +398,6 @@ All of these are listed above. In short:
   SIMPLE requires all four.
 * `dlambda`, `dnu` and `sigma_beam` are read only when their smoothing is on.
 * The input P(k) file must reach k = 100 h/Mpc.
-* Only flat cosmologies, for now (see "Cosmology and input P(k)").
 * A luminosity function or `min_flux` given as a Python function is turned
   into a table once, when the mock is made. A function of z is called with
   one redshift at a time.
