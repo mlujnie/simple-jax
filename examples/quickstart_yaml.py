@@ -59,11 +59,18 @@ ax.set(yscale="log", xlabel=r"$k$ [$h$/Mpc]", ylabel=r"$P_0(k)$ [(Mpc/$h$)$^3$]"
 ax.legend()
 # The caption states the setup. All of it but the luminosity function is read
 # from the mock, so it stays right when the inputs change.
-try:  # the code that made the plot: the simple-jax version and, from a git checkout, its commit
-    commit = subprocess.run(["git", "describe", "--always", "--dirty"], capture_output=True, text=True,
-                            cwd=os.path.dirname(simple_jax.__file__)).stdout.strip() or "unknown commit"
-except OSError:
-    commit = "unknown commit"
+# The code that made the plot: the simple-jax version and, from a git checkout of
+# simple-jax (a .git folder next to the simple_jax package), its commit. An
+# installed copy has no commit: git would report the commit of whatever repository
+# the installation is in.
+repo = os.path.dirname(os.path.dirname(os.path.abspath(simple_jax.__file__)))
+commit = "unknown commit"
+if os.path.exists(os.path.join(repo, ".git")):
+    try:
+        commit = subprocess.run(["git", "describe", "--always", "--dirty"], capture_output=True, text=True,
+                                cwd=repo).stdout.strip() or commit
+    except OSError:  # git is not installed
+        pass
 d = mock.input_dict  # the inputs, evaluated
 line = f"{mock.lambda_0} AA" if mock.lambda_0 is not None else f"{mock.nu_0:.4g} Hz"  # rest frame
 if d.get("input_pk_filename") and d.get("f_growth_filename"):
