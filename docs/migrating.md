@@ -90,9 +90,10 @@ SIMPLE's names and arguments, and keeps its results on the instance
 (`lim.cat`, `lim.intensity_mesh`, ...) as numpy arrays and astropy
 quantities, as SIMPLE does. It writes SIMPLE's files under `out_dir`.
 
-**Use the JAX generator (recommended).** simple-jax has no C++ generator. The two C++
-calls still work, but they warn (`FutureWarning`), and the first runs the
-JAX generator. Replace them by the one call that does the same:
+**Use the JAX generator (recommended).** simple-jax has no C++
+generator. The two C++ calls still work, but they warn (`FutureWarning`),
+and the first runs the JAX generator. Replace them by the one call that
+does the same:
 
 ```diff
 -lim.run_lognormal_simulation_cpp()
@@ -136,10 +137,10 @@ of seeds compiles again (simple-jax 4e02509, JAX 0.12.0.1, CPU, the setup
 of the script above).
 
 `run_batch` keeps every mock of the call in memory: the intensity, noise
-and galaxy meshes alone take up to 3 × 4 bytes × (number of cells) per seed, 3 MB
-at 64³ and 25 MB at 128³, and the steps need more while they run. For many
-seeds or large meshes, call it on chunks of seeds of one size, so that it
-compiles only once:
+and galaxy meshes alone take up to 3 × 4 bytes × (number of cells) per
+seed, 3 MB at 64³ and 25 MB at 128³, and the steps need more while they
+run. For many seeds or large meshes, call it on chunks of seeds of one
+size, so that it compiles only once:
 
 ```python
 P0_all = [np.asarray(mock.run_batch(np.arange(start, start + 10))["intensity_P0"])
