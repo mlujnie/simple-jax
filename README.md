@@ -161,6 +161,8 @@ k, P0, P2 = lim.Pk_multipoles(tracer="intensity")  # or step by step, as in SIMP
   mean of 20 mocks.
 * [Inputs](docs/inputs.md), [Outputs](docs/outputs.md) and
   [Units](docs/units.md).
+* [Migrating from SIMPLE](docs/migrating.md): a SIMPLE script moved to
+  simple-jax, and what catches people out.
 * [The two classes, step by step](docs/classes.md), next to SIMPLE's
   methods.
 * [Differences from SIMPLE](docs/differences_from_simple.md): random
