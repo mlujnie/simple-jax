@@ -27,7 +27,6 @@ The tests come in three tiers, chosen with pytest markers:
 | `statistical` | seed ensembles of small configs | laptop or cluster, minutes |
 | `full` | the paper configuration with 100 seeds (`test_paper.py`; first `python -m validation.paper`) | cluster, or with `--pipeline jax --generator jax` about 3 hours on a 4-core CPU with 16 GB, no GPU (7.2 GB per realization, JAX 0.12) |
 
-
 ## Install
 
 1. Install SIMPLE and lognormal_galaxies as in
@@ -96,8 +95,7 @@ generator or of lognormal_galaxies, which SIMPLE (in its Python 3.8
 environment, `SIMPLE_PYTHON`) makes. The JAX pipeline runs every config;
 it draws the detections of `realspace_probabilistic` with `jax.random`, so
 they differ from SIMPLE's galaxy by galaxy, and only the statistics compare.
-With
-`--pipeline jax --generator jax`, a config with RSD and no
+With `--pipeline jax --generator jax`, a config with RSD and no
 `f_growth_filename` gets the growth rate f(k) from the cosmology
 (`simple_jax.linear_power`, the port of lognormal_galaxies' `compute_pk`).
 With `--pipeline reference --generator jax` it does not: there a config with
@@ -127,4 +125,3 @@ example
 
 They are only remade on purpose (`--overwrite`), with a line in
 `validation/references/CHANGELOG.md`.
-
