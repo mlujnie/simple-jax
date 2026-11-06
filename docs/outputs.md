@@ -65,8 +65,18 @@ except `N_galaxies` is NaN (`k` and `mean_intensity` too), and
 `N_galaxies` is larger than the rows. `run_batch` notices this and runs
 the batch again with enough rows; `simulate` does not.
 
-**Empty k bins** (for example below the fundamental mode 2π/L) give NaN in
-`k`, P0 and P2.
+**Empty k bins** (no Fourier mode in the bin, for example a first bin
+from kmin > 0 to below the fundamental mode 2π/L) give NaN in `k`, P0 and
+P2.
+
+**The first bin with kmin = 0** (the default) is not empty: it holds only
+the k = 0 mode, so `k[0]` is 0 and P0[0] = V ⟨δ_1⟩⟨δ_2⟩, the product of the
+mean contrasts of the two maps (P2[0] = -2.5 P0[0], since μ = 0 there).
+This bin says nothing about clustering; leave it out. It is not small for
+the galaxy map, whose contrast is taken relative to the expected n̄(z), not
+the measured mean: on simple-jax 7eff61b, config `realspace_unsmoothed`,
+seed 1 (64³ cells, 512 Mpc/h box), `n_gal_P0[0]` is 469 (Mpc/h)³. This
+binning is SIMPLE's.
 
 ### `run_from_catalog` and `multipoles`
 
@@ -100,8 +110,9 @@ and the P0, P2 stay numbers, in h/Mpc and (Mpc/h)³.
 
 ## What P0 and P2 are
 
-The power spectra are those of the maps divided by their mean, so they are
-in (Mpc/h)³ whatever the map unit. Nothing is subtracted from them and
+The power spectra are those of the maps divided by their expected mean
+(Ī and n̄(z), see step 1 below), so they are in
+(Mpc/h)³ whatever the map unit. Nothing is subtracted from them and
 nothing is corrected. Each step below is SIMPLE's (`Pk_multipoles` and the
 methods it calls, `simple/simple.py`; the SIMPLE paper, Lujan Niemeyer et
 al. 2023, ApJ 958, 4, arXiv:2307.08475); the code is in
