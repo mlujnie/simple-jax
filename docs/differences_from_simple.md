@@ -235,7 +235,7 @@ re-opened for this page.
 * **Why.** astropy cannot run inside `jax.jit`. A table keeps astropy as
   the only source of the cosmology, so that every astropy cosmology works
   (w0waCDM, curved universes, a user's own class). Gradients with respect
-  to the cosmological parameters are not available. Until simple-jax #97,
+  to the cosmological parameters are not available. Until simple-jax #98,
   `simple_jax.cosmology` was a differentiable JAX copy of astropy's
   FlatLambdaCDM and FlatwCDM, which refused every other cosmology; Maja
   chose the tables on 2026-11-06.
@@ -254,7 +254,7 @@ re-opened for this page.
   cross noise) by up to 1e-7 relative over the eight setups compared
   (largest: P_shot of the intensity for `realspace_paper_small_undetected`;
   run at P5b, simple-jax #52, against SIMPLE 5b792a5).
-* **Source.** simple-jax #15, #22, #36, #47, #52, #97; project files
+* **Source.** simple-jax #15, #22, #36, #47, #52, #98; project files
   `astropy-cosmology/`, `catalog-step/pr22-review/`,
   `pk-model-port/compare_jax_out.txt`.
 
