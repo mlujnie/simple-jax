@@ -112,7 +112,7 @@ per seed (`np.asarray` turns one into a numpy array):
 | `k` | (seeds, nkbin) | h/Mpc | mean \|k\| of the Fourier modes in each k bin |
 | `<tracer>_P0`, `<tracer>_P2` | (seeds, nkbin) | (Mpc/h)³ | monopole and quadrupole of the power spectrum |
 | `intensity_mesh` | (seeds, *N_mesh) | map unit | line intensity in each cell, smoothed, without noise |
-| `noise_mesh` | (seeds, *N_mesh) | map unit | pixel noise in each cell |
+| `noise_mesh` | (seeds, *N_mesh) | map unit | pixel noise in each cell; (seeds,) of zeros without `sigma_noise` |
 | `n_gal_mesh` | (seeds, *N_mesh) | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map |
 | `mean_intensity` | (seeds,) | map unit | mean intensity Ī that the map is divided by (expected from the luminosity function; see Outputs) |
 | `N_galaxies` | (seeds,) | | number of galaxies drawn |
@@ -137,8 +137,10 @@ galaxies than `simulate` made room for, its results are NaN, and
 return JAX arrays, keep nothing, write no files, and can be compiled with
 `jax.jit` and run for many seeds at once.
 
-`simple_jax.simple_interface.LognormalIntensityMock` is SIMPLE's class: a
-script written for SIMPLE runs after changing its import line. It runs one
+`simple_jax.simple_interface.LognormalIntensityMock` is SIMPLE's class:
+most scripts written for SIMPLE run after changing their import line
+([Differences from SIMPLE](docs/differences_from_simple.md) lists what
+does not, such as changing a setting after the mock is made). It runs one
 seed (`seed_lognormal` in the inputs), keeps the results as numpy arrays
 and astropy quantities, and writes SIMPLE's HDF5 files to `out_dir`:
 
