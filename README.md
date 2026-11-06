@@ -64,6 +64,12 @@ import numpy as np
 from astropy.cosmology import Planck18
 from simple_jax.mock import IntensityMock
 
+def luminosity_function(L):
+    """dn/dL in 1/Mpc^3 per 1e42 erg/s at L in 1e42 erg/s: a Schechter function
+    of Lyman-alpha emitters at z = 2.2 (Konno et al. 2016, arXiv:1512.01854)"""
+    Lstar, phistar, alpha = 4.87, 3.37e-4, -1.8
+    return phistar * (L / Lstar)**alpha * np.exp(-L / Lstar) / Lstar
+
 inputs = {
     "cosmology": Planck18,                    # distances, H(z), and the input P(k)
     "n_s": 0.9645, "lnAs": 3.094,             # primordial P(k): n_s and ln(10^10 A_s)
@@ -89,9 +95,10 @@ results = mock.run_batch([1, 2, 3, 4])  # four mocks, seeds 1 to 4, in one call
 print(results["intensity_P0"].shape)    # (4, 31): one row per seed, one column per k bin
 ```
 
-The script defines `luminosity_function` (a Schechter function) and plots
-the mean P0 of the four mocks (`pip install matplotlib` for the plot). [examples/quickstart_yaml.py](examples/quickstart_yaml.py)
-runs the same mock from the YAML file [examples/quickstart.yaml](examples/quickstart.yaml),
+The script also plots the mean P0 of the four mocks (`pip install
+matplotlib` for the plot).
+[examples/quickstart_yaml.py](examples/quickstart_yaml.py) runs the same
+mock from the YAML file [examples/quickstart.yaml](examples/quickstart.yaml),
 which explains every input with its unit and default. All inputs are
 listed in [Inputs](docs/inputs.md).
 
@@ -106,8 +113,8 @@ per seed (`np.asarray` turns one into a numpy array):
 | `<tracer>_P0`, `<tracer>_P2` | (seeds, nkbin) | (Mpc/h)³ | monopole and quadrupole of the power spectrum |
 | `intensity_mesh` | (seeds, *N_mesh) | map unit | line intensity in each cell, smoothed, without noise |
 | `noise_mesh` | (seeds, *N_mesh) | map unit | pixel noise in each cell |
-| `n_gal_mesh` | (seeds, *N_mesh) | Mpc⁻³ | number density of the galaxies of the galaxy map |
-| `mean_intensity` | (seeds,) | map unit | expected mean intensity Ī |
+| `n_gal_mesh` | (seeds, *N_mesh) | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map |
+| `mean_intensity` | (seeds,) | map unit | mean intensity Ī that the map is divided by (expected from the luminosity function; see Outputs) |
 | `N_galaxies` | (seeds,) | | number of galaxies drawn |
 
 The tracers are those set True in `run_pk`: `intensity`, `n_gal`, `cross`

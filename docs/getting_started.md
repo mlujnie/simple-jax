@@ -115,28 +115,34 @@ step](classes.md) names the function of each.
    galaxy density field whose power spectrum is b² times the input matter
    P(k), sampled with galaxies at the mean density n̄ that the luminosity
    function gives above `Lmin`. With RSD, each galaxy also gets a velocity
-   from the linear matter field and the growth rate. simple-jax uses a JAX
-   port of lognormal_galaxies, which draws other random numbers than the
-   C++ code SIMPLE calls.
+   from the lognormal matter field, through the linear continuity equation
+   with the growth rate f(k). simple-jax uses a JAX port of
+   lognormal_galaxies, which draws other random numbers than the C++ code
+   SIMPLE calls.
 1. **Redshifts, luminosities and fluxes.** Each galaxy's redshift follows
    from its distance along the line of sight, with the box centred at the
    input redshift. With RSD, its position is moved by its velocity along the
    line of sight. Its luminosity is drawn from the luminosity function, and
    its line flux follows from the luminosity distance.
 2. **Selection.** A galaxy whose flux is above the flux limit is detected.
+   The flux limit is given, or derived from a target density of detected
+   galaxies (`limit_ngal`); with a flux limit per cell, a table of detection
+   probabilities can make the detection random.
 3. **The maps.** The intensity of the galaxies chosen for the intensity
    map is painted into the cells they lie in, giving the line intensity of
    each cell, and the map is smoothed by the beam and the spectral
    resolution. The chosen galaxies of the galaxy map are counted per cell,
    giving their number density.
-4. **The means.** The mean intensity Ī and the mean galaxy density n̄(z) of
-   each slice along the line of sight are computed from the luminosity
-   function and the selection.
+4. **The means.** The mean intensity Ī (one number, averaged over the
+   slices along the line of sight) and the mean galaxy density n̄(z) of
+   each slice are computed from the luminosity function and the selection
+   (with a flux limit per cell, Ī is the measured mean of the map).
 5. **Noise.** Gaussian pixel noise is drawn in every cell, kept as its own
    map.
-6. **Power spectra.** The maps are divided by their means, the sky is
-   subtracted from the intensity map if asked, the noise is added to it,
-   the mask is applied, and the monopole and quadrupole of the power
+6. **Power spectra.** The maps are divided by their means. From the
+   intensity map, the sky is subtracted if asked, the noise is added, and
+   the mean of each slice along the line of sight is subtracted. The mask
+   is applied to both maps, and the monopole and quadrupole of the power
    spectra are measured in k bins.
 
 How the steps are computed differs from SIMPLE in a few places (random
