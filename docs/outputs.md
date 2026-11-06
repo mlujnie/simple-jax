@@ -1,0 +1,223 @@
+# Outputs
+
+This page lists what a simple-jax mock gives back: the dictionary of
+results of `IntensityMock` (`run_batch`, `simulate`, `run_from_catalog`,
+`multipoles`), what the power spectra in it are, and what
+`LognormalIntensityMock` keeps and writes. The units are those of
+[Units](units.md). The shapes and dtypes below were measured on
+simple-jax main baa717b (JAX 0.12.0.1, configs `realspace_unsmoothed` and `rsd_full` of
+`validation/configs/`: 64³ cells in a 512 Mpc/h box, kmin 0.01 h/Mpc, kmax
+0.39 h/Mpc, nkbin 37, tracers intensity, n_gal and cross).
+
+## The results dictionary
+
+```python
+from simple_jax.mock import IntensityMock
+
+mock = IntensityMock("my_inputs.yaml")    # or SIMPLE's input dictionary
+results = mock.run_batch([1, 2, 3, 4])    # four mocks, seeds 1 to 4
+```
+
+`results` is a dictionary of JAX arrays. `run_batch(seeds)` gives each key
+a first axis of length `len(seeds)`, one row per seed; `simulate(seed)`
+gives one mock, without that axis. In the table, `N_mesh` is the number of
+cells along each axis (axis 0 is the line of sight), `nkbin` the number of
+k bins, and the map unit `mock.unit` is erg/s/cm²/arcsec²/Å for an I_λ map,
+Jy/sr for an I_ν map and μK for a T_b map ([Units](units.md)).
+
+| Key | Shape (`simulate`) | dtype | Unit | What it is |
+| --- | --- | --- | --- | --- |
+| `k` | (nkbin,) | float64 | h/Mpc | mean \|k\| of the Fourier modes in each k bin (the same for every seed that ran, see below) |
+| `<tracer>_P0` | (nkbin,) | float64 | (Mpc/h)³ | monopole of the tracer's power spectrum in each k bin |
+| `<tracer>_P2` | (nkbin,) | float64 | (Mpc/h)³ | quadrupole of the tracer's power spectrum in each k bin |
+| `intensity_mesh` | N_mesh | float32 | map unit | line intensity of the galaxies in each cell, smoothed, without noise |
+| `noise_mesh` | N_mesh, or () without `sigma_noise` | float32 | map unit | pixel noise of each cell (0 without `sigma_noise`) |
+| `n_gal_mesh` | N_mesh | float32 | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map in each cell |
+| `mean_intensity` | () | float64 | map unit | mean intensity Ī that the intensity map is divided by (below) |
+| `N_galaxies` | () | int64 | none | number of galaxies the generator made |
+
+`run_batch` adds the seed axis in front: for 4 seeds `k` and each P0, P2
+have shape (4, nkbin), the meshes (4, *N_mesh), and `mean_intensity`,
+`N_galaxies` and a noise mesh without noise (4,).
+
+**Tracers.** Only the tracers set to True in the input `run_pk` have P0
+and P2 keys:
+
+| Tracer | Power spectrum of |
+| --- | --- |
+| `intensity` | the intensity map with itself |
+| `n_gal` | the galaxy map with itself |
+| `cross` | the intensity map with the galaxy map |
+| `sky_subtracted_intensity` | the sky-subtracted intensity map with itself (needs `footprint_radius`) |
+| `sky_subtracted_cross` | the sky-subtracted intensity map with the galaxy map (needs `footprint_radius`) |
+
+**Which galaxies are in the maps.** `galaxy_selection` chooses, for the
+intensity map and for the galaxy map separately, all galaxies, the detected
+ones or the undetected ones (detected: flux above the flux limit
+`min_flux`, or one derived from `limit_ngal`). Each galaxy is painted in the
+cell it lies in (nearest grid point); with RSD, in the cell of its
+redshift-space position.
+
+**A catalog that did not fit.** JAX needs the number of catalog rows before
+it runs, so `simulate` makes room for a number of galaxies a little above
+the expected number. If the generator makes more, every key of that mock
+except `N_galaxies` is NaN (`k` and `mean_intensity` too), and
+`N_galaxies` is larger than the rows. `run_batch` notices this and runs
+the batch again with enough rows; `simulate` does not.
+
+**Empty k bins** (no Fourier mode in the bin, for example a first bin
+from kmin > 0 to below the fundamental mode 2π/L) give NaN in `k`, P0 and
+P2.
+
+**The first bin with kmin = 0** (the default) is not empty: it holds only
+the k = 0 mode, so `k[0]` is 0 and P0[0] = V ⟨δ_1⟩⟨δ_2⟩, the product of the
+mean contrasts of the two maps (P2[0] = -2.5 P0[0], since μ = 0 there).
+This bin says nothing about clustering; leave it out. It is not small for
+the galaxy map, whose contrast is taken relative to the expected n̄(z), not
+the measured mean: on simple-jax 7eff61b, config `realspace_unsmoothed`
+(64³ cells, 512 Mpc/h box) with kmin, kmax and nkbin left at their
+defaults (0, 0.393 h/Mpc, 32 bins), seed 1, `n_gal_P0[0]` is 469 (Mpc/h)³.
+This binning is SIMPLE's.
+
+### `run_from_catalog` and `multipoles`
+
+`mock.run_from_catalog(position, ...)` runs the same steps on a catalog
+that you give. It returns the keys above (without `N_galaxies`, and without
+a seed axis) and the catalog columns, as numpy arrays with one row per
+galaxy:
+
+| Key | Shape | Unit | What it is |
+| --- | --- | --- | --- |
+| `Position` | (N, 3) | Mpc/h | position in the box; axis 0 is the line of sight |
+| `Velocity` | (N, 3) | km/s | peculiar velocity (only if velocities are given) |
+| `luminosity` | (N,) | erg/s | line luminosity |
+| `cosmo_redshift` | (N,) | none | redshift from the distance along the line of sight |
+| `RSD_Position` | (N, 3) | Mpc/h | position moved along the line of sight by the velocity (with velocities) |
+| `RSD_redshift` | (N,) | none | observed redshift, cosmological and Doppler (with velocities) |
+| `flux` | (N,) | erg/s/cm² | line flux, from the luminosity and `cosmo_redshift` |
+| `realspace_indices` | (N, 3) | none | cell of `Position` |
+| `RSD_indices` | (N, 3) | none | cell of `RSD_Position` (with RSD only) |
+| `detected` | (N,) | none | True if the galaxy is above the flux limit (or, with a detection probability `selection_function`, if it was drawn as detected) |
+
+`mock.multipoles(intensity_mesh, n_gal_mesh, noise_mesh)` gives only `k`
+and the P0, P2 keys, from meshes you give (for example meshes loaded from
+a file).
+
+`mock.units()` gives the unit of the meshes, `mean_intensity` and the
+catalog columns with a unit (`Position`, `RSD_Position`, `Velocity`,
+`luminosity`, `flux`), and `lim.quantities(results)` of a
+`LognormalIntensityMock` turns those keys into astropy quantities; `k`
+and the P0, P2 stay numbers, in h/Mpc and (Mpc/h)³.
+
+## What P0 and P2 are
+
+The power spectra are those of the maps divided by their expected mean
+(Ī and n̄(z), see step 1 below), so they are in
+(Mpc/h)³ whatever the map unit. Nothing is subtracted from them and
+nothing is corrected. Each step below is SIMPLE's (`Pk_multipoles` and the
+methods it calls, `simple/simple.py`; the SIMPLE paper, Lujan Niemeyer et
+al. 2023, ApJ 958, 4, arXiv:2307.08475); the code is in
+`simple_jax/prepare.py` and `simple_jax/power_spectrum.py`.
+
+1. **The maps are prepared.** With I the intensity map, Ī the mean
+   intensity, n the noise map divided by Ī, W the mask (1 where observed,
+   0 elsewhere; 1 everywhere without a mask) and n̄(z) the expected number
+   density of the galaxy map in each slice along the line of sight:
+
+   ```
+   m   = I/Ī
+   m   = m - T[m + n]     (sky-subtracted tracers only; T is the sky background)
+   m   = m + n
+   m   = m - (the mean of m over each slice along the line of sight)
+   δ_I = W m
+   δ_g = W [ n_gal / n̄(z) - 1 ]   (0 where n̄(z) = 0)
+   ```
+
+   Ī is the mean over the slices of the expected intensity of the selected
+   galaxies (from the luminosity function, the flux limit and the
+   cosmology), not the mean of the map; with a `min_flux` mesh it is the
+   mean of the intensity map. The sky background T[...] is the map averaged
+   over a disk of radius `footprint_radius` (an angle, converted to a
+   comoving radius at the box's redshift) perpendicular to the line of
+   sight; it includes the noise.
+
+2. **Fourier transform.** For a box of volume V with N cells,
+
+   ```
+   δ̃(k) = (1/N) Σ_x δ(x) exp(-i k·x)
+   P(k) = V Re[ δ̃_1(k) δ̃_2(k)* ]
+   ```
+
+   with δ_1 = δ_2 = δ_I for `intensity`, δ_g for `n_gal`, and δ_1 = δ_I,
+   δ_2 = δ_g for `cross`.
+
+3. **Multipoles in k bins.** The bins are `nkbin` bins of equal width from
+   `kmin` to `kmax` (bin i is [e_i, e_i+1), the last one also includes
+   kmax). With μ = |k_x| / |k| the cosine between k and the line of sight,
+   and the means taken over all Fourier modes of the FFT grid whose |k| is
+   in the bin,
+
+   ```
+   k  = mean of |k|
+   P0 = mean of P(k)
+   P2 = 5 × mean of P(k) L_2(μ),   L_2(μ) = (3μ² - 1) / 2
+   ```
+
+What this means when you compare P0 and P2 with a model:
+
+* **Shot noise and pixel noise are included**, not subtracted. For the
+  galaxy map without a mask this adds about 1/n̄ to P0 (n̄ in (h/Mpc)³).
+* **The mask is not corrected for.** The masked maps are transformed as
+  they are, with no division by the observed fraction of the volume and no
+  deconvolution of the window.
+* **The smoothing is not undone** (beam and spectral resolution), and the
+  nearest-grid-point painting is neither deconvolved nor corrected for
+  aliasing.
+
+`simple_jax.model.Power_Spectrum_Model` gives the matching model P0 and P2
+with these effects included, as SIMPLE's class of that name does (see the
+[tutorial notebook](https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb)).
+
+The defaults, if not given: `kmin` 0, `kmax` π min(N_mesh) / max(L) (the
+smallest Nyquist frequency π N/L of the three axes or below it, as in SIMPLE), and `nkbin` such
+that the bins are about as wide as the fundamental mode 2π / min(L).
+
+## `LognormalIntensityMock`
+
+The SIMPLE-style class keeps the results on the instance, as numpy arrays
+and astropy quantities in the units above:
+
+| Attribute | What it is |
+| --- | --- |
+| `lim.cat` | the catalog, a dictionary of the columns of the table above |
+| `lim.intensity_mesh`, `lim.noise_mesh`, `lim.n_gal_mesh` | the meshes |
+| `lim.mean_intensity` | Ī |
+| `lim.matter_mesh` | the generator's lognormal matter density δ_m, with `run_lognormal_simulation(output_matter=True)`; None otherwise |
+| `lim.velocity_mesh` | the generator's velocity field, shape (n_0, n_1, n_2, 3), km/s, with `run_lognormal_simulation(output_velocity=True)`; None otherwise |
+
+`lim.run()` returns the P(k) dictionary (`k`, `<tracer>_P0`, `_P2`, as
+numpy arrays) and `lim.Pk_multipoles(tracer)` returns `(k, P0, P2)` of one
+tracer. The files are HDF5, in SIMPLE's layout under `out_dir`, named with
+`outfile_prefix`, and `<space>` is `rsd` with RSD and `realspace` without:
+
+| File | Written by | Contents |
+| --- | --- | --- |
+| `pk/<space>/<prefix>_pk.h5` | `run()` (`save_results=True`), `Pk_multipoles(save=True)` | per tracer a group with `mean_k`, `monopole`, `quadrupole` |
+| `lognormal/<space>/<prefix>_lim_instance.h5` | `run(save_meshes=True)`, `save_to_file` | the inputs and the meshes |
+| `lognormal/<prefix>_lognormal_rlz0.h5` | `run(save_meshes=True)` | the catalog |
+| `inputs/<prefix>_pk.h5` | `run_lognormal_simulation()` | the P(k) and f(k) computed from the cosmology (only if `input_pk_filename` or `f_growth_filename` is not given) |
+| `inputs/<prefix>_Rh_xi.h5`, `_pkG.h5`, `_mpkG.h5` | `run_lognormal_simulation()` | the generator's tables: ξ(r) and the Gaussian P_G(k) of the galaxies and of the matter |
+| `lognormal/<prefix>_density_lognormal_rlz0.h5` | `run_lognormal_simulation(output_matter=True)` | `L_box` and `matter_mesh` |
+| `lognormal/<prefix>_velocity_lognormal_rlz0.h5` | `run_lognormal_simulation(output_velocity=True)` | `L_box` and `velocity_mesh` (km/s) |
+
+The two grids are on the generator's grid: cubic cells, with max(N_mesh)
+cells along the longest side, so (n_0, n_1, n_2) can differ from N_mesh,
+and `L_box` is that grid's box, which can be larger than `box_size`.
+
+In the P(k) file, the `unit` attribute of each monopole and quadrupole is,
+as in SIMPLE, (Mpc/h)³ times Ī² (intensity), Ī (cross) or 1 (n_gal),
+although the numbers are those of the maps divided by their mean, in
+(Mpc/h)³ (see [Units](units.md)). The files load back with
+`simple_jax.files.read_power_spectra(filename)` (P(k)) and
+`LognormalIntensityMock.from_file(filename, catalog_filename)` (the mock,
+its meshes and catalog); SIMPLE's files load the same way.

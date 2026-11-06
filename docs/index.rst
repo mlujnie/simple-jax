@@ -14,6 +14,8 @@ JAX steps that can be jitted and run for many seeds at once.
   `tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb>`_.
 * What each step of the two classes does, side by side with SIMPLE's
   methods: :doc:`classes`.
+* What a mock returns (the results of ``run_batch`` and ``simulate``, the
+  power spectra and the files): :doc:`outputs`.
 * The units of the inputs and results, and why I_nu maps are in Jy/sr:
   :doc:`units`.
 * What differs from SIMPLE: :doc:`differences_from_simple`.
@@ -30,6 +32,7 @@ JAX steps that can be jitted and run for many seeds at once.
    :hidden:
 
    classes
+   outputs
    units
    differences_from_simple
    port_notes
