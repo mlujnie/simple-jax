@@ -98,7 +98,7 @@ def jax_inputs(config):
     from simple_jax import cosmology, mean_intensity, noise, pk_model, power_spectrum, smoothing
 
     astropy_cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
-    cosmo = cosmology.from_astropy(astropy_cosmo)
+    cosmo = cosmology.from_astropy(astropy_cosmo, config["redshift"])
     h, z_mid, N_mesh = astropy_cosmo.h, config["redshift"], config["N_mesh"]
     box_size = evaluate(config["box_size"], astropy_cosmo).to_value(u.Mpc) * h  # Mpc/h
     k, mu, w = power_spectrum.k_grid(N_mesh, box_size)
@@ -111,12 +111,12 @@ def jax_inputs(config):
     # the smoothing lengths at z_mid, in Mpc/h
     lambda_0 = evaluate(config["lambda_restframe"]).to_value(u.AA)
     H_mid = cosmology.hubble(z_mid, cosmo) / h  # km/s/(Mpc/h)
-    D_C_mid = cosmology.comoving_distance(z_mid, cosmo) * h  # Mpc/h, = (1 + z) D_A (flat)
+    D_M_mid = cosmology.luminosity_distance(z_mid, cosmo) / (1 + z_mid) * h  # Mpc/h, = (1 + z) D_A
     s_par = config["do_spectral_smooth"] * smoothing.sigma_par_wavelength(
         evaluate(config["dlambda"]).to_value(u.AA), lambda_0, H_mid)
     s_perp = config["do_angular_smooth"] * smoothing.sigma_perp(
-        evaluate(config["sigma_beam"]).to_value(u.rad), z_mid, D_C_mid / (1 + z_mid))
-    s_perp_sky = D_C_mid * evaluate(config["footprint_radius"]).to_value(u.rad)
+        evaluate(config["sigma_beam"]).to_value(u.rad), z_mid, D_M_mid / (1 + z_mid))
+    s_perp_sky = D_M_mid * evaluate(config["footprint_radius"]).to_value(u.rad)
 
     # the windows: the mask, times I(z) / <I> for the intensity
     mask = np.ones(N_mesh)

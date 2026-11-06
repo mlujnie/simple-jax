@@ -134,7 +134,7 @@ def run(code, case, tracer, selection):
     lf = mean_intensity.luminosity_function_table(L_table, phi_table, Lmin, Lmax, unit)
     lambda_0 = evaluate(config["lambda_restframe"]).to_value(u.AA)
     return np.asarray(mean_intensity.mean_per_redshift(Z, tracer, selection, lf,
-                                                       from_astropy(cosmo), S_lim, lambda_0))
+                                                       from_astropy(cosmo, config["redshift"]), S_lim, lambda_0))
 
 
 @pytest.mark.parametrize("selection", SELECTIONS)
@@ -244,10 +244,10 @@ def jax_mesh_inputs(table):
     detection thresholds for a detection probability table; skips without JAX."""
     mean_intensity = pytest.importorskip("simple_jax.mean_intensity")
     from simple_jax.cosmology import from_astropy
-    _, unit, L_table, phi_table, Lmin, Lmax, cosmo, _ = inputs("config 3")
+    config, unit, L_table, phi_table, Lmin, Lmax, cosmo, _ = inputs("config 3")
     lf = mean_intensity.luminosity_function_table(L_table, phi_table, Lmin, Lmax, unit)
     r_g, w_g = mean_intensity.detection_thresholds(table["flux_ratio"], table["p"])
-    return mean_intensity, lf, from_astropy(cosmo), r_g, w_g
+    return mean_intensity, lf, from_astropy(cosmo, config["redshift"]), r_g, w_g
 
 
 @pytest.mark.parametrize("table", TABLES)
@@ -330,7 +330,7 @@ def test_jit():
     from simple_jax.cosmology import from_astropy
     config, unit, L_table, phi_table, Lmin, Lmax, cosmo, S_lim = inputs("config 3")
     lf = mean_intensity.luminosity_function_table(L_table, phi_table, Lmin, Lmax, unit)
-    params = from_astropy(cosmo)
+    params = from_astropy(cosmo, config["redshift"])
     for tracer in TRACERS:
         def f(z, S):
             return mean_intensity.mean_per_redshift(z, tracer, "detected", lf, params, S, 1215.67)
@@ -351,7 +351,7 @@ def test_intensity_needs_rest_wavelength():
     config, unit, L_table, phi_table, Lmin, Lmax, cosmo, S_lim = inputs("config 3")
     lf = mean_intensity.luminosity_function_table(L_table, phi_table, Lmin, Lmax, unit)
     with pytest.raises(ValueError):
-        mean_intensity.mean_per_redshift(Z, "intensity", "all", lf, from_astropy(cosmo))
+        mean_intensity.mean_per_redshift(Z, "intensity", "all", lf, from_astropy(cosmo, config["redshift"]))
 
 
 def test_subnormal_phi_is_left_out():

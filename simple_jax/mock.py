@@ -235,7 +235,7 @@ class IntensityMock:
             astropy_cosmo = getattr(realizations, astropy_cosmo)
         elif isinstance(astropy_cosmo, str):
             astropy_cosmo = Cosmology.read(astropy_cosmo, format="ascii.ecsv")
-        self.astropy_cosmo, self.cosmo = astropy_cosmo, cosmology.from_astropy(astropy_cosmo)
+        self.astropy_cosmo = astropy_cosmo
         # the inputs evaluated; SIMPLE's output names (simple_interface) are file
         # names, kept as given, never evaluated as a unit
         d = {key: value if key in ("out_dir", "outfile_prefix") else evaluate(value, astropy_cosmo)
@@ -254,6 +254,8 @@ class IntensityMock:
         # the box: z_mid, side lengths in Mpc/h (self.box as numbers, self.box_size as a
         # quantity, as in SIMPLE), cells, mask
         self.z_mid = self.redshift = float(d["redshift"])
+        # H(z), D(z) and D_L(z) as tables from astropy, for the JAX code
+        self.cosmo = cosmology.from_astropy(astropy_cosmo, self.z_mid)
         self.single_redshift = bool(d.get("single_redshift"))
         self.RSD = bool(d.get("RSD"))  # redshift-space distortions along x
         self.box = tuple(float(b) for b in u.Quantity(d["box_size"]).to_value(Mpch))
@@ -365,7 +367,6 @@ class IntensityMock:
         # smoothing lengths in Mpc/h (0: no smoothing), the LOS width from
         # dlambda if the line is given by lambda_0, else from dnu
         H_z = float(cosmology.hubble(self.z_mid, self.cosmo)) / astropy_cosmo.h  # km/s/(Mpc/h)
-        D = float(cosmology.comoving_distance(self.z_mid, self.cosmo)) * astropy_cosmo.h  # Mpc/h
         self.s_par, self.s_perp = 0.0, 0.0
         if d.get("do_spectral_smooth") and self.lambda_0 is not None:
             self.s_par = float(smoothing.sigma_par_wavelength(
@@ -374,7 +375,7 @@ class IntensityMock:
             self.s_par = float(smoothing.sigma_par_frequency(
                 d["dnu"].to_value(u.Hz), nu_0, self.z_mid, H_z))
         if d.get("do_angular_smooth"):
-            D_A = D / (1 + self.z_mid)  # angular diameter distance (flat universe)
+            D_A = astropy_cosmo.angular_diameter_distance(self.z_mid).to_value(Mpch)  # Mpc/h
             self.s_perp = float(smoothing.sigma_perp(d["sigma_beam"].to_value(u.rad), self.z_mid, D_A))
         self.tophat = bool(d.get("do_spectral_tophat_smooth"))
 

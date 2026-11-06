@@ -222,24 +222,41 @@ re-opened for this page.
   `float32/injection_diffs_branch_out.txt`, `float32/profile/bench_summary_out.txt`, `mock-pipeline/diffs_out.txt`,
   `mock-pipeline/review/per_galaxy_out.txt`; master plan, decision 3.
 
-### 7. Distances and slice redshifts from JAX, not astropy
+### 7. Distances and slice redshifts from tables of astropy's values
 
-* **What.** D(z), D_L(z) and H(z) come from `simple_jax.cosmology`, a copy of
-  astropy's FlatLambdaCDM and FlatwCDM with a Gauss–Legendre integral. The
-  slice redshifts invert D(z) on a table of 10⁴ redshifts, where SIMPLE uses
+* **What.** The cosmology is any astropy cosmology, as in SIMPLE. For the
+  JAX code, `simple_jax.cosmology` evaluates astropy's H(z), D(z) and D_L(z)
+  once per mock, every 10⁻³ in z from −0.1 to 2 z_mid + 0.1, and interpolates
+  them with cubic splines; SIMPLE calls astropy directly. The slice
+  redshifts invert D(z) on a table of 10⁴ redshifts, where SIMPLE uses
   astropy's `z_at_value`. The catalog stage copies SIMPLE's interpolation
   tables (z(D) on N_mesh[0] nodes, D_L on 1000 nodes), so its coarse
   interpolation is the same as SIMPLE's.
-* **Why.** So that the cosmology can enter JAX code (and be differentiated).
-* **Size.** Galaxy by galaxy (float64 positions): 8e-15 in z, 4e-14 in
-  flux, no cell differs. Slice redshifts: 8.9e-9 from `z_at_value`, which
-  moves the model's per-slice inputs (I(z)/⟨I⟩, n̄, the shot noise P_shot
-  and the cross noise) by up to 1e-7 relative over the eight setups
-  compared (largest: P_shot of the intensity for
-  `realspace_paper_small_undetected`). That comparison was run at P5b
-  (simple-jax #52) against SIMPLE 5b792a5, before main d140b21.
-* **Source.** simple-jax #15, #22, #36, #47, #52; project files
-  `catalog-step/pr22-review/`, `pk-model-port/compare_jax_out.txt`.
+* **Why.** astropy cannot run inside `jax.jit`. A table keeps astropy as
+  the only source of the cosmology, so that every astropy cosmology works
+  (w0waCDM, curved universes, a user's own class). Gradients with respect
+  to the cosmological parameters are not available. Until simple-jax #98,
+  `simple_jax.cosmology` was a differentiable JAX copy of astropy's
+  FlatLambdaCDM and FlatwCDM, which refused every other cosmology; Maja
+  chose the tables on 2026-11-06.
+* **Size.** The splines agree with astropy to 1.7e-13 relative in H, D and
+  D_L above z = 0.05, and to 5e-11 Mpc at all z, for z_mid = 2.2245 and
+  the eight cosmologies of `test_cosmology.py` (flat, open and closed;
+  ΛCDM, wCDM, w0waCDM, wpwaCDM, w0wzCDM). Making the tables takes 0.04 to
+  0.14 s per mock. For z_mid = 6 (tables to z = 12.1) D differs from astropy by up
+  to 1e-10, which is astropy's own integration error there: a more precise
+  integral of astropy's 1/E(z) is 5e-11 from the spline and 1.4e-10 from
+  astropy. Against the earlier JAX copy, on 20,000 test galaxies of three
+  configs: 4e-15 in z, 4e-14 in flux, no cell or detection differs. That
+  copy agreed with SIMPLE galaxy by galaxy to 8e-15 in z and 4e-14 in flux,
+  and in the slice redshifts to 8.9e-9 from `z_at_value`, which moves the
+  model's per-slice inputs (I(z)/⟨I⟩, n̄, the shot noise P_shot and the
+  cross noise) by up to 1e-7 relative over the eight setups compared
+  (largest: P_shot of the intensity for `realspace_paper_small_undetected`;
+  run at P5b, simple-jax #52, against SIMPLE 5b792a5).
+* **Source.** simple-jax #15, #22, #36, #47, #52, #98; project files
+  `astropy-cosmology/`, `catalog-step/pr22-review/`,
+  `pk-model-port/compare_jax_out.txt`.
 
 ### 8. An unsorted `min_flux` table
 

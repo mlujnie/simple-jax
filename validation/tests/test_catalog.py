@@ -92,7 +92,7 @@ def run_catalog(code, n_gal, single_redshift=False, L=None):
 
     catalog = pytest.importorskip("simple_jax.catalog")  # skips the test if jax is not installed
     from simple_jax.cosmology import from_astropy
-    params = from_astropy(cosmology())
+    params = from_astropy(cosmology(), Z_MID)
     if single_redshift:
         z, dz = np.full(n_gal, Z_MID), 0.0
     else:
