@@ -1,0 +1,389 @@
+# Inputs
+
+Every simple-jax class takes the same input: a Python dictionary, or the
+name of a YAML file that holds it. This is SIMPLE's input dictionary, so an
+input written for SIMPLE also works here. The classes are:
+
+* `simple_jax.mock.IntensityMock`, the fast pipeline (`simulate`,
+  `run_batch`);
+* `simple_jax.simple_interface.LognormalIntensityMock`, SIMPLE's interface;
+* `simple_jax.model.Power_Spectrum_Model`, the power spectrum model.
+
+This page lists every key, grouped by topic. For each key it gives what the
+key means, the forms it accepts, its unit, its default, and where simple-jax
+reads it differently from SIMPLE. It was checked against the code of
+simple-jax main baa717b (`IntensityMock.__init__` in `simple_jax/mock.py`)
+and SIMPLE a064a48 (its class docstring and `docs/input_formats.rst`). The
+behaviour described here was run on 59 cases (project files
+`inputs-docs/probe_inputs*.py` and their `_out.txt`).
+The units are also listed in [Units](units.md), and the differences from
+SIMPLE in [Differences from SIMPLE](differences_from_simple.md). Papers are
+cited as the module docstrings of simple-jax cite them; they were not
+re-opened for this page.
+
+## How to write the inputs
+
+As a dictionary:
+
+```python
+import astropy.units as u
+import numpy as np
+from astropy.cosmology import Planck18
+from simple_jax.mock import IntensityMock
+
+mock = IntensityMock({
+    "cosmology": Planck18,
+    "box_size": np.array([512, 512, 512]) * u.Mpc / Planck18.h,
+    "Lmin": 1e41 * u.erg / u.s,
+    # ... the other keys below
+})
+```
+
+As a YAML file, `mock = IntensityMock("my_input.yaml")`:
+
+```yaml
+cosmology : Planck18
+box_size : np.array([512, 512, 512]) * u.Mpc / cosmo.h
+Lmin : 1e41 erg / s
+galaxy_selection :
+  intensity : all
+  n_gal : detected
+```
+
+The rules, the same as in SIMPLE:
+
+* **Quantities.** An input with a dimension, such as a length, a flux or an
+  angle, must be an astropy quantity, or a string that evaluates to one.
+  A plain number raises an error (for example astropy's
+  `UnitConversionError` for `box_size`, `min_flux` and `sigma_noise`). Any
+  unit of the right dimension is accepted and converted, so Mpc and Mpc/h
+  both work for `box_size`. The exceptions are `kmin`, `kmax` and `dk`, where
+  a plain number is in h/Mpc.
+* **Strings are evaluated.** A string value is first evaluated as Python,
+  with `np` (numpy), `u` (astropy.units), `const` (astropy.constants) and
+  `cosmo` (the cosmology of the `cosmology` key) defined. So
+  `'np.array([512, 512, 512]) * u.Mpc / cosmo.h'` is a box of 512 Mpc/h.
+  If that fails, the string is read as a quantity, so `'9 arcmin'` works too.
+  Otherwise it stays a string, which is how file names are given. The
+  evaluation runs Python code, so do not load a YAML file you do not trust.
+  `out_dir` and `outfile_prefix` are never evaluated.
+* **File names** are relative to the directory Python runs in.
+* **Unknown keys are ignored without a warning.** A misspelled key, such as
+  `nkbins` instead of `nkbin`, is not caught, and the default is used.
+* **The settings are fixed.** An `IntensityMock` cannot be changed after it
+  is made: setting an attribute raises an error. Make a new one for new
+  inputs.
+* **Axes.** The first axis of the box and of every mesh is the line of
+  sight (LOS). Index 0 is closest to the observer.
+
+## The smallest input
+
+These keys must always be given:
+
+| Key | What |
+| --- | --- |
+| `cosmology` | the cosmology |
+| `redshift` | the redshift of the box's centre |
+| `box_size` | the box's three side lengths |
+| `N_mesh` or `voxel_length` | the grid |
+| `luminosity_function`, `luminosity_unit`, `Lmin` | the luminosity function |
+| `galaxy_selection` | which galaxies go into the intensity map and the galaxy map |
+| `lambda_restframe` or `nu_restframe` | the line |
+
+To draw mocks from a seed (`simulate`, `run_batch`, or
+`LognormalIntensityMock.run`), these are needed too:
+
+* `bias`;
+* `n_s` and `lnAs`, unless both `input_pk_filename` and `f_growth_filename`
+  are given.
+
+Without them, the mock is still made, but the first draw raises a
+`TypeError`. Without `run_pk`, no power spectrum is computed.
+
+## Cosmology and input P(k)
+
+| Key | Accepted forms | Default | Meaning |
+| --- | --- | --- | --- |
+| `cosmology` | an astropy cosmology; the name of one in `astropy.cosmology` (e.g. `Planck18`); the name of an ECSV file written by astropy; a dict of `FlatwCDM`'s arguments | required | the background cosmology: distances, H(z), and the input P(k) and f(k) if they are not given as files |
+| `n_s` | number | none | the spectral index of the primordial power spectrum |
+| `lnAs` | number | none | ln(10¹⁰ A_s), with A_s at the pivot 0.05/Mpc (**not as in SIMPLE**, see below) |
+| `bias` | number | none | the linear galaxy bias b, constant in k and z |
+| `input_pk_filename` | text file | computed | the linear matter P(k) |
+| `f_growth_filename` | text file | computed | the linear growth rate f(k), used for the velocities with RSD |
+
+*This section may change soon.* simple-jax currently accepts only flat
+cosmologies, astropy's `FlatLambdaCDM` and `FlatwCDM`, and raises a
+`ValueError` for any other. Maja decided on 2026-11-06 that simple-jax will
+accept any astropy cosmology, as SIMPLE does. That change is being made in a
+separate pull request, which will update this paragraph.
+
+* **A dict** is passed to astropy's `FlatwCDM`, with its defaults for
+  missing parameters. In astropy 8.0.2 those include `Tcmb0 = 0 K`, which
+  means no radiation and no neutrino masses (`m_nu` is `None`). With
+  `Tcmb0` missing, computing P(k) from the cosmology fails with an
+  `AttributeError`, also in SIMPLE (`simple/simple.py:1508`). So give
+  `Tcmb0`, and `Ob0` and `m_nu` if they matter, whenever P(k) is computed.
+* **P(k) and f(k) from the cosmology.** If `input_pk_filename` or
+  `f_growth_filename` is missing, both tables are computed by
+  `simple_jax.linear_power` at the box's `redshift`, from the cosmology,
+  `n_s` and `lnAs`. This is a port of lognormal_galaxies' `compute_pk`,
+  which SIMPLE runs for the same purpose: Eisenstein & Hu fitting formulae
+  for the transfer function and the growth, with massive neutrinos
+  (Agrawal et al. 2017, JCAP 10, 003, arXiv:1706.09195, Sec. 3 and
+  App. D.2.1). One table from a file and one computed is allowed, but `n_s`
+  and `lnAs` are then needed, even without RSD.
+* **The pivot of A_s.** simple-jax takes `lnAs` at k₀ = 0.05/Mpc, where
+  Planck quotes it (Planck 2018 VI, A&A 641, A6, Sec. 2.1), so a Planck
+  value can be used as it is. SIMPLE (through `compute_pk`) takes it at
+  0.002/Mpc. For the same `lnAs`, P(k) here is (0.05/0.002)^(1 − n_s) times
+  SIMPLE's: 1.121 for n_s = 0.9645. To reproduce a SIMPLE run, give
+  A_s(0.05/Mpc) = A_s (0.05/0.002)^(n_s − 1), with A_s the amplitude given
+  to SIMPLE. Details: [Differences from SIMPLE](differences_from_simple.md),
+  section 5.
+* **The P(k) file** is a text file without a header. Its first column is k
+  in h/Mpc and its second the linear *matter* P(k) in (Mpc/h)³; any other
+  columns are ignored. It is used as given, at the box's `redshift`: nothing
+  rescales it to another redshift. The galaxies get b² times its
+  correlation function. The table must reach k = 100 h/Mpc, the upper limit
+  of the correlation function integral (`simple_jax.gaussian_power`), or a
+  `ValueError` is raised; P(k) is taken as 0 below the file's first k.
+* **The f(k) file** has the same layout: k in h/Mpc, then f(k). f(k) is
+  used only with RSD, but if the file is missing, it is computed (see
+  above).
+
+## Box and grid
+
+| Key | Accepted forms | Default | Meaning |
+| --- | --- | --- | --- |
+| `redshift` | number | required | the redshift z_mid of the box's centre |
+| `box_size` | 3 lengths (quantity array) | required | the side lengths, converted to Mpc/h |
+| `N_mesh` | 3 integers | see `voxel_length` | the number of cells along each axis |
+| `voxel_length` | 3 lengths | none | used only without `N_mesh`: then N_mesh is box_size / voxel_length, rounded down |
+| `single_redshift` | bool | False | put the whole box at z_mid |
+| `RSD` | bool | False | redshift-space distortions along the LOS (**SIMPLE requires this key**) |
+
+* **Redshift along the LOS.** The box spans z_mid − Δz to z_mid + Δz, with
+  Δz chosen so that the comoving distance between the two ends is the box
+  length along the LOS. So z_mid is the middle in redshift, not in
+  distance. Each galaxy gets the redshift of its distance from the observer.
+  With `single_redshift: True`, every galaxy and every slice is at z_mid.
+* **RSD.** Each galaxy is moved along the LOS by v_x (1 + z) / H(z), with
+  the velocity v_x from the lognormal generator, and painted in the cell
+  it is moved to (wrapped into the periodic box). Its redshift, flux and
+  detection stay those of its real-space position, as in SIMPLE.
+* **The grid** of `N_mesh` cells is used for every map and the Fourier
+  transforms. The lognormal generator draws the galaxies on cubic cells of
+  side max(box_size) / max(N_mesh), as SIMPLE's call of lognormal_galaxies
+  does (`simple_jax.lognormal_field.grid`). For a cubic box with the same
+  N_mesh on every axis, this is the same grid.
+
+## Line and map unit
+
+| Key | Accepted forms | Default | Meaning |
+| --- | --- | --- | --- |
+| `lambda_restframe` | length | one of the two is required | the line's rest-frame wavelength; the map is I_λ |
+| `nu_restframe` | frequency | | used only without `lambda_restframe`: the line's rest-frame frequency; the map is I_ν |
+| `brightness_temperature` | bool | False | make a brightness temperature map T_b instead |
+
+The map is in erg/s/cm²/arcsec²/Å for I_λ, Jy/sr for I_ν (SIMPLE:
+erg/s/cm²/arcsec²/Hz) and μK for T_b. T_b is the Rayleigh-Jeans
+temperature of I_ν at the observed frequency, with ν_rest = c / λ_rest when
+the line is given by its wavelength. Why I_ν is in Jy/sr: [Units](units.md).
+Without either key, simple-jax raises a `KeyError` (SIMPLE a
+`ValueError`).
+
+## Luminosity function
+
+| Key | Accepted forms | Default | Meaning |
+| --- | --- | --- | --- |
+| `luminosity_unit` | luminosity (quantity) | required | the unit of L in the luminosity function |
+| `luminosity_function` | CSV file name; a table or dict; a Python function | required | dn/dL, the number density of galaxies per unit luminosity |
+| `Lmin` | luminosity | required | the faintest galaxy that is drawn |
+| `Lmax` | luminosity | infinity | the brightest galaxy that is drawn (infinity means 10¹⁰ Lmin, as in SIMPLE) |
+
+* **The table** (CSV file, astropy table or dict) has a column `L`, in
+  `luminosity_unit` as plain numbers, and a column `dn/dL` in Mpc⁻³ per
+  `luminosity_unit` (Mpc, not Mpc/h). It is interpolated linearly in log L
+  and log dn/dL, and extrapolated beyond its ends from its two end rows, as
+  in SIMPLE. Rows with dn/dL ≤ 0 are dropped.
+* **A function** takes L in `luminosity_unit` as a numpy array of plain
+  numbers and returns dn/dL as plain numbers, in the units above. simple-jax
+  calls it once, at 10⁵ luminosities spaced evenly in log L from Lmin to
+  Lmax, and then uses that table. For the Schechter function of SIMPLE's
+  tutorial, this changes the number and luminosity density of the galaxies
+  above a luminosity L_lim by about 4.4e-9 L_lim/L*
+  ([Differences from SIMPLE](differences_from_simple.md), "Input forms").
+* The expected number of galaxies in the box is the integral of dn/dL from
+  Lmin to Lmax times the box volume (`mock.N_gal`). Each galaxy's
+  luminosity is drawn from dn/dL, independent of its position.
+
+## Selection: which galaxies are detected
+
+A galaxy with luminosity L at redshift z has the flux S = L / (4π D_L(z)²)
+and is detected if S is above the flux limit S_lim. Its z is that of its
+real-space position, also with RSD. The flux limit is set by `min_flux` or
+by `limit_ngal`. If both are given, `min_flux` is used. If neither is given,
+every galaxy is detected.
+
+| Key | Accepted forms | Default | Meaning |
+| --- | --- | --- | --- |
+| `galaxy_selection` | dict with keys `intensity` and `n_gal`, values `all`, `detected` or `undetected` | required | which galaxies are painted into the intensity map and into the galaxy map |
+| `min_flux` | flux; flux mesh; ECSV file of z; HDF5 file of a mesh; function of z | none | the flux limit S_lim |
+| `limit_ngal` | number density; ECSV file of z; function of z | none | a target number density of detected galaxies, from which S_lim is derived |
+| `selection_function` | CSV file name | none | a detection probability, used only when `min_flux` is a mesh |
+
+* **`galaxy_selection`** is not checked when the mock is made. A misspelled
+  value, such as `detect`, or a missing key raises a `KeyError` only when
+  the maps are painted. With `undetected` and no flux limit, the map is
+  empty, as in SIMPLE.
+* **`min_flux` as a flux** (e.g. `3e-17 * u.erg / u.s / u.cm**2`) is one
+  S_lim for the whole box.
+* **`min_flux` as a function of z** takes one redshift and returns a flux
+  quantity. simple-jax calls it at 1000 redshifts across the box (and a
+  margin) and interpolates linearly; for S_lim ∝ 1/D_L(z)² in a 512 Mpc/h
+  box at z = 2 this is off by at most 1.4e-7 relative
+  ([Differences from SIMPLE](differences_from_simple.md), "Input forms").
+* **`min_flux` as an ECSV file** has the columns `redshift` and `min_flux`,
+  the latter with its unit (astropy writes it when it saves a table). It is
+  interpolated linearly in z and constant beyond its ends.
+* **`min_flux` as a mesh** has the shape `N_mesh`: one S_lim per cell, taken
+  from the cell the galaxy is painted in (its RSD cell with RSD). Give it as
+  a quantity array, or as an HDF5 file with the dataset `min_flux` and its
+  unit as a string in `attrs["unit"]` (e.g. `"erg / (cm2 s)"`). A different
+  shape raises a `ValueError`.
+* **`limit_ngal` as a number density** (e.g. `1e-4 * u.Mpc**-3`) gives one
+  S_lim for the box: the one for which the density of detected galaxies,
+  averaged over the slices along the LOS, is `limit_ngal`. The detected
+  density then still changes with z, because S_lim is fixed.
+* **`limit_ngal` as a function of z, or an ECSV file** (columns `redshift`
+  and `limit_ngal`, with its unit) gives S_lim(z) such that the density of
+  detected galaxies at z is `limit_ngal(z)`, computed at 100 redshifts and
+  interpolated linearly, as in SIMPLE.
+* A `limit_ngal` outside 0 to n(>Lmin), the density of all galaxies, raises
+  a `ValueError` (SIMPLE raises only above n(>Lmin)).
+* **`selection_function`** is a CSV file with the columns `flux_ratio` and
+  `p`. A galaxy is then detected with probability p(S / S_lim), interpolated
+  linearly in the table, 0 below it and 1 above it, and drawn from the
+  seed. It is used only when `min_flux` is a mesh, and ignored otherwise, as
+  in SIMPLE.
+
+## Smoothing
+
+The intensity map can be smoothed along the LOS (the spectral resolution)
+and across it (the beam). The galaxy map is not smoothed. Both smoothing
+lengths are computed at z_mid and used for the whole box.
+
+| Key | Accepted forms | Default | Meaning |
+| --- | --- | --- | --- |
+| `do_spectral_smooth` | bool | False | smooth along the LOS |
+| `dlambda` | wavelength | none | the observed-frame width of the spectral smoothing, for a line given by `lambda_restframe` |
+| `dnu` | frequency | none | the same, for a line given by `nu_restframe` |
+| `do_spectral_tophat_smooth` | bool | False | use a top-hat of full width `dlambda` (or `dnu`) along the LOS instead of a Gaussian with that σ |
+| `do_angular_smooth` | bool | False | smooth across the LOS with a Gaussian beam |
+| `sigma_beam` | angle | none | the Gaussian σ of the beam |
+
+* The comoving smoothing lengths are s_∥ = c Δλ / (λ_rest H(z_mid)), or
+  c Δν (1 + z_mid)² / (ν_rest H(z_mid)) for a frequency width, and
+  s_⊥ = D(z_mid) σ_beam (`simple_jax.smoothing`). For example, Lyα
+  (λ_rest = 1215.67 Å) at z_mid = 2 with Planck18 and `dlambda` 5 Å gives
+  s_∥ = 4.09 Mpc/h, and `sigma_beam` 6 arcsec gives s_⊥ = 0.104 Mpc/h
+  (simple-jax baa717b, project files `inputs-docs/probe_inputs_out.txt`).
+* simple-jax reads `dlambda`, `dnu` and `sigma_beam` only when their
+  smoothing is switched on. SIMPLE reads them whenever the key
+  `do_spectral_smooth` or `do_angular_smooth` is given, even as False.
+
+## Noise
+
+| Key | Accepted forms | Default | Meaning |
+| --- | --- | --- | --- |
+| `sigma_noise` | intensity; intensity mesh; ECSV file of z; HDF5 file of a mesh; function of z | none (no noise) | the standard deviation σ of the Gaussian pixel noise |
+
+* The noise is drawn independently in every cell, as a Gaussian with
+  standard deviation σ, from the seed. It is returned as its own mesh,
+  `noise_mesh`, and added to the intensity map only for the power spectra,
+  as in SIMPLE.
+* σ must be a quantity in a unit of the map's dimension, in any unit
+  (e.g. SIMPLE's I_ν unit for an I_ν map, which is converted to Jy/sr). A
+  plain number raises an error ([Units](units.md), "`sigma_noise` must have
+  a unit").
+* A mesh has the shape `N_mesh`; as an HDF5 file it is the dataset
+  `sigma_noise` with its unit in `attrs["unit"]`.
+* A function of z (one redshift in, a quantity out), or an ECSV file with the
+  columns `redshift` and `sigma_noise`, gives σ at each slice's redshift, the
+  same in every cell of the slice.
+
+## Mask and sky subtraction
+
+| Key | Accepted forms | Default | Meaning |
+| --- | --- | --- | --- |
+| `obs_mask` | array of shape `N_mesh`; HDF5 file with the dataset `mask` | none (all 1) | the survey mask, or weights per cell |
+| `footprint_radius` | angle | none | the radius of the circular footprint used for the sky subtraction |
+
+* The mask multiplies the prepared intensity and galaxy maps before their
+  power spectra. The meshes that are returned are not masked. A different
+  shape raises a `ValueError`. `simple_jax.tools` has SIMPLE's helpers that
+  make a cylinder mask and a checker mask.
+* `footprint_radius` is needed for the tracers `sky_subtracted_intensity`
+  and `sky_subtracted_cross`, and raises a `KeyError` if it is missing. The
+  sky background of each cell is the average of the intensity map plus the
+  noise over a disc of comoving radius D(z_mid) × `footprint_radius` across
+  the LOS, and is subtracted from the intensity map
+  (`simple_jax.prepare`).
+
+## Power spectra
+
+| Key | Accepted forms | Default | Meaning |
+| --- | --- | --- | --- |
+| `run_pk` | dict of tracer: bool | none | which power spectra to compute |
+| `kmin` | number in h/Mpc, or 1/length | 0 | the lower edge of the first k bin |
+| `kmax` | number in h/Mpc, or 1/length | π min(N_mesh) / max(box_size) | the upper edge of the last k bin |
+| `nkbin` | integer | (kmax − kmin) / (2π / min(box_size)), rounded | the number of k bins, linear in k |
+| `dk` | number in h/Mpc, or 1/length | none | deprecated: used only without `nkbin`, as nkbin = floor((kmax − kmin) / dk) − 1, with a `FutureWarning` |
+
+* The tracers in `run_pk` are `intensity`, `n_gal`, `cross` (intensity ×
+  galaxies), `sky_subtracted_intensity` and `sky_subtracted_cross`. For
+  each tracer set to True, the monopole P0 and the quadrupole P2 are
+  computed.
+* The default `kmax` is SIMPLE's. For a cubic box it is the Nyquist
+  frequency k_N = π N / L. For a box that is not cubic, it can be below
+  every axis's Nyquist frequency.
+* The default `nkbin` makes the bins as wide as the fundamental mode
+  2π / min(box_size), as SIMPLE does.
+
+## Seed, output files and logging
+
+These keys are read by `LognormalIntensityMock` (and so
+`Power_Spectrum_Model`). `IntensityMock` ignores them: its seed is the
+argument of `simulate(seed)` or `run_batch(seeds)`, and it writes no files.
+
+| Key | Accepted forms | Default | Meaning |
+| --- | --- | --- | --- |
+| `seed_lognormal` | integer | a random integer | the seed of the mock: the lognormal field, the luminosities, the noise and the probabilistic detections |
+| `out_dir` | directory name | `./data` | where the files are written, in SIMPLE's layout |
+| `outfile_prefix` | string | `example` | the start of every file name |
+| `verbose` | bool | True | accepted for SIMPLE's inputs; simple-jax prints nothing |
+| `calc_pk_lognormal` | bool | | dropped: ignored, see [Differences from SIMPLE](differences_from_simple.md), "Dropped options" |
+
+A seed gives a different mock than the same seed in SIMPLE, because the
+random numbers come from `jax.random`
+([Differences from SIMPLE](differences_from_simple.md), section 1).
+
+`Power_Spectrum_Model` takes four more arguments, which are not part of the
+input dictionary: `do_model_shot_noise`, `out_filename`, `galaxy_mask` and
+`intensity_mask` (see its docstring in `simple_jax/model.py`).
+
+## Where simple-jax reads the inputs differently from SIMPLE
+
+All of these are listed above. In short:
+
+* `lnAs` is taken at the pivot 0.05/Mpc, not 0.002/Mpc.
+* `RSD`, `n_s`, `lnAs` and `bias` are not required when the mock is made.
+  SIMPLE requires all four.
+* `dlambda`, `dnu` and `sigma_beam` are read only when their smoothing is on.
+* The input P(k) file must reach k = 100 h/Mpc.
+* Only flat cosmologies, for now (see "Cosmology and input P(k)").
+* A luminosity function or `min_flux` given as a Python function is turned
+  into a table once, when the mock is made. A function of z is called with
+  one redshift at a time.
+* A `limit_ngal` below 0 raises an error.
+* `verbose` prints nothing, and `calc_pk_lognormal` is ignored.
