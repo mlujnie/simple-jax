@@ -35,10 +35,11 @@ import jax.numpy as jnp  # noqa: E402
 
 def sky_radius(z, footprint_radius, cosmo):
     """The comoving radius R = (1 + z) D_A(z) theta in Mpc/h of the footprint
-    radius theta (in radians) at the box's redshift z. In a flat universe
-    (1 + z) D_A(z) is the comoving distance D(z)."""
+    radius theta (in radians) at the box's redshift z, with
+    (1 + z) D_A(z) = D_L(z) / (1 + z) in any universe (as SIMPLE's
+    kpc_comoving_per_arcmin)."""
     h = cosmo["H0"] / 100
-    return cosmology.comoving_distance(z, cosmo) * h * footprint_radius
+    return cosmology.luminosity_distance(z, cosmo) / (1 + z) * h * footprint_radius
 
 
 def sky_background(field, box_size, R):

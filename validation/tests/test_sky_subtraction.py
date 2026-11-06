@@ -119,7 +119,7 @@ def jax_meshes(masked, noisy):
     prepare = pytest.importorskip("simple_jax.prepare")  # skips the test if JAX is not installed
     from simple_jax.cosmology import from_astropy
     config = load_config(CONFIGS[masked])
-    cosmo = from_astropy(Cosmology.read(config["cosmology"], format="ascii.ecsv"))
+    cosmo = from_astropy(Cosmology.read(config["cosmology"], format="ascii.ecsv"), config["redshift"])
     R = prepare.sky_radius(config["redshift"], FOOTPRINT.to_value(u.rad), cosmo)
     W = np.ones((N, N, N))
     if masked:
@@ -182,7 +182,7 @@ def test_jax_sky_radius():
     prepare = pytest.importorskip("simple_jax.prepare")  # skips the test if JAX is not installed
     from simple_jax.cosmology import from_astropy
     config = load_config(CONFIGS[False])
-    cosmo = from_astropy(Cosmology.read(config["cosmology"], format="ascii.ecsv"))
+    cosmo = from_astropy(Cosmology.read(config["cosmology"], format="ascii.ecsv"), config["redshift"])
     R = prepare.sky_radius(config["redshift"], FOOTPRINT.to_value(u.rad), cosmo)
     np.testing.assert_allclose(R, tophat_D()[1], rtol=1e-10)
 

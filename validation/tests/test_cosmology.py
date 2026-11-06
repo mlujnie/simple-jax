@@ -1,106 +1,119 @@
-"""Tests of the JAX background cosmology, simple_jax.cosmology, against astropy.
+"""Tests of simple_jax.cosmology, the tables of H(z), D(z) and D_L(z) that
+astropy computes for the JAX code, and of a mock made with a cosmology
+other than flat LambdaCDM or wCDM.
 
-simple_jax.cosmology copies astropy's FlatLambdaCDM and FlatwCDM (see its
-docstring), so E(z), H(z), D(z) and D_L(z) must agree with astropy to
-rounding: on z = 0 to 6 the largest relative difference was 3.3e-14 (astropy
-8.0.2), so the tests use 1e-12. Its gradients with respect to the parameters
-are checked against central finite differences of astropy.
+The tables are cubic splines through astropy's values every 1e-3 in z
+(see simple_jax.cosmology). For a box at the validation redshift
+z_mid = 2.2245 (tables to z = 4.55), they agree with astropy to at most
+1.7e-13 relative in H, D and D_L above z = 0.05, and to 5e-10 Mpc absolute
+at all z (astropy 8.0.2, the cosmologies below), so the tests use
+rtol = 1e-12 and atol = 1e-8 Mpc (1e-8 km/s/Mpc for H).
 """
 import astropy.units as u
 import numpy as np
 import pytest
-from astropy.cosmology import Cosmology, FlatLambdaCDM, Flatw0waCDM, FlatwCDM, LambdaCDM
+from astropy.cosmology import (Cosmology, FlatLambdaCDM, Flatw0waCDM, FlatwCDM, LambdaCDM,
+                               w0waCDM, w0wzCDM, wpwaCDM)
 
 from validation.configs import load_config
 
 pytestmark = pytest.mark.fast
 
+Z_MID = load_config("realspace_unsmoothed")["redshift"]  # 2.2245
+NU = [0.0, 0.0, 0.06] * u.eV  # one massive neutrino, as the validation cosmology
 COSMOLOGIES = {
     # the validation cosmology: Planck18 with one 0.06 eV neutrino
     "example": lambda: Cosmology.read(load_config("realspace_unsmoothed")["cosmology"],
                                       format="ascii.ecsv"),
-    "three massive neutrinos": lambda: FlatLambdaCDM(H0=68, Om0=0.3, Tcmb0=2.7255, Neff=3.046,
+    "three massive neutrinos": lambda: FlatLambdaCDM(H0=68, Om0=0.3, Tcmb0=2.7255,
                                                      m_nu=[0.02, 0.03, 0.05] * u.eV),
-    # floor(Neff) = 4 species, so that Neff is shared over len(m_nu), not over 3
-    "four neutrino species": lambda: FlatLambdaCDM(H0=68, Om0=0.3, Tcmb0=2.7255, Neff=4.2,
-                                                   m_nu=[0, 0.01, 0.02, 0.05] * u.eV),
-    "massless neutrinos": lambda: FlatLambdaCDM(H0=68, Om0=0.3, Tcmb0=2.7255, Neff=3.046),
     # as SIMPLE makes it from a dict, with astropy's default Tcmb0 = 0 (no radiation)
     "wCDM without radiation": lambda: FlatwCDM(H0=70, Om0=0.3, w0=-0.9),
+    "flat w0waCDM": lambda: Flatw0waCDM(H0=67.7, Om0=0.31, w0=-0.9, wa=0.2, Tcmb0=2.7255, m_nu=NU),
+    "open w0waCDM": lambda: w0waCDM(H0=67.7, Om0=0.31, Ode0=0.6, w0=-0.9, wa=0.2, Tcmb0=2.7255, m_nu=NU),
+    "closed LambdaCDM": lambda: LambdaCDM(H0=70, Om0=0.3, Ode0=0.8, Tcmb0=2.7255),
+    "wpwaCDM": lambda: wpwaCDM(H0=70, Om0=0.3, Ode0=0.7, wp=-0.9, wa=0.3, zp=0.5),
+    "w0wzCDM": lambda: w0wzCDM(H0=70, Om0=0.3, Ode0=0.7, w0=-1.0, wz=0.1),
 }
 
 
 @pytest.mark.parametrize("name", COSMOLOGIES)
 def test_matches_astropy(name):
-    cosmology = pytest.importorskip("simple_jax.cosmology")
+    cosmology = pytest.importorskip("simple_jax.cosmology")  # skips the test without JAX
     astropy_cosmo = COSMOLOGIES[name]()
-    params = cosmology.from_astropy(astropy_cosmo)
-    z = np.linspace(0, 6, 601)
-    np.testing.assert_allclose(cosmology.efunc(z, params), astropy_cosmo.efunc(z), rtol=1e-12)
-    np.testing.assert_allclose(cosmology.hubble(z, params),
-                               astropy_cosmo.H(z).to_value(u.km / u.s / u.Mpc), rtol=1e-12)
-    np.testing.assert_allclose(cosmology.comoving_distance(z, params),
-                               astropy_cosmo.comoving_distance(z).to_value(u.Mpc), rtol=1e-12)
-    np.testing.assert_allclose(cosmology.luminosity_distance(z, params),
-                               astropy_cosmo.luminosity_distance(z).to_value(u.Mpc), rtol=1e-12)
+    cosmo = cosmology.from_astropy(astropy_cosmo, Z_MID)
+    z = np.linspace(0, 2 * Z_MID + 0.1, 7777)  # mostly between the tables' nodes
+    for jax_f, astropy_f in [(cosmology.hubble, astropy_cosmo.H),
+                             (cosmology.comoving_distance, astropy_cosmo.comoving_distance),
+                             (cosmology.luminosity_distance, astropy_cosmo.luminosity_distance)]:
+        np.testing.assert_allclose(jax_f(z, cosmo), astropy_f(z).value, rtol=1e-12, atol=1e-8)
 
 
-@pytest.mark.parametrize("parameter", ["H0", "Om0", "Neff", "w0", "m_nu"])
-def test_gradient(parameter):
-    # d D(z) / d parameter at the validation redshift, from jax.grad and from
-    # a central finite difference of astropy with a relative step of 1e-5
-    # (for m_nu: the third, massive species)
+def test_nan_outside_the_tables():
+    cosmology = pytest.importorskip("simple_jax.cosmology")
+    cosmo = cosmology.from_astropy(COSMOLOGIES["example"](), Z_MID)
+    z_max = 2 * Z_MID + 0.1
+    assert np.all(np.isnan(cosmology.comoving_distance([-1e-9, z_max + 1e-9], cosmo)))
+    assert np.all(np.isfinite(cosmology.hubble([0.0, z_max], cosmo)))
+
+
+def test_derivative_and_jit():
+    # jax.grad of D(z) is c / H(z), the integrand of D; a scalar z gives a
+    # scalar; jax.jit gives the same numbers
     jax = pytest.importorskip("jax")
     cosmology = pytest.importorskip("simple_jax.cosmology")
-    z = 2.224537598696936
-    base = dict(H0=67.66, Om0=0.30966, Tcmb0=2.7255, Neff=3.046, m_nu=[0.0, 0.0, 0.06], w0=-1.0)
-
-    def astropy_cosmo(**change):
-        p = dict(base, **change)
-        return FlatwCDM(H0=p["H0"], Om0=p["Om0"], Tcmb0=p["Tcmb0"], Neff=p["Neff"],
-                        m_nu=p["m_nu"] * u.eV, w0=p["w0"])
-
-    def astropy_distance(**change):
-        return astropy_cosmo(**change).comoving_distance(z).to_value(u.Mpc)
-
-    params = cosmology.from_astropy(astropy_cosmo())
-    gradient = jax.grad(cosmology.comoving_distance, argnums=1)(z, params)[parameter]
-    if parameter == "m_nu":
-        gradient, h = gradient[2], 0.06e-5
-        expected = (astropy_distance(m_nu=[0, 0, 0.06 + h])
-                    - astropy_distance(m_nu=[0, 0, 0.06 - h])) / (2 * h)
-    else:
-        h = 1e-5 * abs(base[parameter])
-        expected = (astropy_distance(**{parameter: base[parameter] + h})
-                    - astropy_distance(**{parameter: base[parameter] - h})) / (2 * h)
-    np.testing.assert_allclose(gradient, expected, rtol=1e-6)
+    astropy_cosmo = COSMOLOGIES["open w0waCDM"]()
+    cosmo = cosmology.from_astropy(astropy_cosmo, Z_MID)
+    assert cosmology.hubble(2.0, cosmo).shape == ()
+    for z in [0.5, 2.0, 2.2245, 4.0]:
+        dD_dz = jax.grad(cosmology.comoving_distance)(z, cosmo)
+        np.testing.assert_allclose(dD_dz, cosmology.C_KMS / astropy_cosmo.H(z).value, rtol=1e-9)
+    z = np.linspace(0, 4.5, 61)
+    np.testing.assert_allclose(jax.jit(cosmology.luminosity_distance)(z, cosmo),
+                               cosmology.luminosity_distance(z, cosmo), rtol=1e-14)
 
 
-def test_scalar_redshift():
-    # a scalar z gives a scalar, so jax.grad of H(z) works
-    jax = pytest.importorskip("jax")
-    cosmology = pytest.importorskip("simple_jax.cosmology")
-    params = cosmology.from_astropy(COSMOLOGIES["example"]())
-    assert cosmology.hubble(2.0, params).shape == ()
-    assert cosmology.comoving_distance(2.0, params).shape == ()
-    assert jax.grad(cosmology.hubble, argnums=1)(2.0, params)["Om0"] > 0
+def test_sky_radius_in_a_curved_universe():
+    # the comoving radius of the footprint is the transverse comoving
+    # distance times the angle, as SIMPLE's kpc_comoving_per_arcmin
+    prepare = pytest.importorskip("simple_jax.prepare")
+    from simple_jax import cosmology
+    astropy_cosmo = COSMOLOGIES["open w0waCDM"]()
+    R = prepare.sky_radius(Z_MID, 1e-3, cosmology.from_astropy(astropy_cosmo, Z_MID))
+    expected = astropy_cosmo.comoving_transverse_distance(Z_MID).value * astropy_cosmo.h * 1e-3
+    np.testing.assert_allclose(R, expected, rtol=1e-12)
 
 
-@pytest.mark.parametrize("astropy_cosmo", [Flatw0waCDM(H0=70, Om0=0.3, w0=-0.9, wa=0.1),
-                                           LambdaCDM(H0=70, Om0=0.3, Ode0=0.6)],
-                         ids=["w0waCDM", "curved"])
-def test_unsupported_cosmology(astropy_cosmo):
-    # other cosmologies are refused, not silently treated as flat LambdaCDM or wCDM
-    cosmology = pytest.importorskip("simple_jax.cosmology")
-    with pytest.raises(ValueError):
-        cosmology.from_astropy(astropy_cosmo)
-
-
-def test_jit():
-    # the same numbers when compiled with jax.jit
-    jax = pytest.importorskip("jax")
-    cosmology = pytest.importorskip("simple_jax.cosmology")
-    params = cosmology.from_astropy(COSMOLOGIES["example"]())
-    z = np.linspace(0, 6, 61)
-    np.testing.assert_allclose(jax.jit(cosmology.comoving_distance)(z, params),
-                               cosmology.comoving_distance(z, params), rtol=1e-14)
+def test_mock_with_open_w0wa_cosmology():
+    # a small rsd_full mock with an open w0waCDM (as test_batch.py: 16^3
+    # cells over 128 Mpc/h and a constant noise; the config's input P(k) and
+    # f(k) files belong to the validation cosmology, not to this one): its
+    # redshifts and fluxes are astropy's, its beam smoothing length is
+    # (1 + z) D_A sigma_beam with astropy's D_A, and a mock from a seed is finite
+    mock = pytest.importorskip("simple_jax.mock")
+    astropy_cosmo = COSMOLOGIES["open w0waCDM"]()
+    config = dict(load_config("rsd_full"), cosmology=astropy_cosmo, obs_mask=None, N_mesh=[16, 16, 16],
+                  box_size="np.array([128, 128, 128]) * u.Mpc / cosmo.h", do_angular_smooth=True,
+                  sigma_beam="2 * u.arcmin", sigma_noise="4.25e-12 * u.erg / u.s / u.cm**2 / u.sr / u.AA",
+                  kmin=None, kmax=None, nkbin=None)
+    lim = mock.IntensityMock(config)
+    h, z_mid = astropy_cosmo.h, lim.z_mid
+    np.testing.assert_allclose(lim.s_perp, (1 + z_mid) * astropy_cosmo.angular_diameter_distance(z_mid).value
+                               * h * (2 * u.arcmin).to_value(u.rad), rtol=1e-12)
+    # 100 galaxies at the cell centres along x (Mpc/h), at rest
+    x = (np.arange(100) % 16 + 0.5) * 8.0
+    position = np.stack([x, np.full(100, 4.0), np.full(100, 4.0)], axis=1)
+    L = np.full(100, 1e43)  # erg/s
+    cat = lim.catalog(position, L, velocity=np.zeros((100, 3)))
+    # the box's half width dz: D(z_mid + dz) - D(z_mid - dz) is its length
+    # (to SIMPLE's interpolation over 1000 dz, as test_catalog)
+    dz, D = lim.delta_redshift, astropy_cosmo.comoving_distance
+    np.testing.assert_allclose((D(z_mid + dz) - D(z_mid - dz)).value * h, 128.0, rtol=1e-6)
+    # z by SIMPLE's z(D) table of 16 redshifts, with astropy's D
+    zs = np.linspace(z_mid - dz - 0.1, z_mid + dz + 0.1, 16)
+    z = np.interp(D(z_mid - dz).value + x / h, D(zs).value, zs)
+    np.testing.assert_allclose(cat["cosmo_redshift"], z, rtol=1e-12)
+    D_L = astropy_cosmo.luminosity_distance(cat["cosmo_redshift"]).to_value(u.cm)
+    np.testing.assert_allclose(cat["flux"], L / (4 * np.pi * D_L**2), rtol=1e-8)  # SIMPLE's D_L table, as test_catalog
+    results = lim.simulate(1)
+    assert all(np.all(np.isfinite(value)) for key, value in results.items() if "_P" not in key)

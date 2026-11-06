@@ -277,10 +277,10 @@ def limit_ngal_jax(n_lim):
     lf = luminosity_function_table(LF_TABLE["L"], LF_TABLE["dn/dL"], LMIN / L_UNIT, Lmax, L_UNIT)
     z_mid, dz, z_slices = geometry()
     if np.ndim(n_lim) == 0:
-        return float(selection.flux_limit_for_mean_density(n_lim, z_slices, lf, from_astropy(COSMO)))
+        return float(selection.flux_limit_for_mean_density(n_lim, z_slices, lf, from_astropy(COSMO, z_mid)))
     z_table, n_table = n_lim
     z, S_lim = selection.flux_limit_table_for_density(lambda z: jnp.interp(z, z_table, n_table),
-                                                      z_mid, dz, lf, from_astropy(COSMO))
+                                                      z_mid, dz, lf, from_astropy(COSMO, z_mid))
     return np.asarray(z), np.asarray(S_lim)
 
 
@@ -433,6 +433,6 @@ def test_limit_ngal_jit():
     from simple_jax.cosmology import from_astropy
     from simple_jax.mean_intensity import luminosity_function_table
     lf = luminosity_function_table(LF_TABLE["L"], LF_TABLE["dn/dL"], LMIN / L_UNIT, np.inf, L_UNIT)
-    z_slices, cosmo = geometry()[2], from_astropy(COSMO)
+    z_slices, cosmo = geometry()[2], from_astropy(COSMO, CONFIG["redshift"])
     jitted = jax.jit(lambda n: selection.flux_limit_for_mean_density(n, z_slices, lf, cosmo))
     np.testing.assert_allclose(jitted(n_lim), S_lim, rtol=1e-14)

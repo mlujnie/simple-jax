@@ -250,7 +250,7 @@ def jax_injected_fields(config_name):
     catalog, stored = load_injection()
     meshes, config = stored[config_name], load_config(config_name)
     astropy_cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
-    cosmo = from_astropy(astropy_cosmo)
+    cosmo = from_astropy(astropy_cosmo, config["redshift"])
     box = evaluate(config["box_size"], astropy_cosmo).to_value(u.Mpc / astropy_cosmo.h)
     W = mask(config["obs_mask"])
     # the luminosity function and the flux limit at the slice redshifts z, as test_mean_intensity.py

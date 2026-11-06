@@ -98,7 +98,7 @@ def jax_inputs(config):
     from simple_jax import cosmology, mean_intensity, noise, pk_model, power_spectrum, smoothing
 
     astropy_cosmo = Cosmology.read(config["cosmology"], format="ascii.ecsv")
-    cosmo = cosmology.from_astropy(astropy_cosmo)
+    cosmo = cosmology.from_astropy(astropy_cosmo, config["redshift"])
     h, z_mid, N_mesh = astropy_cosmo.h, config["redshift"], config["N_mesh"]
     box_size = evaluate(config["box_size"], astropy_cosmo).to_value(u.Mpc) * h  # Mpc/h
     k, mu, w = power_spectrum.k_grid(N_mesh, box_size)

@@ -136,7 +136,7 @@ def paint(code, tracer, line, temperature, selection):
     painting = pytest.importorskip("simple_jax.painting")  # skips the test if JAX is not installed
     from simple_jax.cosmology import from_astropy
     cosmo = cosmology()
-    params = from_astropy(cosmo)
+    params = from_astropy(cosmo, CONFIG["redshift"])
     V_cell = painting.cell_volume((64, 64, 64), (512.0, 512.0, 512.0), cosmo.h)
     if tracer == "n_gal":
         w = selected / V_cell
