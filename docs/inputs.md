@@ -125,10 +125,12 @@ simple-jax currently accepts only flat cosmologies, astropy's
   `f_growth_filename` is missing, both tables are computed by
   `simple_jax.linear_power` at the box's `redshift`, from the cosmology,
   `n_s` and `lnAs`. This is a port of lognormal_galaxies' `compute_pk`,
-  which SIMPLE runs for the same purpose: Eisenstein & Hu fitting formulae
-  for the transfer function and the growth, with massive neutrinos
-  (Agrawal et al. 2017, JCAP 10, 003, arXiv:1706.09195, Sec. 3 and
-  App. D.2.1). One table from a file and one computed is allowed, but `n_s`
+  which SIMPLE runs for the same purpose (Agrawal et al. 2017, JCAP 10,
+  003, arXiv:1706.09195, Sec. 3 and App. D.2.1). It uses the Eisenstein &
+  Hu fitting formulae for the transfer function (Eisenstein & Hu 1998, ApJ
+  496, 605; with massive neutrinos, Eisenstein & Hu 1999, ApJ 511, 5) and
+  the growth with massive neutrinos (Eisenstein & Hu 1999); see the
+  docstring of `simple_jax.linear_power`. One table from a file and one computed is allowed, but `n_s`
   and `lnAs` are then needed, even without RSD.
 * **The pivot of A_s.** simple-jax takes `lnAs` at k₀ = 0.05/Mpc, where
   Planck quotes it (Planck 2018 VI, A&A 641, A6, Sec. 2.1), so a Planck
