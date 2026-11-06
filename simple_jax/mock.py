@@ -662,10 +662,13 @@ class IntensityMock:
         gives for that seed. It is a pure function of the seed: it changes
         nothing in the instance and writes no files, so JAX can jit it and
         vmap it over many seeds (run_batch). The catalog has `rows` rows (see
-        draw_catalog). Returns, as JAX arrays, the maps and P(k) as
-        run_from_catalog does (no catalog columns) and N_galaxies = N. If N
-        is larger than the rows (galaxies dropped, see catalog_rows), the
-        maps and P(k) are NaN."""
+        draw_catalog). Returns a dictionary of JAX arrays (docs/outputs.md):
+        intensity_mesh and noise_mesh (self.unit; noise_mesh is 0 without
+        sigma_noise), n_gal_mesh (1/Mpc^3), mean_intensity (self.unit), k
+        (nkbin bin means, h/Mpc), <tracer>_P0 and <tracer>_P2 ((Mpc/h)^3)
+        for each tracer in run_pk, and N_galaxies = N. If N is larger than
+        the rows (galaxies dropped, see catalog_rows), the maps and P(k) are
+        NaN."""
         cat, N = self.draw_catalog(seed, rows)
         _, maps, P = self.padded_run(cat, seed)
         results = {key: jnp.where(N <= len(cat["real"]), value, jnp.nan) for key, value in (maps | P).items()}
@@ -674,7 +677,9 @@ class IntensityMock:
     def run_batch(self, seeds):
         """simulate for each seed in `seeds` in one call, with jax.vmap
         (jitted; compiled again only for a new number of seeds): a dictionary
-        of simulate's results, each with a first axis of len(seeds). If a
+        of simulate's results, each with a first axis of len(seeds), e.g.
+        <tracer>_P0 of shape (len(seeds), nkbin) and the meshes of shape
+        (len(seeds), *N_mesh) (docs/outputs.md). If a
         catalog has more galaxies than the rows, the batch runs again with
         catalog.padded_size(N) rows for the largest N, which compiles once more, and
         later batches keep these rows. The compiled function is kept in self._cache.
