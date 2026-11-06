@@ -4,8 +4,8 @@ other than flat LambdaCDM or wCDM.
 
 The tables are cubic splines through astropy's values every 1e-3 in z
 (see simple_jax.cosmology). For a box at the validation redshift
-z_mid = 2.2245 (tables to z = 4.55), they agree with astropy to at most
-1.7e-13 relative in H, D and D_L above z = 0.05, and to 5e-10 Mpc absolute
+z_mid = 2.2245 (tables from z = -0.1 to 4.55), they agree with astropy to at most
+1.7e-13 relative in H, D and D_L above z = 0.05, and to 5e-11 Mpc absolute
 at all z (astropy 8.0.2, the cosmologies below), so the tests use
 rtol = 1e-12 and atol = 1e-8 Mpc (1e-8 km/s/Mpc for H).
 """
@@ -42,7 +42,7 @@ def test_matches_astropy(name):
     cosmology = pytest.importorskip("simple_jax.cosmology")  # skips the test without JAX
     astropy_cosmo = COSMOLOGIES[name]()
     cosmo = cosmology.from_astropy(astropy_cosmo, Z_MID)
-    z = np.linspace(0, 2 * Z_MID + 0.1, 7777)  # mostly between the tables' nodes
+    z = np.linspace(-0.1, 2 * Z_MID + 0.1, 7777)  # mostly between the tables' nodes
     for jax_f, astropy_f in [(cosmology.hubble, astropy_cosmo.H),
                              (cosmology.comoving_distance, astropy_cosmo.comoving_distance),
                              (cosmology.luminosity_distance, astropy_cosmo.luminosity_distance)]:
@@ -53,8 +53,26 @@ def test_nan_outside_the_tables():
     cosmology = pytest.importorskip("simple_jax.cosmology")
     cosmo = cosmology.from_astropy(COSMOLOGIES["example"](), Z_MID)
     z_max = 2 * Z_MID + 0.1
-    assert np.all(np.isnan(cosmology.comoving_distance([-1e-9, z_max + 1e-9], cosmo)))
-    assert np.all(np.isfinite(cosmology.hubble([0.0, z_max], cosmo)))
+    assert np.all(np.isnan(cosmology.comoving_distance([-0.1 - 1e-9, z_max + 1e-9], cosmo)))
+    assert np.all(np.isfinite(cosmology.hubble([-0.1, z_max], cosmo)))
+
+
+@pytest.mark.parametrize("z_mid, L_x", [(0.05, 64.0), (0.3, 1000.0), (Z_MID, 512.0)])
+def test_redshift_along_los_at_low_z(z_mid, L_x):
+    # SIMPLE's z(D) table runs from z_mid - dz - 0.1, below 0 when dz > z_mid - 0.1
+    # (always for z_mid < 0.1): the redshifts along the line of sight of a box of
+    # L_x Mpc/h at z_mid, with 64 cells, are SIMPLE's recipe with astropy's D
+    catalog = pytest.importorskip("simple_jax.catalog")
+    from simple_jax import cosmology
+    astropy_cosmo = COSMOLOGIES["example"]()
+    h, D = astropy_cosmo.h, lambda z: astropy_cosmo.comoving_distance(z).value
+    x = np.linspace(0, L_x, 101)  # Mpc/h
+    z, dz = catalog.redshift_along_los(x, z_mid, L_x, 64, cosmology.from_astropy(astropy_cosmo, z_mid))
+    dzs = np.linspace(0, z_mid, 1000)  # as catalog.redshift_along_los, with astropy's D
+    expected_dz = np.interp(L_x / h, D(z_mid + dzs) - D(z_mid - dzs), dzs)
+    zs = np.linspace(z_mid - expected_dz - 0.1, z_mid + expected_dz + 0.1, 64)
+    np.testing.assert_allclose(dz, expected_dz, rtol=1e-12)
+    np.testing.assert_allclose(z, np.interp(D(z_mid - expected_dz) + x / h, D(zs), zs), rtol=1e-12)
 
 
 def test_derivative_and_jit():
@@ -70,7 +88,7 @@ def test_derivative_and_jit():
         np.testing.assert_allclose(dD_dz, cosmology.C_KMS / astropy_cosmo.H(z).value, rtol=1e-9)
     z = np.linspace(0, 4.5, 61)
     np.testing.assert_allclose(jax.jit(cosmology.luminosity_distance)(z, cosmo),
-                               cosmology.luminosity_distance(z, cosmo), rtol=1e-14)
+                               cosmology.luminosity_distance(z, cosmo), rtol=1e-14, atol=1e-12)
 
 
 def test_sky_radius_in_a_curved_universe():

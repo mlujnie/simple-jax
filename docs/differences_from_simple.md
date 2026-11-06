@@ -226,7 +226,7 @@ re-opened for this page.
 
 * **What.** The cosmology is any astropy cosmology, as in SIMPLE. For the
   JAX code, `simple_jax.cosmology` evaluates astropy's H(z), D(z) and D_L(z)
-  once per mock, every 10⁻³ in z from 0 to 2 z_mid + 0.1, and interpolates
+  once per mock, every 10⁻³ in z from −0.1 to 2 z_mid + 0.1, and interpolates
   them with cubic splines; SIMPLE calls astropy directly. The slice
   redshifts invert D(z) on a table of 10⁴ redshifts, where SIMPLE uses
   astropy's `z_at_value`. The catalog stage copies SIMPLE's interpolation
@@ -240,7 +240,7 @@ re-opened for this page.
   FlatLambdaCDM and FlatwCDM, which refused every other cosmology; Maja
   chose the tables on 2026-11-06.
 * **Size.** The splines agree with astropy to 1.7e-13 relative in H, D and
-  D_L above z = 0.05, and to 5e-10 Mpc at all z, for z_mid = 2.2245 and
+  D_L above z = 0.05, and to 5e-11 Mpc at all z, for z_mid = 2.2245 and
   the eight cosmologies of `test_cosmology.py` (flat, open and closed;
   ΛCDM, wCDM, w0waCDM, wpwaCDM, w0wzCDM). Making the tables takes 0.04 to
   0.14 s per mock. For z_mid = 6 (tables to z = 12.1) D differs from astropy by up
