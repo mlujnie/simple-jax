@@ -171,7 +171,8 @@ def run_reference_jax_generator(config, seed):
             "catalog_file": lim.lognormal_bin_filename,
             "pkG_file": os.path.join(lim.out_dir, "inputs", lim.outfile_prefix + "_pkG.dat"),
         }
-        # SIMPLE's default f(k) table is made by lognormal_galaxies' compute_pk, which is not ported
+        # this path does not make f(k) from the cosmology (simple_jax.linear_power,
+        # as run_jax does), so an RSD config needs its f(k) table
         if lim.RSD and not os.path.exists(lim.f_growth_filename):
             raise ValueError("the JAX generator needs an existing f_growth_filename in the config for RSD")
         subprocess.run([os.environ["SIMPLE_JAX_PYTHON"], "-m", "validation.backends", "jax",
