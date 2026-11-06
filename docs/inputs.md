@@ -14,8 +14,8 @@ key means, the forms it accepts, its unit, its default, and where simple-jax
 reads it differently from SIMPLE. It was checked against the code of
 simple-jax main baa717b (`IntensityMock.__init__` in `simple_jax/mock.py`)
 and SIMPLE a064a48 (its class docstring and `docs/input_formats.rst`). The
-behaviour described here was run on 59 cases (project files
-`inputs-docs/probe_inputs*.py` and their `_out.txt`).
+defaults, required keys and errors described here were checked by running
+`IntensityMock` on main baa717b.
 The units are also listed in [Units](units.md), and the differences from
 SIMPLE in [Differences from SIMPLE](differences_from_simple.md). Papers are
 cited as the module docstrings of simple-jax cite them; they were not
@@ -111,11 +111,9 @@ Without them, the mock is still made, but the first draw raises a
 | `input_pk_filename` | text file | computed | the linear matter P(k) |
 | `f_growth_filename` | text file | computed | the linear growth rate f(k), used for the velocities with RSD |
 
-*This section may change soon.* simple-jax currently accepts only flat
-cosmologies, astropy's `FlatLambdaCDM` and `FlatwCDM`, and raises a
-`ValueError` for any other. Maja decided on 2026-11-06 that simple-jax will
-accept any astropy cosmology, as SIMPLE does. That change is being made in a
-separate pull request, which will update this paragraph.
+simple-jax currently accepts only flat cosmologies, astropy's
+`FlatLambdaCDM` and `FlatwCDM`, and raises a `ValueError` for any other
+(`simple_jax.cosmology.from_astropy`). SIMPLE accepts any astropy cosmology.
 
 * **A dict** is passed to astropy's `FlatwCDM`, with its defaults for
   missing parameters. In astropy 8.0.2 those include `Tcmb0 = 0 K`, which
@@ -287,7 +285,8 @@ lengths are computed at z_mid and used for the whole box.
   s_⊥ = D(z_mid) σ_beam (`simple_jax.smoothing`). For example, Lyα
   (λ_rest = 1215.67 Å) at z_mid = 2 with Planck18 and `dlambda` 5 Å gives
   s_∥ = 4.09 Mpc/h, and `sigma_beam` 6 arcsec gives s_⊥ = 0.104 Mpc/h
-  (simple-jax baa717b, project files `inputs-docs/probe_inputs_out.txt`).
+  (simple-jax baa717b, astropy 8.0.2; Planck18 includes one 0.06 eV
+  neutrino, which counts as matter at z = 2).
 * simple-jax reads `dlambda`, `dnu` and `sigma_beam` only when their
   smoothing is switched on. SIMPLE reads them whenever the key
   `do_spectral_smooth` or `do_angular_smooth` is given, even as False.

@@ -82,9 +82,9 @@ weight with L = rho_L and V_cell = 1 Mpc^3, as in SIMPLE's
 intensity_per_luminosity_density.
 
 It reads every input form of SIMPLE (SIMPLE a064a48's docs/input_formats.rst
-and its class docstring; docs/inputs.md here lists every key): the cosmology as an astropy cosmology, the name of one in
-astropy.cosmology (e.g. Planck18), an ECSV file or a dict of FlatwCDM's
-parameters; the luminosity function as a CSV file, a table or a Python
+and its class docstring; docs/inputs.md here lists every key): the
+cosmology as an astropy cosmology, the name of one in astropy.cosmology
+(e.g. Planck18), an ECSV file or a dict of FlatwCDM's parameters; the luminosity function as a CSV file, a table or a Python
 function; the flux limit min_flux as a number, a mesh (array or HDF5 file),
 an ECSV table of z or a function of z; limit_ngal as a number, an ECSV table
 of z or a function of z; sigma_noise as one quantity, a mesh (a quantity
