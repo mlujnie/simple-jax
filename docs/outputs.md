@@ -27,7 +27,7 @@ Jy/sr for an I_ν map and μK for a T_b map ([Units](units.md)).
 
 | Key | Shape (`simulate`) | dtype | Unit | What it is |
 | --- | --- | --- | --- | --- |
-| `k` | (nkbin,) | float64 | h/Mpc | mean \|k\| of the Fourier modes in each k bin (the same for every seed) |
+| `k` | (nkbin,) | float64 | h/Mpc | mean \|k\| of the Fourier modes in each k bin (the same for every seed that ran, see below) |
 | `<tracer>_P0` | (nkbin,) | float64 | (Mpc/h)³ | monopole of the tracer's power spectrum in each k bin |
 | `<tracer>_P2` | (nkbin,) | float64 | (Mpc/h)³ | quadrupole of the tracer's power spectrum in each k bin |
 | `intensity_mesh` | N_mesh | float32 | map unit | line intensity of the galaxies in each cell, smoothed, without noise |
@@ -60,9 +60,10 @@ redshift-space position.
 
 **A catalog that did not fit.** JAX needs the number of catalog rows before
 it runs, so `simulate` makes room for a number of galaxies a little above
-the expected number. If the generator makes more, the maps and P(k) of that
-mock are NaN and `N_galaxies` is larger than the rows. `run_batch` notices
-this and runs the batch again with enough rows; `simulate` does not.
+the expected number. If the generator makes more, every key of that mock
+except `N_galaxies` is NaN (`k` and `mean_intensity` too), and
+`N_galaxies` is larger than the rows. `run_batch` notices this and runs
+the batch again with enough rows; `simulate` does not.
 
 **Empty k bins** (for example below the fundamental mode 2π/L) give NaN in
 `k`, P0 and P2.
@@ -91,9 +92,11 @@ galaxy:
 and the P0, P2 keys, from meshes you give (for example meshes loaded from
 a file).
 
-`mock.units()` gives the unit of each key, and
-`LognormalIntensityMock.quantities(results)` turns the numbers into
-astropy quantities.
+`mock.units()` gives the unit of the meshes, `mean_intensity` and the
+catalog columns with a unit (`Position`, `RSD_Position`, `Velocity`,
+`luminosity`, `flux`), and `lim.quantities(results)` of a
+`LognormalIntensityMock` turns those keys into astropy quantities; `k`
+and the P0, P2 stay numbers, in h/Mpc and (Mpc/h)³.
 
 ## What P0 and P2 are
 
@@ -177,7 +180,8 @@ and astropy quantities in the units above:
 | `lim.cat` | the catalog, a dictionary of the columns of the table above |
 | `lim.intensity_mesh`, `lim.noise_mesh`, `lim.n_gal_mesh` | the meshes |
 | `lim.mean_intensity` | Ī |
-| `lim.matter_mesh`, `lim.velocity_mesh` | the generator's matter density and velocity grids, only with `run_lognormal_simulation(output_matter=True, output_velocity=True)` |
+| `lim.matter_mesh` | the generator's lognormal matter density δ_m, with `run_lognormal_simulation(output_matter=True)`; None otherwise |
+| `lim.velocity_mesh` | the generator's velocity field, shape (n_0, n_1, n_2, 3), km/s, with `run_lognormal_simulation(output_velocity=True)`; None otherwise |
 
 `lim.run()` returns the P(k) dictionary (`k`, `<tracer>_P0`, `_P2`, as
 numpy arrays) and `lim.Pk_multipoles(tracer)` returns `(k, P0, P2)` of one
@@ -191,6 +195,12 @@ tracer. The files are HDF5, in SIMPLE's layout under `out_dir`, named with
 | `lognormal/<prefix>_lognormal_rlz0.h5` | `run(save_meshes=True)` | the catalog |
 | `inputs/<prefix>_pk.h5` | `run_lognormal_simulation()` | the P(k) and f(k) computed from the cosmology (only if `input_pk_filename` or `f_growth_filename` is not given) |
 | `inputs/<prefix>_Rh_xi.h5`, `_pkG.h5`, `_mpkG.h5` | `run_lognormal_simulation()` | the generator's tables: ξ(r) and the Gaussian P_G(k) of the galaxies and of the matter |
+| `lognormal/<prefix>_density_lognormal_rlz0.h5` | `run_lognormal_simulation(output_matter=True)` | `L_box` and `matter_mesh` |
+| `lognormal/<prefix>_velocity_lognormal_rlz0.h5` | `run_lognormal_simulation(output_velocity=True)` | `L_box` and `velocity_mesh` (km/s) |
+
+The two grids are on the generator's grid: cubic cells, with max(N_mesh)
+cells along the longest side, so (n_0, n_1, n_2) can differ from N_mesh,
+and `L_box` is that grid's box, which can be larger than `box_size`.
 
 In the P(k) file, the `unit` attribute of each monopole and quadrupole is,
 as in SIMPLE, (Mpc/h)³ times Ī² (intensity), Ī (cross) or 1 (n_gal),

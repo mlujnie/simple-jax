@@ -667,8 +667,8 @@ class IntensityMock:
         sigma_noise), n_gal_mesh (1/Mpc^3), mean_intensity (self.unit), k
         (nkbin bin means, h/Mpc), <tracer>_P0 and <tracer>_P2 ((Mpc/h)^3)
         for each tracer in run_pk, and N_galaxies = N. If N is larger than
-        the rows (galaxies dropped, see catalog_rows), the maps and P(k) are
-        NaN."""
+        the rows (galaxies dropped, see catalog_rows), every key but
+        N_galaxies is NaN."""
         cat, N = self.draw_catalog(seed, rows)
         _, maps, P = self.padded_run(cat, seed)
         results = {key: jnp.where(N <= len(cat["real"]), value, jnp.nan) for key, value in (maps | P).items()}
