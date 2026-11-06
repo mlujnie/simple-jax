@@ -22,7 +22,7 @@ size and source, in [Differences from SIMPLE](differences_from_simple.md).
 This script makes one mock step by step, as SIMPLE's tutorial does
 (`demo/simple_tutorial_notebook.ipynb` in SIMPLE), and then 20 mocks for the
 mean intensity P0. The setup is the tutorial's, with 64³ cells instead of
-128³ so that it runs in about a minute.
+128³ so that it runs in about a minute in simple-jax.
 
 ```python
 import astropy.units as u
@@ -50,7 +50,7 @@ input_dict = {
     "do_spectral_smooth": True, "dlambda": 5 * u.angstrom,
     "sigma_noise": 2e-22 * u.erg / u.s / u.cm**2 / u.angstrom / u.arcsec**2,
     "run_pk": {"intensity": True, "n_gal": True, "cross": True},
-    "kmin": 0.04, "kmax": 1.0, "nkbin": 24,
+    "kmin": 0.04, "kmax": 1.0, "nkbin": 24,  # the tutorial's bins; at 64^3, k_N = 0.74 h/Mpc
     "seed_lognormal": 100, "out_dir": "./mocks/", "outfile_prefix": "mock",
 }
 
@@ -131,8 +131,10 @@ listed under "Results, units and arrays" below. For the
 same seed, `run_batch` gives the P(k) that `lim.run()` gives, to float32
 rounding (at most 4e-8 of the largest P0 for seeds 1 to 20 here).
 
-On a 4-core CPU, the loop above took 1.8 s per mock, and `run_batch`
-0.13 to 0.18 s per mock once compiled (two runs of 20 seeds per call). Most
+On a 4-core CPU, the loop above, run with simple-jax's
+`LognormalIntensityMock` (SIMPLE was not timed), took 1.8 s per mock, and
+`run_batch` 0.13 to 0.18 s per mock once compiled (two runs of 20 seeds
+per call). Most
 of the gain comes from compiling the whole mock into one program:
 `jax.jit(mock.simulate)`, called for one seed at a time, took 0.22 s per
 mock. The first call of `run_batch` compiles, so it took 12 s for its 20
