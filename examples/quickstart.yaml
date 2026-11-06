@@ -1,0 +1,141 @@
+# Inputs of examples/quickstart_yaml.py: lognormal mocks of the Lyman-alpha
+# line intensity and of the detected galaxies at z = 2 in a 256 Mpc/h box.
+# The same setup as examples/quickstart.py (inputs as a Python dictionary),
+# which is SIMPLE's tutorial setup in a smaller box. docs/inputs.md lists
+# every input; this file explains the ones used here.
+#
+# How values are read (as in SIMPLE): a value written as Python, such as
+# "6 * u.arcsec", is evaluated with numpy as np, astropy.units as u,
+# astropy.constants as const and the cosmology below as cosmo. Quantities
+# need their unit. A file name is relative to the folder Python runs in
+# (quickstart_yaml.py makes it relative to examples/).
+
+# ---- Cosmology and the input matter power spectrum ----
+
+# The cosmology: the name of a cosmology in astropy.cosmology (here Planck
+# 2018), an ECSV file of one, or a dictionary of astropy's FlatwCDM
+# parameters. Used for distances, H(z) and the growth rate.
+cosmology: Planck18
+
+# Spectral index n_s and ln(10^10 A_s) of the primordial power spectrum (no
+# unit). With them simple-jax computes the linear matter P(k) at the box's
+# redshift and the growth rate f(k), as lognormal_galaxies' compute_pk does
+# (A_s at the pivot 0.05/Mpc, see docs/differences_from_simple.md). Not used
+# if input_pk_filename and f_growth_filename (tables of P(k) and f(k)) are given.
+n_s: 0.9645
+lnAs: 3.094
+
+# ---- The box ----
+
+# Redshift of the box centre (no unit). Each slice along the line of sight
+# (axis 0) gets the redshift of its distance from us.
+redshift: 2.0
+
+# Side lengths of the box, as a length. Mpc / cosmo.h makes them Mpc/h.
+box_size: np.array([256, 256, 256]) * u.Mpc / cosmo.h
+
+# Number of cells along each axis (axis 0 is the line of sight): cells of
+# 4 Mpc/h here. The Nyquist frequency is k_N = pi N_mesh / box side
+# = 0.785 h/Mpc. Alternatively give voxel_length, the side of a cell.
+N_mesh: [64, 64, 64]
+
+# Redshift-space distortions: True moves each galaxy along the line of
+# sight by its peculiar velocity before the maps are painted. Default False.
+RSD: True
+
+# ---- The galaxies ----
+
+# Linear galaxy bias b of the lognormal galaxy field (no unit): the galaxy
+# power spectrum is b^2 times the matter power spectrum.
+bias: 1.5
+
+# The luminosity function dn/dL: a CSV file with columns "L" (in units of
+# luminosity_unit) and "dn/dL" (in 1/Mpc^3 per luminosity_unit; Mpc without
+# h). This one is a Schechter function with L* = 4.87e42 erg/s,
+# phi* = 3.37e-4 Mpc^-3 and alpha = -1.8 (Konno et al. 2016,
+# arXiv:1512.01854, Table 5, as in SIMPLE's tutorial), from 1e40 to 1e45
+# erg/s. A YAML file cannot hold a Python function; quickstart.py passes the
+# function itself.
+luminosity_function: quickstart_luminosity_function.csv
+
+# The unit of L in the luminosity function, a luminosity. A typical
+# luminosity keeps the table's numbers near 1.
+luminosity_unit: 1e42 * u.erg / u.s
+
+# The faintest and brightest galaxies made (luminosities). Lmin sets the
+# number of galaxies: the integral of dn/dL from Lmin to Lmax. Lmax
+# defaults to infinity.
+Lmin: 2e41 * u.erg / u.s
+Lmax: np.inf * u.erg / u.s
+
+# ---- The line and the map ----
+
+# Rest-frame wavelength of the line (here Lyman-alpha). With it the map is
+# the specific intensity I_lambda in erg/s/cm^2/arcsec^2/Angstrom. Give
+# nu_restframe instead for I_nu (in Jy/sr), or add
+# brightness_temperature: True for T_b (in uK); see docs/units.md.
+lambda_restframe: 1215.67 * u.angstrom
+
+# ---- Detection ----
+
+# Flux limit (a flux): galaxies with a line flux above it are detected. It
+# can also be a function or table of the redshift, or a mesh of one limit
+# per cell. Instead of min_flux, limit_ngal gives the number density of
+# detected galaxies and simple-jax finds the flux limit.
+min_flux: 3e-17 * u.erg / u.s / u.cm**2
+
+# Which galaxies each map contains: "all", "detected" or "undetected".
+# Here the intensity map has all galaxies, the galaxy map the detected ones.
+galaxy_selection:
+  intensity: all
+  n_gal: detected
+
+# ---- Smoothing of the intensity map (the instrument's resolution) ----
+
+# Gaussian smoothing across the line of sight: sigma_beam is the standard
+# deviation of the beam, an angle (not its FWHM).
+do_angular_smooth: True
+sigma_beam: 6 * u.arcsec
+
+# Gaussian smoothing along the line of sight: dlambda is the standard
+# deviation in observed wavelength (a length; dnu, a frequency, for a line
+# given by nu_restframe). do_spectral_tophat_smooth: True makes it a top-hat.
+do_spectral_smooth: True
+dlambda: 5 * u.angstrom
+
+# ---- Noise ----
+
+# Gaussian pixel noise: the standard deviation in each cell, in the unit of
+# the map (here I_lambda). It can also be a function or table of the
+# redshift, or a mesh. The noise is kept in its own mesh and added to the
+# intensity map before the power spectra; it is not subtracted from them.
+sigma_noise: 2e-22 * u.erg / u.s / u.cm**2 / u.angstrom / u.arcsec**2
+
+# No obs_mask is given, so every cell is observed.
+
+# ---- Power spectra ----
+
+# Which power spectra are measured: of the intensity map, of the galaxy map
+# and their cross power spectrum. sky_subtracted_intensity and
+# sky_subtracted_cross also need footprint_radius (an angle).
+run_pk:
+  intensity: True
+  n_gal: True
+  cross: True
+
+# The k bins, in h/Mpc: nkbin bins of equal width from kmin to kmax. Here
+# about as wide as the fundamental mode 2 pi / 256 = 0.0245 h/Mpc, up to
+# just below k_N. Defaults: kmin 0, kmax k_N, bins as wide as the
+# fundamental mode.
+kmin: 0.02
+kmax: 0.78
+nkbin: 31
+
+# ---- Only for LognormalIntensityMock (SIMPLE's class), which writes files ----
+
+# Seed of the lognormal galaxy catalog, folder and file name prefix of the
+# output files. IntensityMock takes the seeds as arguments
+# (run_batch([1, 2, 3, 4])) and writes no files.
+seed_lognormal: 1
+out_dir: ./quickstart_output
+outfile_prefix: quickstart
