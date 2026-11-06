@@ -50,7 +50,7 @@ galaxy_selection :
   n_gal : detected
 ```
 
-The rules, the same as in SIMPLE:
+The rules, the same as in SIMPLE except where a rule says otherwise:
 
 * **Quantities.** An input with a dimension, such as a length, a flux or an
   angle, must be an astropy quantity, or a string that evaluates to one.
@@ -63,10 +63,14 @@ The rules, the same as in SIMPLE:
   with `np` (numpy), `u` (astropy.units), `const` (astropy.constants) and
   `cosmo` (the cosmology of the `cosmology` key) defined. So
   `'np.array([512, 512, 512]) * u.Mpc / cosmo.h'` is a box of 512 Mpc/h.
+  simple-jax accepts `cosmo` in any key; SIMPLE a064a48 only in
+  `box_size`, `voxel_length` and `footprint_radius`, the keys it evaluates
+  again after the cosmology is set.
   If that fails, the string is read as a quantity, so `'9 arcmin'` works too.
   Otherwise it stays a string, which is how file names are given. The
   evaluation runs Python code, so do not load a YAML file you do not trust.
-  `out_dir` and `outfile_prefix` are never evaluated.
+  `out_dir` and `outfile_prefix` are never evaluated (SIMPLE evaluates
+  them too).
 * **File names** are relative to the directory Python runs in.
 * **Unknown keys are ignored without a warning.** A misspelled key, such as
   `nkbins` instead of `nkbin`, is not caught, and the default is used.
@@ -119,8 +123,10 @@ simple-jax currently accepts only flat cosmologies, astropy's
   missing parameters. In astropy 8.0.2 those include `Tcmb0 = 0 K`, which
   means no radiation and no neutrino masses (`m_nu` is `None`). With
   `Tcmb0` missing, computing P(k) from the cosmology fails with an
-  `AttributeError`, also in SIMPLE (`simple/simple.py:1508`). So give
-  `Tcmb0`, and `Ob0` and `m_nu` if they matter, whenever P(k) is computed.
+  `AttributeError`, also in SIMPLE (`simple/simple.py:1508`), and without
+  `Ob0` (default 0) with a `ValueError` (`simple_jax.linear_power` needs
+  Ob0 > 0). So give `Tcmb0` and `Ob0` whenever P(k) is computed, and
+  `m_nu` if it matters.
 * **P(k) and f(k) from the cosmology.** If `input_pk_filename` or
   `f_growth_filename` is missing, both tables are computed by
   `simple_jax.linear_power` at the box's `redshift`, from the cosmology,
@@ -130,7 +136,8 @@ simple-jax currently accepts only flat cosmologies, astropy's
   Hu fitting formulae for the transfer function (Eisenstein & Hu 1998, ApJ
   496, 605; with massive neutrinos, Eisenstein & Hu 1999, ApJ 511, 5) and
   the growth with massive neutrinos (Eisenstein & Hu 1999); see the
-  docstring of `simple_jax.linear_power`. One table from a file and one computed is allowed, but `n_s`
+  docstring of `simple_jax.linear_power`. One table from a file and one
+  computed is allowed, but `n_s`
   and `lnAs` are then needed, even without RSD.
 * **The pivot of A_s.** simple-jax takes `lnAs` at k₀ = 0.05/Mpc, where
   Planck quotes it (Planck 2018 VI, A&A 641, A6, Sec. 2.1), so a Planck
@@ -140,10 +147,12 @@ simple-jax currently accepts only flat cosmologies, astropy's
   A_s(0.05/Mpc) = A_s (0.05/0.002)^(n_s − 1), with A_s the amplitude given
   to SIMPLE. Details: [Differences from SIMPLE](differences_from_simple.md),
   section 5.
-* **The P(k) file** is a text file without a header. Its first column is k
+* **The P(k) file** is a text file whose only header lines, if any, start
+  with `#` (it is read with `np.loadtxt`). Its first column is k
   in h/Mpc and its second the linear *matter* P(k) in (Mpc/h)³; any other
-  columns are ignored. It is used as given, at the box's `redshift`: nothing
-  rescales it to another redshift. The galaxies get b² times its
+  columns are ignored. P must be > 0 in every row, since it is
+  interpolated in ln k and ln P. It is used as given, at the box's
+  `redshift`: nothing rescales it to another redshift. The galaxies get b² times its
   correlation function. The table must reach k = 100 h/Mpc, the upper limit
   of the correlation function integral (`simple_jax.gaussian_power`), or a
   `ValueError` is raised; P(k) is taken as 0 below the file's first k.
@@ -169,8 +178,10 @@ simple-jax currently accepts only flat cosmologies, astropy's
   With `single_redshift: True`, every galaxy and every slice is at z_mid.
 * **RSD.** Each galaxy is moved along the LOS by v_x (1 + z) / H(z), with
   the velocity v_x from the lognormal generator, and painted in the cell
-  it is moved to (wrapped into the periodic box). Its redshift, flux and
-  detection stay those of its real-space position, as in SIMPLE.
+  it is moved to (wrapped into the periodic box). Its redshift and flux
+  stay those of its real-space position, and so does its flux limit,
+  except for a `min_flux` mesh, whose S_lim is taken in the RSD cell, as in
+  SIMPLE.
 * **The grid** of `N_mesh` cells is used for every map and the Fourier
   transforms. The lognormal generator draws the galaxies on cubic cells of
   side max(box_size) / max(N_mesh), as SIMPLE's call of lognormal_galaxies
@@ -288,7 +299,7 @@ lengths are computed at z_mid and used for the whole box.
   (λ_rest = 1215.67 Å) at z_mid = 2 with Planck18 and `dlambda` 5 Å gives
   s_∥ = 4.09 Mpc/h, and `sigma_beam` 6 arcsec gives s_⊥ = 0.104 Mpc/h
   (simple-jax baa717b, astropy 8.0.2; Planck18 includes one 0.06 eV
-  neutrino, which counts as matter at z = 2).
+  neutrino, which is not in Om0 and counts as matter at z = 2).
 * simple-jax reads `dlambda`, `dnu` and `sigma_beam` only when their
   smoothing is switched on. SIMPLE reads them whenever the key
   `do_spectral_smooth` or `do_angular_smooth` is given, even as False.
@@ -387,4 +398,6 @@ All of these are listed above. In short:
   into a table once, when the mock is made. A function of z is called with
   one redshift at a time.
 * A `limit_ngal` below 0 raises an error.
+* `cosmo` can be used in any string, and `out_dir` and `outfile_prefix`
+  are never evaluated.
 * `verbose` prints nothing, and `calc_pk_lognormal` is ignored.
