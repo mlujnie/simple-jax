@@ -1,7 +1,8 @@
 # Inputs of examples/quickstart_yaml.py: lognormal mocks of the Lyman-alpha
 # line intensity and of the detected galaxies at z = 2 in a 256 Mpc/h box.
 # The same setup as examples/quickstart.py (inputs as a Python dictionary),
-# which is SIMPLE's tutorial setup in a smaller box. docs/inputs.md lists
+# which is that of SIMPLE's tutorial (demo/simple_tutorial_notebook.ipynb in
+# SIMPLE; examples/tutorial.ipynb here) in a smaller box with other k bins. docs/inputs.md lists
 # every input; this file explains the ones used here.
 #
 # How values are read (as in SIMPLE): a value written as Python, such as
@@ -99,7 +100,8 @@ sigma_beam: 6 * u.arcsec
 
 # Gaussian smoothing along the line of sight: dlambda is the standard
 # deviation in observed wavelength (a length; dnu, a frequency, for a line
-# given by nu_restframe). do_spectral_tophat_smooth: True makes it a top-hat.
+# given by nu_restframe). do_spectral_tophat_smooth: True makes it a
+# top-hat instead, and then dlambda is its full width.
 do_spectral_smooth: True
 dlambda: 5 * u.angstrom
 

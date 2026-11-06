@@ -15,6 +15,7 @@ galaxy and cross power spectra over the four mocks. docs/outputs.md
 explains the results.
 """
 import os
+import subprocess
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -43,23 +44,32 @@ for key, value in results.items():
 # plot the mean and scatter of P0 over the four mocks
 k = np.asarray(results["k"][0])  # the same k bins for every seed
 k_N = np.pi * mock.N_mesh[0] / mock.box[0]  # Nyquist frequency in h/Mpc
-fig, ax = plt.subplots(figsize=(7, 5))
+fig, ax = plt.subplots(figsize=(7, 5.5))
 for tracer in ["intensity", "n_gal", "cross"]:
     P0 = np.asarray(results[tracer + "_P0"])
     ax.errorbar(k, P0.mean(axis=0), P0.std(axis=0, ddof=1), label=tracer, capsize=2)
 for n in range(1, 6):  # vertical lines at k_N, k_N/2, ..., k_N/5
     ax.axvline(k_N / n, color="gray", lw=0.8, ls=":" if n > 1 else "--")
 ax.set(yscale="log", xlabel=r"$k$ [$h$/Mpc]", ylabel=r"$P_0(k)$ [(Mpc/$h$)$^3$]",
-       title=f"simple-jax {simple_jax.__version__}, quickstart_yaml.py: mean and scatter of {len(seeds)} mocks")
+       title=f"quickstart_yaml.py: mean and scatter of {len(seeds)} mocks")
 ax.legend()
+# the code that made the plot: the simple-jax version and, from a git checkout, its commit
+try:
+    commit = subprocess.run(["git", "describe", "--always", "--dirty"], capture_output=True, text=True,
+                            cwd=os.path.dirname(simple_jax.__file__)).stdout.strip() or "unknown commit"
+except OSError:
+    commit = "unknown commit"
 d = mock.input_dict  # the inputs, evaluated
-setup = (f"Lyman-alpha I_lambda at z = {mock.redshift}, {'RSD' if mock.RSD else 'real space'}, "
-         f"{mock.box[0]:.0f} Mpc/h box, {mock.N_mesh[0]}^3 cells, {mock.astropy_cosmo.name}, b = {mock.bias}, "
-         f"Schechter LF (Konno+16) above {d['Lmin']:.0e}.\n"
+setup = (f"simple-jax {simple_jax.__version__} ({commit}), JAX generator, seeds {seeds}. "
+         f"Lyman-alpha I_lambda at z = {mock.redshift}, {'RSD' if mock.RSD else 'real space'}, "
+         f"{mock.box[0]:.0f} Mpc/h box, {mock.N_mesh[0]}^3 cells, b = {mock.bias}.\n"
+         f"Input P(k): linear, from {mock.astropy_cosmo.name} with n_s = {d['n_s']}, ln(10^10 A_s) = {d['lnAs']} "
+         f"(simple_jax.linear_power). Schechter LF (Konno+16) above {d['Lmin']:.0e}.\n"
          f"n_gal: detected galaxies (flux above {d['min_flux']:.0e}); "
          f"Gaussian smoothing: beam {d['sigma_beam']}, resolution {d['dlambda']}.\n"
          f"Pixel noise {d['sigma_noise'].value:.0e} {mock.unit}, no mask. "
          f"Noise and shot noise are not subtracted. No theory curve.\n"
+         f"{mock.nkbin} linear k bins from {mock.kmin} to {mock.kmax} h/Mpc. "
          f"Dashed: Nyquist frequency k_N; dotted: k_N/2 to k_N/5.")
 fig.text(0.01, 0.01, setup, fontsize=7)
 fig.subplots_adjust(bottom=0.3)

@@ -8,10 +8,15 @@
   only in the luminosity function, a Python function in one and a
   1001-row table of it in the other, so their drawn luminosities differ
   slightly: N_gal is 4.2e-6 lower with the table, the mean intensity
-  5.0e-6, and P0 of seeds 1-4 differs by at most 0.9 % of the tracer's
-  largest P0 (simple-jax main c1c6930, JAX 0.12.0.1, CPU; project files
-  docs-outputs/quickstart-test/). The P0 are compared to 3 %.
-  Both scripts take about 25 s together on a 4-core CPU.
+  5.0e-6, and seed 4 makes 2 fewer galaxies (237338 of 237340). So the P0
+  are compared bin by bin: in each k bin, the means over the four seeds
+  of the two runs must differ by less than 3 standard errors of the mean
+  (the scatter of the four seeds divided by 2). Measured: at most 0.88
+  (intensity), 1.29 (n_gal) and 2.02 (cross) standard errors; per bin and
+  seed the P0 differ by up to 8.8 % in the cross P0 near k_N, where it is
+  150 times below its peak (simple-jax main c1c6930, JAX 0.12.0.1, CPU;
+  project files docs-outputs/quickstart-test/). Both scripts take about
+  25 s together on a 4-core CPU.
 """
 import os
 import runpy
@@ -41,11 +46,13 @@ def test_quickstarts(tmp_path, monkeypatch):
                  "s_par", "s_perp", "tracers", "kmin", "kmax", "nkbin"]:
         assert getattr(a["mock"], attr) == getattr(b["mock"], attr), attr
     assert b["mock"].N_gal == pytest.approx(a["mock"].N_gal, rel=1e-5)
-    # the results: the same keys and shapes, means to 1e-5 and P0 to 3 % (see the docstring)
+    # the results: the same keys and shapes, the mean intensity to 1e-5 and the
+    # P0 to 3 standard errors of the four-seed mean in each bin (see the docstring)
     ra, rb = a["results"], b["results"]
     assert ra.keys() == rb.keys()
     assert all(ra[key].shape == rb[key].shape for key in ra)
     assert np.asarray(rb["mean_intensity"]) == pytest.approx(np.asarray(ra["mean_intensity"]), rel=1e-5)
     for tracer in ["intensity", "n_gal", "cross"]:
-        P_a, P_b = np.asarray(ra[tracer + "_P0"]), np.asarray(rb[tracer + "_P0"])
-        assert np.max(np.abs(P_a - P_b)) < 0.03 * np.max(np.abs(P_a)), tracer
+        P_a, P_b = np.asarray(ra[tracer + "_P0"]), np.asarray(rb[tracer + "_P0"])  # (seeds, bins)
+        standard_error = P_a.std(axis=0, ddof=1) / np.sqrt(len(P_a))
+        assert np.all(np.abs(P_a.mean(axis=0) - P_b.mean(axis=0)) < 3 * standard_error), tracer
