@@ -101,13 +101,18 @@ def units(mock):
     return dict(mock.units(), Position=Mpch, RSD_Position=Mpch)
 
 
-def save_to_file(mock, results, filename, catalog_filename=None):
+def save_to_file(mock, results, filename, catalog_filename=None, seed=None):
     """Save the mock's inputs and the meshes of `results` (what
     mock.run_from_catalog returns) in SIMPLE's format, and the catalog to
-    catalog_filename if given."""
+    catalog_filename if given. `results` of a partial run may hold only some
+    meshes, and no mean_intensity: only what it holds is written. `seed` is
+    the seed_lognormal of the results, written instead of the inputs' one
+    (IntensityMock takes the seed as an argument, so its inputs may hold
+    another seed or none)."""
     unit = units(mock)
+    inputs = dict(mock.input_dict) if seed is None else dict(mock.input_dict, seed_lognormal=seed)
     with h5py.File(filename, "w") as f:
-        for key, value in mock.input_dict.items():
+        for key, value in inputs.items():
             if value is None:
                 continue
             elif key == "cosmology":  # astropy's table of the cosmology, as SIMPLE
@@ -153,9 +158,10 @@ def save_to_file(mock, results, filename, catalog_filename=None):
             Table({"redshift": mock.S_lim_table[0], "min_flux": mock.S_lim_table[1] * FLUX_UNIT}).write(
                 table_filename, format="ascii.ecsv", overwrite=True)
             f.attrs["min_flux"] = table_filename
-        write_quantity(f, "mean_intensity", results["mean_intensity"] * unit["mean_intensity"])
+        if "mean_intensity" in results:
+            write_quantity(f, "mean_intensity", results["mean_intensity"] * unit["mean_intensity"])
         for key in MESHES:  # the noise mesh only if there is noise; SIMPLE also reads none
-            if np.ndim(results[key]) == 3:
+            if np.ndim(results.get(key)) == 3:
                 write_quantity(f, key, np.asarray(results[key]) * unit[key])
     if catalog_filename is not None:
         save_galaxy_catalog(mock, results, catalog_filename)

@@ -51,6 +51,7 @@ the intensity mesh, without the galaxy mesh, noise or power spectra.
 * [jitted_partial_run.py](jitted_partial_run.py) (`IntensityMock`): the
   catalog and the intensity mesh for a seed as one function compiled with
   `jax.jit`, which gives `simulate`'s intensity mesh bit for bit. Saves each
-  mesh as a numpy file: `python examples/jitted_partial_run.py [inputs.yaml]
+  mesh with the inputs in SIMPLE's HDF5 format (`simple_jax.files.save_to_file`),
+  as `intensity_mesh_seed<seed>.h5`: `python examples/jitted_partial_run.py [inputs.yaml]
   [seed ...]` (default `quickstart.yaml`, seeds 1 2 3). About 8 s.
   `jitted_runs.ipynb` explains it step by step.

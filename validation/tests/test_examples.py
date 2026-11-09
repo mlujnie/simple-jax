@@ -77,8 +77,11 @@ def test_jitted_examples(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # the meshes are written here
     monkeypatch.setattr(sys, "argv", ["jitted_partial_run.py"])  # the default inputs and seeds 1 2 3
     runpy.run_path(os.path.join(EXAMPLES, "jitted_partial_run.py"), run_name="__main__")
-    meshes = [np.load(f"intensity_mesh_seed{seed}.npy") for seed in [1, 2, 3]]
-    assert all(mesh.shape == (64, 64, 64) and np.all(np.isfinite(mesh)) for mesh in meshes)
+    from simple_jax import files
+    for seed in [1, 2, 3]:  # each file: the inputs with this seed, and the mesh
+        lim, maps = files.from_file(f"intensity_mesh_seed{seed}.h5")
+        assert lim.seed_lognormal == seed and list(maps) == ["intensity_mesh"]
+        assert maps["intensity_mesh"].shape == (64, 64, 64) and np.all(np.isfinite(maps["intensity_mesh"]))
     # the notebook's code cells, run in one namespace, as jupyter would, in
     # tmp_path with the input files the notebook reads from its folder
     for name in ["quickstart.yaml", "quickstart_luminosity_function.csv"]:
