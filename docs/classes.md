@@ -22,7 +22,8 @@ physics of each step is SIMPLE's (the SIMPLE paper, Lujan Niemeyer et al.
 simple-jax differs from SIMPLE, the row says so and names the entry of
 [Differences from SIMPLE](differences_from_simple.md). Units: positions and
 box in Mpc/h, velocities in km/s, luminosities in erg/s, fluxes in
-erg/s/cm², n_gal in 1/Mpc³, k in h/Mpc, P(k) in (Mpc/h)³, and the intensity
+erg/s/cm², n_gal in 1/Mpc³, k in h/Mpc, P(k) in (Mpc/h)³ times u_I² (intensity), u_I
+(cross) or 1 (n_gal) with u_I = ⟨I⟩, and the intensity
 and noise in the map unit `mock.unit` (I_λ in erg/s/cm²/arcsec²/Å, I_ν in
 Jy/sr, T_b in μK; see [Units](units.md)).
 
