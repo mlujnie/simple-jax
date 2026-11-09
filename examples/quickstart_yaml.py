@@ -10,8 +10,10 @@ function from the table examples/quickstart_luminosity_function.csv (the
 same Schechter function as in quickstart.py, tabulated). It makes four mocks
 (seeds 1 to 4) of the Lyman-alpha line intensity and of the detected
 galaxies at z = 2 in a 256 Mpc/h box with 64^3 cells, prints the keys and
-shapes of the results, and plots the mean monopole P0 of the intensity,
-galaxy and cross power spectra over the four mocks. docs/outputs.md
+shapes of the results, saves each mock in SIMPLE's HDF5 files
+(quickstart_seed<seed>.h5 and quickstart_seed<seed>_pk.h5), and plots the
+mean monopole P0 of the intensity, galaxy and cross power spectra over the
+four mocks. docs/outputs.md
 explains the results.
 """
 import os
@@ -19,7 +21,7 @@ import os
 import matplotlib.pyplot as plt
 import numpy as np
 
-from simple_jax import tools
+from simple_jax import files, tools
 from simple_jax.mock import IntensityMock
 
 # the inputs: SIMPLE's input dictionary, read from quickstart.yaml next to
@@ -38,6 +40,18 @@ results = mock.run_batch(seeds)
 # (docs/outputs.md lists each key with its unit)
 for key, value in results.items():
     print(f"{key:16s} shape {value.shape}")
+
+# save each mock in SIMPLE's file formats (simple_jax.files), as SIMPLE's
+# run(save_meshes=True) does: quickstart_seed<seed>.h5 holds the inputs (with
+# seed_lognormal = seed), the meshes and the mean intensity, each with its
+# unit as an attribute, and quickstart_seed<seed>_pk.h5 the P(k) of each
+# tracer. simple_jax.files.from_file and read_power_spectra, or SIMPLE's
+# LognormalIntensityMock.from_file, load them again.
+for i, seed in enumerate(seeds):
+    results_i = {key: value[i] for key, value in results.items()}  # the results of this seed
+    files.save_to_file(mock, results_i, f"quickstart_seed{seed}.h5", seed=seed)
+    files.save_power_spectra(mock, results_i, f"quickstart_seed{seed}_pk.h5")
+print(f"mocks saved to quickstart_seed<seed>.h5 and quickstart_seed<seed>_pk.h5 for seeds {seeds}")
 
 # plot the mean and scatter of P0 over the four mocks, in the units of the SIMPLE paper
 # (Lujan Niemeyer et al. 2023, Sec. 2.1 and Figs. 3-4): the intensity in units of

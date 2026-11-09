@@ -14,9 +14,11 @@ example says which one it uses.
 
 * [quickstart.py](quickstart.py) (`IntensityMock`): four Lyman-alpha mocks at
   z = 2 (256 Mpc/h box, 64³ cells) in one call of `run_batch`, with the inputs
-  as a Python dictionary. Prints the keys and shapes of the results and plots
-  the mean monopoles P0 of the intensity, galaxy and cross power spectra
-  (`quickstart_P0.png`). About 10 s.
+  as a Python dictionary. Prints the keys and shapes of the results, saves
+  each mock in SIMPLE's HDF5 files (`quickstart_seed<seed>.h5`: the inputs,
+  meshes and mean intensity, with units; `quickstart_seed<seed>_pk.h5`: the
+  P(k)) and plots the mean monopoles P0 of the intensity, galaxy and cross
+  power spectra (`quickstart_P0.png`). About 10 s.
 * [quickstart_yaml.py](quickstart_yaml.py): the same, with the inputs read
   from [quickstart.yaml](quickstart.yaml), which explains every input (meaning,
   unit, default), and the luminosity function from the table
