@@ -20,6 +20,10 @@ JAX steps that can be jitted and run for many seeds at once.
   :doc:`units`.
 * SIMPLE's tutorial run with simple-jax: the
   `tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb>`_.
+* Full and partial runs with the jitted pipeline: the
+  `jitted_runs notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/jitted_runs.ipynb>`_;
+  every example in the
+  `examples README <https://github.com/mlujnie/simple-jax/blob/main/examples/README.md>`_.
 
 **For SIMPLE users and developers**
 
