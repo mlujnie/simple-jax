@@ -12,9 +12,9 @@ quickstart_seed<seed>_pk.h5: the P(k)), and plots the mean monopole P0 of
 the intensity, galaxy and cross power spectra over the four mocks. The
 setup is that of SIMPLE's tutorial (demo/simple_tutorial_notebook.ipynb in
 SIMPLE; simple-jax's copy is examples/tutorial.ipynb), in a smaller box
-with other k bins. examples/quickstart_yaml.py does the same with the inputs in a YAML
-file, examples/quickstart.yaml, which explains every input.
-docs/outputs.md explains the results.
+with other k bins. examples/quickstart_yaml.py does the same with the
+inputs in a YAML file, examples/quickstart.yaml, which explains every
+input. docs/outputs.md explains the results.
 """
 
 import astropy.units as u
