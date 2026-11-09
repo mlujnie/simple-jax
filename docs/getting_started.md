@@ -92,7 +92,26 @@ noise included and the mask and smoothing not corrected for.
 `simple_jax.model.Power_Spectrum_Model` gives the model P0 and P2 with
 these effects included (see the tutorial notebook).
 
-**4. The plot.** The script plots the mean and scatter of P0 over the four
+**4. Saving.** The script saves each mock in SIMPLE's file formats, as
+SIMPLE's `run(save_meshes=True)` does:
+
+```python
+from simple_jax import files
+
+for i, seed in enumerate([1, 2, 3, 4]):
+    results_i = {key: value[i] for key, value in results.items()}  # the results of this seed
+    files.save_to_file(mock, results_i, f"quickstart_seed{seed}.h5", seed=seed)
+    files.save_power_spectra(mock, results_i, f"quickstart_seed{seed}_pk.h5")
+```
+
+`quickstart_seed<seed>.h5` holds the inputs (with `seed_lognormal` set to
+the seed of the mock), the meshes and the mean intensity, each with its
+unit in the `unit` attribute; `quickstart_seed<seed>_pk.h5` holds k, P0 and
+P2 of each tracer. `files.from_file` and `files.read_power_spectra`, or
+SIMPLE's `LognormalIntensityMock.from_file`, load them again
+([Outputs](outputs.md)).
+
+**5. The plot.** The script plots the mean and scatter of P0 over the four
 seeds, with vertical lines at the Nyquist frequency k_N = π N / L and at
 k_N/2 to k_N/5, with the units of each power spectrum in the legend. It
 saves `quickstart_P0.png` in the current folder.

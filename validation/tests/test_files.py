@@ -14,6 +14,9 @@ nothing is drawn except the detections with a detection probability (seed 7).
   loading share their units, it also checks the written units and values against
   SIMPLE's (a unit wrong in both directions would come back right), the
   flux limit written as min_flux, and the P(k) file's unit attribute.
+* test_partial_results (JAX, runs in CI): a partial run's results (only the
+  intensity mesh) and a seed, as examples/jitted_partial_run.py saves them,
+  come back with that seed.
 * test_simple_reads_jax_file and test_jax_reads_simple_file: SIMPLE loads a
   file of simple_jax.files, and simple_jax.files loads a file of SIMPLE's
   save_to_file. SIMPLE runs in the Python named by SIMPLE_PYTHON
@@ -137,6 +140,20 @@ def test_round_trip(name, tmp_path):
         for (key, saved_value) in zip(["k", tracer + "_P0", tracer + "_P2"], saved[tracer]):
             np.testing.assert_array_equal(saved_value, results[key], key)
             assert_close(np.asarray(P[key]), results[key], 1e-12, key)
+
+
+def test_partial_results(tmp_path):
+    """Results of a partial run (only the intensity mesh, no mean intensity)
+    and a seed given to save_to_file, as examples/jitted_partial_run.py saves
+    them: only the intensity mesh is written, and the seed instead of the inputs' one."""
+    files = pytest.importorskip("simple_jax.files")
+    lim, results = jax_run(RUNS[0])
+    files.save_to_file(lim.mock, {"intensity_mesh": results["intensity_mesh"]}, tmp_path / "mock.h5", seed=5)
+    new, loaded = files.from_file(tmp_path / "mock.h5")
+    assert new.seed_lognormal == 5 and list(loaded) == ["intensity_mesh"]
+    np.testing.assert_array_equal(loaded["intensity_mesh"], results["intensity_mesh"])
+    with h5py.File(tmp_path / "mock.h5", "r") as f:
+        assert "mean_intensity" not in f and u.Unit(f["intensity_mesh"].attrs["unit"]) == lim.unit
 
 
 def simple_python(*args):

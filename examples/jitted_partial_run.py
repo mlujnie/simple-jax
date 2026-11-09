@@ -8,10 +8,14 @@ is saved.
 
 runs it with the inputs in a YAML file (default examples/quickstart.yaml:
 Lyman-alpha at z = 2, 256 Mpc/h, 64^3 cells, RSD) for the seeds given
-(default 1 2 3) and saves each mesh as intensity_mesh_seed<seed>.npy in the
-current folder. The first seed compiles; the others reuse the compiled
-function. The mesh is the intensity_mesh that IntensityMock.simulate(seed)
-makes, bit for bit (validation/tests/test_batch.py).
+(default 1 2 3) and saves each mesh to intensity_mesh_seed<seed>.h5 in the
+current folder, in SIMPLE's file format (simple_jax.files.save_to_file):
+the inputs, with seed_lognormal = seed, and the mesh with its unit as an
+attribute. simple_jax.files.from_file or SIMPLE's
+LognormalIntensityMock.from_file loads it. The first seed compiles; the
+others reuse the compiled function. The mesh is the intensity_mesh that
+IntensityMock.simulate(seed) makes, bit for bit
+(validation/tests/test_batch.py).
 examples/jitted_runs.ipynb explains the steps one by one, and
 examples/partial_run.py does a partial run with SIMPLE's class and files.
 """
@@ -22,7 +26,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from simple_jax import tools
+from simple_jax import files, tools
 from simple_jax.mock import IntensityMock
 
 
@@ -54,6 +58,7 @@ if __name__ == "__main__":
     intensity_mesh = intensity_mesh_function(mock)
     for seed in seeds:
         mesh = np.asarray(intensity_mesh(seed))  # the JAX array as a numpy array
-        np.save(f"intensity_mesh_seed{seed}.npy", mesh)
+        filename = f"intensity_mesh_seed{seed}.h5"
+        files.save_to_file(mock, {"intensity_mesh": mesh}, filename, seed=seed)  # the inputs and the mesh
         print(f"seed {seed}: intensity mesh of shape {mesh.shape}, mean {mesh.mean():.4g} {mock.unit}, "
-              f"saved to intensity_mesh_seed{seed}.npy")
+              f"saved to {filename}")
