@@ -230,9 +230,9 @@ def read_galaxy_catalog(mock, filename):
 def save_power_spectra(mock, results, filename):
     """Add k (mean_k), P0 (monopole) and P2 (quadrupole) of each tracer in
     `results` to the file, as SIMPLE's Pk_multipoles(save=True). The P(k)
-    are those of the maps divided by their mean, in (Mpc/h)^3; the "unit"
-    attribute is, as in SIMPLE, (Mpc/h)^3 times the square of the mean
-    intensity (intensity), 1 (n_gal), or the mean intensity (cross)."""
+    are in units of the mean intensity u_I = <I> (the maps are divided by
+    their mean), and the "unit" attribute says so, as in SIMPLE: (Mpc/h)^3
+    times u_I^2 (intensity), 1 (n_gal), or u_I (cross)."""
     Mpch3 = (u.Mpc / mock.astropy_cosmo.h)**3
     I_mean = float(results["mean_intensity"]) * mock.unit
     with h5py.File(filename, "a") as f:

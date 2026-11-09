@@ -28,8 +28,8 @@ Jy/sr for an I_ν map and μK for a T_b map ([Units](units.md)).
 | Key | Shape (`simulate`) | dtype | Unit | What it is |
 | --- | --- | --- | --- | --- |
 | `k` | (nkbin,) | float64 | h/Mpc | mean \|k\| of the Fourier modes in each k bin (the same for every seed that ran, see below) |
-| `<tracer>_P0` | (nkbin,) | float64 | (Mpc/h)³ u_I² (intensity), u_I (cross), 1 (n_gal); u_I = Ī | monopole of the tracer's power spectrum in each k bin |
-| `<tracer>_P2` | (nkbin,) | float64 | (Mpc/h)³ u_I² (intensity), u_I (cross), 1 (n_gal); u_I = Ī | quadrupole of the tracer's power spectrum in each k bin |
+| `<tracer>_P0` | (nkbin,) | float64 | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal); u_I = Ī | monopole of the tracer's power spectrum in each k bin |
+| `<tracer>_P2` | (nkbin,) | float64 | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal); u_I = Ī | quadrupole of the tracer's power spectrum in each k bin |
 | `intensity_mesh` | N_mesh | float32 | map unit | line intensity of the galaxies in each cell, smoothed, without noise |
 | `noise_mesh` | N_mesh, or () without `sigma_noise` | float32 | map unit | pixel noise of each cell (0 without `sigma_noise`) |
 | `n_gal_mesh` | N_mesh | float32 | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map in each cell |

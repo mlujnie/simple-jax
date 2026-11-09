@@ -59,7 +59,7 @@ for n in range(1, 6):  # vertical lines at k_N, k_N/2, ..., k_N/5
     line = ax.axvline(k_N / n, color="gray", lw=0.8, ls=":" if n > 1 else "--",
                       label="$k_N$ (Nyquist)" if n == 1 else "$k_N/2$ to $k_N/5$")
     handles += [line] if n <= 2 else []
-ax.set(yscale="log", xlabel=r"$k$ [$h$/Mpc]", ylabel=r"monopole $P_0(k)$",
+ax.set(yscale="log", xlabel=r"$k$ [$h$/Mpc]", ylabel=r"monopole $P_0(k)$ [unit in legend]",
        title=f"quickstart_yaml.py: mean and standard deviation of {len(seeds)} mocks")
 unit = mock.unit.to_string("latex_inline")
 ax.legend(handles=handles, title=rf"$u_I = \langle I \rangle$ = {u_I:.2g} {unit}", fontsize=9, title_fontsize=9)

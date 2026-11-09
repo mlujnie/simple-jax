@@ -110,7 +110,7 @@ per seed (`np.asarray` turns one into a numpy array):
 | Key | Shape | Unit | What it is |
 | --- | --- | --- | --- |
 | `k` | (seeds, nkbin) | h/Mpc | mean \|k\| of the Fourier modes in each k bin |
-| `<tracer>_P0`, `<tracer>_P2` | (seeds, nkbin) | (Mpc/h)³ u_I² (intensity), u_I (cross), 1 (n_gal) | monopole and quadrupole of the power spectrum, with u_I = Ī = `mean_intensity` |
+| `<tracer>_P0`, `<tracer>_P2` | (seeds, nkbin) | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal) | monopole and quadrupole of the power spectrum, with u_I = Ī = `mean_intensity` |
 | `intensity_mesh` | (seeds, *N_mesh) | map unit | line intensity in each cell, smoothed, without noise |
 | `noise_mesh` | (seeds, *N_mesh) | map unit | pixel noise in each cell; (seeds,) of zeros without `sigma_noise` |
 | `n_gal_mesh` | (seeds, *N_mesh) | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map |

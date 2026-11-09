@@ -281,7 +281,8 @@ class LognormalIntensityMock:
             self.noise_mesh = np.asarray(noise_I) * I_mean * self.mock.unit
 
     def Pk_multipoles(self, tracer="intensity", save=False):
-        """k (h/Mpc), P0 and P2 ((Mpc/h)^3, of the maps divided by their mean)
+        """k (h/Mpc), P0 and P2 ((Mpc/h)^3 times u_I^2, u_I or 1 for intensity,
+        cross or n_gal, with u_I = <I>: the maps are divided by their mean)
         of the tracer from the meshes on the instance; with save also added to
         out_dir/pk/<rsd|realspace>/<outfile_prefix>_pk.h5."""
         P = self.mock.multipoles(*self.meshes([tracer]), tracers=[tracer])
