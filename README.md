@@ -161,6 +161,9 @@ k, P0, P2 = lim.Pk_multipoles(tracer="intensity")  # or step by step, as in SIMP
 * [Tutorial notebook](examples/tutorial.ipynb): SIMPLE's tutorial run with
   simple-jax, a mock step by step, its plots, and the model against the
   mean of 20 mocks.
+* [Examples](examples/README.md): every example script and notebook in a
+  few lines, among them full and partial runs with the jitted pipeline
+  ([jitted_runs.ipynb](examples/jitted_runs.ipynb)).
 * [Inputs](docs/inputs.md), [Outputs](docs/outputs.md) and
   [Units](docs/units.md).
 * [Migrating from SIMPLE](docs/migrating.md): a SIMPLE script moved to

@@ -157,6 +157,10 @@ SIMPLE](differences_from_simple.md) lists them all.
   runs SIMPLE's tutorial with simple-jax: a mock step by step with
   `LognormalIntensityMock`, its plots, saving and loading, and the model
   against the mean of 20 mocks.
+* The notebook [jitted_runs.ipynb](https://github.com/mlujnie/simple-jax/blob/main/examples/jitted_runs.ipynb)
+  makes full and partial runs with `IntensityMock`'s steps under `jax.jit`.
+  The [examples README](https://github.com/mlujnie/simple-jax/blob/main/examples/README.md)
+  lists every example.
 * [Inputs](inputs.md), [Outputs](outputs.md) and [Units](units.md) are the
   reference pages.
 * [The two classes, step by step](classes.md) explains `IntensityMock` and

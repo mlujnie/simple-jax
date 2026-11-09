@@ -17,9 +17,16 @@
   (intensity), 3.2e-4 (n_gal) and 3.3e-4 (cross) relative (simple-jax main
   c1c6930, JAX 0.12.0.1, CPU; project files docs-outputs/pr99-review/
   per_bin_out.txt). Both scripts take about 25 s together on a 4-core CPU.
+* test_jitted_examples: examples/jitted_partial_run.py runs with its
+  default inputs (quickstart.yaml) and saves one mesh per seed, and the
+  code cells of examples/jitted_runs.ipynb run in order without errors
+  (read from the notebook's JSON, so jupyter is not needed). About 30 s
+  together on a 4-core CPU.
 """
+import json
 import os
 import runpy
+import sys
 
 import numpy as np
 import pytest
@@ -57,3 +64,28 @@ def test_quickstarts(tmp_path, monkeypatch):
     for tracer in ["intensity", "n_gal", "cross"]:
         P_a, P_b = np.asarray(ra[tracer + "_P0"])[same], np.asarray(rb[tracer + "_P0"])[same]  # (seeds, bins)
         np.testing.assert_allclose(P_b, P_a, rtol=1e-3, err_msg=tracer)
+
+
+def test_jitted_examples(tmp_path, monkeypatch):
+    pytest.importorskip("jax")
+    pytest.importorskip("matplotlib")
+    import matplotlib
+    matplotlib.use("Agg")
+    monkeypatch.chdir(tmp_path)  # the meshes are written here
+    monkeypatch.setattr(sys, "argv", ["jitted_partial_run.py"])  # the default inputs and seeds 1 2 3
+    runpy.run_path(os.path.join(EXAMPLES, "jitted_partial_run.py"), run_name="__main__")
+    meshes = [np.load(f"intensity_mesh_seed{seed}.npy") for seed in [1, 2, 3]]
+    assert all(mesh.shape == (64, 64, 64) and np.all(np.isfinite(mesh)) for mesh in meshes)
+    # the notebook's code cells, run in examples/ (it reads quickstart.yaml there)
+    # and in one namespace, as jupyter would
+    with open(os.path.join(EXAMPLES, "jitted_runs.ipynb")) as f:
+        cells = [cell["source"] for cell in json.load(f)["cells"] if cell["cell_type"] == "code"]
+    monkeypatch.chdir(EXAMPLES)
+    namespace = {}
+    try:
+        for source in cells:
+            exec("".join(source), namespace)
+    finally:
+        if os.path.exists("intensity_mesh_seed1.npy"):  # the file the notebook saves
+            os.remove("intensity_mesh_seed1.npy")
+    assert bool(namespace["jnp"].all(namespace["mesh"] == namespace["simulate"](1)["intensity_mesh"]))
