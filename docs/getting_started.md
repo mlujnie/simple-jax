@@ -85,15 +85,17 @@ row per seed: `k`, the power spectra `intensity_P0`, `intensity_P2`,
 `noise_mesh` and `n_gal_mesh` of shape (4, 64, 64, 64), and
 `mean_intensity` and `N_galaxies`. [Outputs](outputs.md) gives each key's
 unit, and what exactly P0 and P2 are. In short, they are the multipoles of
-the power spectra of the maps divided by their expected mean, with shot
-noise and pixel noise included and the mask and smoothing not corrected
-for. `simple_jax.model.Power_Spectrum_Model` gives the model P0 and P2 with
+the power spectra of the intensity fluctuation δI = I − ⟨I⟩ and of the
+galaxy overdensity, with the intensity in units of its mean u_I = Ī as in
+the SIMPLE paper (the code divides the map by Ī), with shot noise and pixel
+noise included and the mask and smoothing not corrected for.
+`simple_jax.model.Power_Spectrum_Model` gives the model P0 and P2 with
 these effects included (see the tutorial notebook).
 
 **4. The plot.** The script plots the mean and scatter of P0 over the four
 seeds, with vertical lines at the Nyquist frequency k_N = π N / L and at
-k_N/2 to k_N/5, and writes the setup into the caption. It saves
-`quickstart_P0.png` in the current folder.
+k_N/2 to k_N/5, with the units of each power spectrum in the legend. It
+saves `quickstart_P0.png` in the current folder.
 
 ## What happens in a mock
 

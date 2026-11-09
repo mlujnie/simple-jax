@@ -103,7 +103,8 @@ Each item is marked with how deep to check it:
   * (normal) Axis labels with units.
   * (normal) Vertical lines at k_N, k_N/2, k_N/3, ... on P(k) comparisons.
   * (normal) A caption or nearby text with the full setup (see `CLAUDE.md`)
-    and how the theory P(k) was computed.
+    and how the theory P(k) was computed. Not for the plots of the examples
+    for users (`examples/`): they need only clear axis labels and a legend.
   * (thorough) The plotted quantity matches the code that makes it.
 * **Numbers in the PR and the docs**
   * (normal) Each number states the code and commit, the tracers and the
