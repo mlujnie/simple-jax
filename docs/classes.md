@@ -55,7 +55,7 @@ float32, and divides it by I_mean once more (on `rsd_full`, seed 1, at most
 2.8e-7 of the largest |P|; `test_run` in `test_simple_interface.py` checks
 1e-6). Any other chain of the steps can be jitted in
 the same way, e.g. only the catalog and the intensity mesh in
-`examples/jitted_partial_run.py`.
+`examples/partial_run.py`.
 
 ## `IntensityMock`: the steps
 

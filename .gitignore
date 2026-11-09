@@ -9,7 +9,7 @@ tutorial_output/
 validation/inputs/hetdex_like_mask_311.h5
 validation/inputs/sigma_noise_311.h5
 
-# written by examples/jitted_partial_run.py and examples/jitted_runs.ipynb
+# written by examples/partial_run.py and examples/simple-jax-tutorial.ipynb
 intensity_mesh_seed*.h5
 # written by examples/quickstart.py and examples/quickstart_yaml.py
 quickstart_seed*.h5

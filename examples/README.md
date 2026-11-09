@@ -26,35 +26,39 @@ example says which one it uses.
 
 ## Notebooks
 
-* [tutorial.ipynb](tutorial.ipynb) (`LognormalIntensityMock`): SIMPLE's
-  tutorial notebook run with simple-jax. A mock made step by step with
-  SIMPLE's methods, with plots of the catalog, the meshes and the power
-  spectra, saving and loading the files, `run()` in one step, and the power
-  spectrum model against the mean of 20 mocks (128³ cells). About two minutes.
-* [jitted_runs.ipynb](jitted_runs.ipynb) (`IntensityMock`): full and partial
-  runs with the jitted pipeline. A full run with `jax.jit(mock.simulate)` and
-  `run_batch`; then a partial run (only the catalog and the intensity mesh)
-  from the single steps, called one by one, then compiled as one function with
-  `jax.jit` and run for several seeds with `jax.vmap`, and the power spectrum
-  of the saved mesh. Uses the setup of `quickstart.yaml`. About 40 s.
+* [simple-jax-tutorial.ipynb](simple-jax-tutorial.ipynb) (`IntensityMock`):
+  **the main tutorial**. Full and partial runs with the jitted pipeline. A
+  full run with `jax.jit(mock.simulate)` and `run_batch`; then a partial run
+  (only the catalog and the intensity mesh) from the single steps, called one
+  by one, then compiled as one function with `jax.jit` and run for several
+  seeds with `jax.vmap`, and the power spectrum of the saved mesh. Uses the
+  setup of `quickstart.yaml`. About 40 s.
+* [simple-interface-tutorial.ipynb](simple-interface-tutorial.ipynb)
+  (`LognormalIntensityMock`): SIMPLE's tutorial notebook run with simple-jax's
+  SIMPLE interface, for SIMPLE users. A mock made step by step with SIMPLE's
+  methods, with plots of the catalog, the meshes and the power spectra, saving
+  and loading the files, `run()` in one step, and the power spectrum model
+  against the mean of 20 mocks (128³ cells). About two minutes.
 
 ## Partial runs
 
 A partial run makes only the parts of a mock you need, here the catalog and
 the intensity mesh, without the galaxy mesh, noise or power spectra.
 
-* [partial_run.py](partial_run.py) (`LognormalIntensityMock`): calls SIMPLE's
-  step methods up to `paint_intensity_mesh`, and writes SIMPLE's files: the
-  catalog (positions, velocities, luminosities), the velocity grid, the
-  generator's tables, and the inputs with the intensity mesh, which
-  `LognormalIntensityMock.from_file` loads again. Runs on a validation config
-  (default `rsd_full`): `python examples/partial_run.py [config] [out_dir]`.
-  About 20 s.
-* [jitted_partial_run.py](jitted_partial_run.py) (`IntensityMock`): the
+* [partial_run.py](partial_run.py) (`IntensityMock`): the
   catalog and the intensity mesh for a seed as one function compiled with
   `jax.jit`, which gives `simulate`'s intensity mesh bit for bit. Saves each
   mesh with the inputs in SIMPLE's HDF5 format
   (`simple_jax.files.save_to_file`), as `intensity_mesh_seed<seed>.h5`:
-  `python examples/jitted_partial_run.py [inputs.yaml] [seed ...]` (default
+  `python examples/partial_run.py [inputs.yaml] [seed ...]` (default
   `quickstart.yaml`, seeds 1 2 3). About 8 s.
-  `jitted_runs.ipynb` explains it step by step.
+  `simple-jax-tutorial.ipynb` explains it step by step.
+* [simple_interface_partial_run.py](simple_interface_partial_run.py)
+  (`LognormalIntensityMock`): calls SIMPLE's
+  step methods up to `paint_intensity_mesh`, and writes SIMPLE's files: the
+  catalog (positions, velocities, luminosities), the velocity grid, the
+  generator's tables, and the inputs with the intensity mesh, which
+  `LognormalIntensityMock.from_file` loads again. Runs on a validation config
+  (default `rsd_full`):
+  `python examples/simple_interface_partial_run.py [config] [out_dir]`.
+  About 20 s.

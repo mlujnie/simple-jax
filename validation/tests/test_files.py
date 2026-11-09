@@ -15,7 +15,7 @@ nothing is drawn except the detections with a detection probability (seed 7).
   SIMPLE's (a unit wrong in both directions would come back right), the
   flux limit written as min_flux, and the P(k) file's unit attribute.
 * test_partial_results (JAX, runs in CI): a partial run's results (only the
-  intensity mesh) and a seed, as examples/jitted_partial_run.py saves them,
+  intensity mesh) and a seed, as examples/partial_run.py saves them,
   come back with that seed.
 * test_simple_reads_jax_file and test_jax_reads_simple_file: SIMPLE loads a
   file of simple_jax.files, and simple_jax.files loads a file of SIMPLE's
@@ -144,7 +144,7 @@ def test_round_trip(name, tmp_path):
 
 def test_partial_results(tmp_path):
     """Results of a partial run (only the intensity mesh, no mean intensity)
-    and a seed given to save_to_file, as examples/jitted_partial_run.py saves
+    and a seed given to save_to_file, as examples/partial_run.py saves
     them: only the intensity mesh is written, and the seed instead of the inputs' one."""
     files = pytest.importorskip("simple_jax.files")
     lim, results = jax_run(RUNS[0])
