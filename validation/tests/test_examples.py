@@ -20,12 +20,14 @@
 * test_jitted_examples: examples/jitted_partial_run.py runs with its
   default inputs (quickstart.yaml) and saves one mesh per seed, and the
   code cells of examples/jitted_runs.ipynb run in order without errors
-  (read from the notebook's JSON, so jupyter is not needed). About 30 s
-  together on a 4-core CPU.
+  (read from the notebook's JSON, so jupyter is not needed), in a
+  temporary folder with the notebook's input files. About 40 s together on
+  a 4-core CPU.
 """
 import json
 import os
 import runpy
+import shutil
 import sys
 
 import numpy as np
@@ -76,16 +78,13 @@ def test_jitted_examples(tmp_path, monkeypatch):
     runpy.run_path(os.path.join(EXAMPLES, "jitted_partial_run.py"), run_name="__main__")
     meshes = [np.load(f"intensity_mesh_seed{seed}.npy") for seed in [1, 2, 3]]
     assert all(mesh.shape == (64, 64, 64) and np.all(np.isfinite(mesh)) for mesh in meshes)
-    # the notebook's code cells, run in examples/ (it reads quickstart.yaml there)
-    # and in one namespace, as jupyter would
+    # the notebook's code cells, run in one namespace, as jupyter would, in
+    # tmp_path with the input files the notebook reads from its folder
+    for name in ["quickstart.yaml", "quickstart_luminosity_function.csv"]:
+        shutil.copy(os.path.join(EXAMPLES, name), tmp_path)
     with open(os.path.join(EXAMPLES, "jitted_runs.ipynb")) as f:
         cells = [cell["source"] for cell in json.load(f)["cells"] if cell["cell_type"] == "code"]
-    monkeypatch.chdir(EXAMPLES)
     namespace = {}
-    try:
-        for source in cells:
-            exec("".join(source), namespace)
-    finally:
-        if os.path.exists("intensity_mesh_seed1.npy"):  # the file the notebook saves
-            os.remove("intensity_mesh_seed1.npy")
+    for source in cells:
+        exec("".join(source), namespace)
     assert bool(namespace["jnp"].all(namespace["mesh"] == namespace["simulate"](1)["intensity_mesh"]))
