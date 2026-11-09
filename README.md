@@ -110,7 +110,7 @@ per seed (`np.asarray` turns one into a numpy array):
 | Key | Shape | Unit | What it is |
 | --- | --- | --- | --- |
 | `k` | (seeds, nkbin) | h/Mpc | mean \|k\| of the Fourier modes in each k bin |
-| `<tracer>_P0`, `<tracer>_P2` | (seeds, nkbin) | (Mpc/h)³ | monopole and quadrupole of the power spectrum |
+| `<tracer>_P0`, `<tracer>_P2` | (seeds, nkbin) | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal) | monopole and quadrupole of the power spectrum, with u_I = Ī = `mean_intensity` |
 | `intensity_mesh` | (seeds, *N_mesh) | map unit | line intensity in each cell, smoothed, without noise |
 | `noise_mesh` | (seeds, *N_mesh) | map unit | pixel noise in each cell; (seeds,) of zeros without `sigma_noise` |
 | `n_gal_mesh` | (seeds, *N_mesh) | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map |
@@ -122,14 +122,16 @@ The tracers are those set True in `run_pk`: `intensity`, `n_gal`, `cross`
 `sky_subtracted_cross`. The map unit `mock.unit` is erg/s/cm²/arcsec²/Å for
 I_λ, Jy/sr for I_ν and μK for T_b ([Units](docs/units.md)).
 
-P0 and P2 are the power spectra of the maps divided by their expected mean
-(I/Ī and n_gal/n̄(z)), averaged over the Fourier modes in each of `nkbin`
-equal-width bins from `kmin` to `kmax`, with P2 weighted by 5 L₂(μ). Shot
-noise and pixel noise are not subtracted, and the mask, smoothing and
-painting are not corrected for; `simple_jax.model.Power_Spectrum_Model`
-gives the model P0 and P2 with these effects included. If a mock draws more
-galaxies than `simulate` made room for, its results are NaN, and
-`run_batch` runs it again. [Outputs](docs/outputs.md) has the details.
+P0 and P2 are the power spectra of the intensity fluctuation δI = I − ⟨I⟩
+and of the galaxy overdensity, as in the SIMPLE paper, with the intensity
+in units of its mean, u_I = Ī (the code divides the map by Ī), averaged
+over the Fourier modes in each of `nkbin` equal-width bins from `kmin` to
+`kmax`, with P2 weighted by 5 L₂(μ). Shot noise and pixel noise are not
+subtracted, and the mask, smoothing and painting are not corrected for;
+`simple_jax.model.Power_Spectrum_Model` gives the model P0 and P2 with
+these effects included. If a mock draws more galaxies than `simulate` made
+room for, its results are NaN, and `run_batch` runs it again.
+[Outputs](docs/outputs.md) has the details.
 
 ## Two classes
 

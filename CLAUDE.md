@@ -10,7 +10,9 @@ repository. How pull requests are reviewed is in `REVIEW.md`.
 * Every number or plot states the code and commit, the tracers, the setup
   (box, mesh, bins, cosmology, redshift, bias, mask, noise, smoothing) and
   how the theory P(k) was computed. "Unsmoothed power spectrum" on its own
-  is not enough.
+  is not enough. The exception are the plots that the examples for users
+  (`examples/`) make: they need only clear axis labels with units, a
+  clear legend and the k_N lines below, no caption with the setup.
 * Power spectrum comparison plots show vertical lines at the Nyquist
   frequency k_N and at k_N/2, k_N/3, ...
 * Cite a source wherever a journal article would, and only sources whose

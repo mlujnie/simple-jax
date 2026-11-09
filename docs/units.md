@@ -146,14 +146,23 @@ There are two ways to get them:
 For the comparisons with SIMPLE, the validation converts simple-jax's I_ν
 results to SIMPLE's unit, in numpy (`validation.backends.in_simple_units`).
 
-### The power spectra have no intensity unit
+### The power spectra are in units of the mean intensity
 
-Each map is divided by its mean before it is Fourier transformed: the
-intensity map by the mean intensity Ī (in the map unit), the galaxy map by
-the expected n̄(z) of its slice. So the contrast δ̃(**k**) is a pure number
-times a volume, and P(k), for intensity, n_gal and cross alike, is in
-(Mpc/h)³ whatever the map unit. The same P(k) comes out for an I_ν map in
-Jy/sr or in SIMPLE's unit.
+The intensity power spectrum is that of the intensity fluctuation
+δI = I − ⟨I⟩, so it has the dimension of volume times intensity squared,
+and the cross power spectrum volume times intensity (SIMPLE paper, Lujan
+Niemeyer et al. 2023, ApJ 958, 4, Sec. 2.1, Eqs. 10, 12 and 14). As in
+SIMPLE and in the paper's Figs. 3 and 4, simple-jax gives them in the unit
+u_I = ⟨I⟩ = Ī, the mean intensity, and the galaxy power spectrum in
+u_g = 1: the intensity P0 and P2 are in u_I² (Mpc/h)³, the cross P0 and P2
+in u_I (Mpc/h)³ and the n_gal P0 and P2 in (Mpc/h)³. Multiply by
+`mean_intensity`² (intensity) or `mean_intensity` (cross) to get them in
+the map unit.
+
+In the code this is done by dividing the intensity map by Ī (in the map
+unit) before the Fourier transform, and the galaxy map by the expected
+n̄(z) of its slice. So the numbers do not depend on the map unit: the same
+P(k) comes out for an I_ν map in Jy/sr or in SIMPLE's unit.
 
 The power spectrum files keep the mean in their `unit` attribute, as
 SIMPLE's `Pk_multipoles(save=True)` and `Power_Spectrum_Model` write it:

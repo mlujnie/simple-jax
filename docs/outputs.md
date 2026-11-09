@@ -28,8 +28,8 @@ Jy/sr for an I_ν map and μK for a T_b map ([Units](units.md)).
 | Key | Shape (`simulate`) | dtype | Unit | What it is |
 | --- | --- | --- | --- | --- |
 | `k` | (nkbin,) | float64 | h/Mpc | mean \|k\| of the Fourier modes in each k bin (the same for every seed that ran, see below) |
-| `<tracer>_P0` | (nkbin,) | float64 | (Mpc/h)³ | monopole of the tracer's power spectrum in each k bin |
-| `<tracer>_P2` | (nkbin,) | float64 | (Mpc/h)³ | quadrupole of the tracer's power spectrum in each k bin |
+| `<tracer>_P0` | (nkbin,) | float64 | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal); u_I = Ī | monopole of the tracer's power spectrum in each k bin |
+| `<tracer>_P2` | (nkbin,) | float64 | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal); u_I = Ī | quadrupole of the tracer's power spectrum in each k bin |
 | `intensity_mesh` | N_mesh | float32 | map unit | line intensity of the galaxies in each cell, smoothed, without noise |
 | `noise_mesh` | N_mesh, or () without `sigma_noise` | float32 | map unit | pixel noise of each cell (0 without `sigma_noise`) |
 | `n_gal_mesh` | N_mesh | float32 | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map in each cell |
@@ -107,14 +107,17 @@ a file).
 catalog columns with a unit (`Position`, `RSD_Position`, `Velocity`,
 `luminosity`, `flux`), and `lim.quantities(results)` of a
 `LognormalIntensityMock` turns those keys into astropy quantities; `k`
-and the P0, P2 stay numbers, in h/Mpc and (Mpc/h)³.
+and the P0, P2 stay numbers, in h/Mpc and in the units above.
 
 ## What P0 and P2 are
 
-The power spectra are those of the maps divided by their expected mean
-(Ī and n̄(z), see step 1 below), so they are in
-(Mpc/h)³ whatever the map unit. Nothing is subtracted from them and
-nothing is corrected. Each step below is SIMPLE's (`Pk_multipoles` and the
+The power spectra are in the units of the SIMPLE paper (its Figs. 3 and
+4): the intensity in units of its mean, u_I = Ī, and the galaxies in
+units of u_g = 1. So the intensity P0 and P2 are in u_I² (Mpc/h)³, the
+cross P0 and P2 in u_I (Mpc/h)³ and the n_gal P0 and P2 in (Mpc/h)³
+([Units](units.md)). In the code the maps are divided by their expected
+mean (Ī and n̄(z), step 1 below). Nothing is subtracted from the power
+spectra and nothing is corrected. Each step below is SIMPLE's (`Pk_multipoles` and the
 methods it calls, `simple/simple.py`; the SIMPLE paper, Lujan Niemeyer et
 al. 2023, ApJ 958, 4, arXiv:2307.08475); the code is in
 `simple_jax/prepare.py` and `simple_jax/power_spectrum.py`.
@@ -216,8 +219,7 @@ and `L_box` is that grid's box, which can be larger than `box_size`.
 
 In the P(k) file, the `unit` attribute of each monopole and quadrupole is,
 as in SIMPLE, (Mpc/h)³ times Ī² (intensity), Ī (cross) or 1 (n_gal),
-although the numbers are those of the maps divided by their mean, in
-(Mpc/h)³ (see [Units](units.md)). The files load back with
+the units the numbers are in (see [Units](units.md)). The files load back with
 `simple_jax.files.read_power_spectra(filename)` (P(k)) and
 `LognormalIntensityMock.from_file(filename, catalog_filename)` (the mock,
 its meshes and catalog); SIMPLE's files load the same way.
