@@ -14,7 +14,7 @@ repository. How pull requests are reviewed is in `REVIEW.md`.
   (`examples/`) make: they need only clear axis labels with units, a
   clear legend and the k_N lines below, no caption with the setup.
 * Power spectrum comparison plots show vertical lines at the Nyquist
-  frequency k_N and at k_N/2, k_N/3, ...
+  frequency k_N and at k_N/2 and k_N/3, and at no other fraction of k_N.
 * Cite a source wherever a journal article would, and only sources whose
   details you have checked. Mark anything uncertain, inferred or unverified
   as such.

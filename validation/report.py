@@ -264,16 +264,13 @@ def comparison(axes, x, X, reference, scale=1.0, noise=None, n_tested=None):
     axes[0].legend(fontsize=8)
 
 
-def nyquist_lines(ax, k_N, k_min, labels):
-    """Vertical lines at k_N, k_N/2, k_N/3, ... down to k_min; the first four
-    labelled if labels is True."""
-    m = 1
-    while k_N / m >= k_min:
+def nyquist_lines(ax, k_N, labels):
+    """Vertical lines at k_N, k_N/2 and k_N/3, labelled if labels is True."""
+    for m in [1, 2, 3]:
         ax.axvline(k_N / m, color=NOISE, lw=0.5, alpha=0.6)
-        if labels and m <= 4:
+        if labels:
             ax.text(k_N / m, 1.0, "$k_N$" if m == 1 else f"$k_N/{m}$", transform=ax.get_xaxis_transform(),
                     ha="center", va="bottom", fontsize=8)
-        m += 1
 
 
 def figure_with_residuals(columns):
@@ -295,7 +292,7 @@ def multipole_figure(title, X, reference, k, k_N, y_unit, noise=None):
                    n_tested=np.sum(k < k_N / 2))
         for a in ax:
             a.axvspan(k_N / 2, k[-1] * 1.05, color=NOISE, alpha=0.12, lw=0)
-            nyquist_lines(a, k_N, k[0], labels=a is ax[0])
+            nyquist_lines(a, k_N, labels=a is ax[0])
         ax[0].set_ylabel(f"$k\\,P_{multipole}(k)$ [{y_unit}]")
         ax[0].set_title(f"{title} P{multipole}", fontsize=10, pad=14)
         ax[1].set_xlabel("k [h/Mpc]  (shaded: k > k_N/2, not tested)")
@@ -398,7 +395,7 @@ def config_section(recorder, config_name, tests, run_line):
     caption = (f"<p class='note'>{config_name}, {len(ens['k'])} realizations (seeds "
                f"{seeds.TEST[0]}-{seeds.TEST[-1]}), {run_line}. Lower panels: t = (mean - reference) / "
                "error per bin; dotted: the per-bin test's threshold, for the unshaded bins k < k_N/2 that the "
-               "multipole tests use, and for all 64 slices. Vertical lines at k_N/m, m = 1, 2, ...</p>")
+               "multipole tests use, and for all 64 slices. Vertical lines at k_N, k_N/2 and k_N/3.</p>")
     if config_name in recorder.expected:
         from validation.tests.test_realspace import SIGNALS
         expected = recorder.expected[config_name]
