@@ -115,10 +115,9 @@ handles = []  # for the legend: the tracers, then the vertical lines
 for tracer, label in labels.items():
     P0 = np.asarray(results[tracer + "_P0"])
     handles.append(ax.errorbar(k, P0.mean(axis=0), P0.std(axis=0, ddof=1), label=label, capsize=2))
-for n in range(1, 6):  # vertical lines at k_N, k_N/2, ..., k_N/5
-    line = ax.axvline(k_N / n, color="gray", lw=0.8, ls=":" if n > 1 else "--",
-                      label="$k_N$ (Nyquist)" if n == 1 else "$k_N/2$ to $k_N/5$")
-    handles += [line] if n <= 2 else []
+for n, ls in [(1, "--"), (2, ":"), (3, "-.")]:  # vertical lines at k_N, k_N/2 and k_N/3
+    handles.append(ax.axvline(k_N / n, color="gray", lw=0.8, ls=ls,
+                              label="$k_N$ (Nyquist)" if n == 1 else f"$k_N/{n}$"))
 ax.set(yscale="log", xlabel=r"$k$ [$h$/Mpc]", ylabel=r"monopole $P_0(k)$ [unit in legend]",
        title=f"quickstart.py: mean and standard deviation of {len(seeds)} mocks")
 unit = mock.unit.to_string("latex_inline")

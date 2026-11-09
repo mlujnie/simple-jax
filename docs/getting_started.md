@@ -113,7 +113,7 @@ SIMPLE's `LognormalIntensityMock.from_file`, load them again
 
 **5. The plot.** The script plots the mean and scatter of P0 over the four
 seeds, with vertical lines at the Nyquist frequency k_N = π N / L and at
-k_N/2 to k_N/5, with the units of each power spectrum in the legend. It
+k_N/2 and k_N/3, with the units of each power spectrum in the legend. It
 saves `quickstart_P0.png` in the current folder.
 
 ## What happens in a mock
