@@ -73,6 +73,7 @@ def test_jitted_examples(tmp_path, monkeypatch):
     pytest.importorskip("matplotlib")
     import matplotlib
     matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
     monkeypatch.chdir(tmp_path)  # the meshes are written here
     monkeypatch.setattr(sys, "argv", ["jitted_partial_run.py"])  # the default inputs and seeds 1 2 3
     runpy.run_path(os.path.join(EXAMPLES, "jitted_partial_run.py"), run_name="__main__")
@@ -87,4 +88,5 @@ def test_jitted_examples(tmp_path, monkeypatch):
     namespace = {}
     for source in cells:
         exec("".join(source), namespace)
+    plt.close("all")  # the notebook's figures
     assert bool(namespace["jnp"].all(namespace["mesh"] == namespace["simulate"](1)["intensity_mesh"]))
