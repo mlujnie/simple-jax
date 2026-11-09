@@ -9,12 +9,13 @@ is saved.
 runs it with the inputs in a YAML file (default examples/quickstart.yaml:
 Lyman-alpha at z = 2, 256 Mpc/h, 64^3 cells, RSD) for the seeds given
 (default 1 2 3) and saves each mesh to intensity_mesh_seed<seed>.h5 in the
-current folder, in SIMPLE's file format (simple_jax.files.save_to_file): the
-inputs, with seed_lognormal = seed, and the mesh with its unit as an
+current folder, in SIMPLE's file format (simple_jax.files.save_to_file):
+the inputs, with seed_lognormal = seed, and the mesh with its unit as an
 attribute. simple_jax.files.from_file or SIMPLE's
 LognormalIntensityMock.from_file loads it. The first seed compiles; the
-others reuse the compiled function. The mesh is the intensity_mesh that IntensityMock.simulate(seed)
-makes, bit for bit (validation/tests/test_batch.py).
+others reuse the compiled function. The mesh is the intensity_mesh that
+IntensityMock.simulate(seed) makes, bit for bit
+(validation/tests/test_batch.py).
 examples/jitted_runs.ipynb explains the steps one by one, and
 examples/partial_run.py does a partial run with SIMPLE's class and files.
 """
