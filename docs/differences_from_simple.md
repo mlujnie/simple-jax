@@ -58,9 +58,9 @@ re-opened for this page.
   a411386, SIMPLE a064a48). With the Philox keys, every statistical test with
   the JAX pipeline and the JAX generator passes, 93 of 93 (simple-jax
   cc26132, #88). A seed gives the same mock
-  with the same JAX version and platform and the same function (`run()`,
-  or `simulate` op by op; compiled with `jax.jit` or `run_batch` it can
-  give another mock of the same statistics, see "Many mocks in one call"
+  with the same JAX version and platform (`run()`, `simulate` op by op,
+  and compiled with `jax.jit` or `run_batch` gave the same mock in every
+  check, but compiled this is not guaranteed, see "Many mocks in one call"
   below); across JAX versions only the
   distribution is kept (jax 0.5.0 changed the values, see JAX's "API
   compatibility" page, "Numerics and randomness").

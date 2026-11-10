@@ -276,3 +276,30 @@ def test_stages():
     test_lognormal_field.py checks that all stages differ). Stage 6 is the
     mock's detection probability (simple_jax.mock)."""
     assert (catalog.COUNTS_STAGE, catalog.POSITIONS_STAGE, catalog.SELECTION_STAGE) == (4, 5, 6)
+
+
+def test_compiled_draw_is_op_by_op():
+    """The generator's catalog (lognormal_catalog.draw) op by op is bit for
+    bit that of jax.jit(jax.vmap(draw)) (as run_batch draws it), for seeds 17,
+    20 and 50 of realspace_paper_small_all (64^3): the number of galaxies,
+    positions and velocities. Before lognormal_field.lognormal had its own
+    jax.jit, XLA rounded delta_g differently compiled, and these three seeds
+    had one Poisson count changed (7 to 8, 26 to 28, 3 to 4), so N and every
+    later position differed (project files poisson-flips/)."""
+    from validation.configs import load_config
+    from simple_jax.mock import IntensityMock
+
+    shape, box, inputs, N_gal = IntensityMock(load_config("realspace_paper_small_all")).generator_grids()
+    rows = lc.catalog_rows(N_gal)
+
+    def draw(seed):
+        x, v, N, _ = lc.draw(seed, shape, box, inputs, N_gal, rows)
+        return x, v, N
+
+    seeds = [17, 20, 50]
+    batch = jax.jit(jax.vmap(draw))(jax.numpy.asarray(seeds))
+    for i, seed in enumerate(seeds):
+        x, v, N = draw(seed)
+        assert int(N) == int(batch[2][i])
+        np.testing.assert_array_equal(np.asarray(x), np.asarray(batch[0][i]))
+        np.testing.assert_array_equal(np.asarray(v), np.asarray(batch[1][i]))

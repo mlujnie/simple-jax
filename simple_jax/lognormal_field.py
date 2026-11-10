@@ -112,6 +112,13 @@ def gaussian_field(modes, shape, box):
     return G * float(np.prod(shape) / np.prod(box))  # a Python float keeps float32
 
 
+# Compiled on its own, so that delta is rounded the same op by op and inside
+# jax.jit or jax.vmap (simulate, run_batch). Without it, op by op rounds
+# c exp(G) to float32 and then subtracts 1, while XLA fuses the multiply and
+# the subtraction and rounds once; about half of the cells then differed by
+# one float32 ulp, which can change a cell's Poisson count (project files
+# poisson-flips/).
+@jax.jit
 def lognormal(G):
     """delta = exp(G - sigma^2/2) - 1, with sigma^2 the variance of G over the grid."""
     return jnp.exp(-G.var() / 2) * jnp.exp(G) - 1
