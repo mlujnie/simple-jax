@@ -532,6 +532,13 @@ by step). It differs from SIMPLE a064a48's class in these ways:
   (Position, Velocity, L_box, N_gal) in every run; here
   `run(save_meshes=True)` writes that file, as SIMPLE's `run` then does
   too, and `save_galaxy_catalog` any columns.
+* **No NaN saved (new).** `save_to_file`, `save_galaxy_catalog` and
+  `save_power_spectra` (here and in `simple_jax.files`) raise a ValueError
+  and write nothing if a mesh, the mean intensity, a catalog column, or a
+  P(k) in a k bin with modes holds NaN (Maja, 2026-11-10). A compiled
+  `simulate` whose catalog had too few rows returns such NaN results
+  (`IntensityMock.simulate`); SIMPLE saves NaN without a warning. Empty k
+  bins (NaN `k` and P(k), as SIMPLE's) are saved as they are.
 * **Input tables.** Without `input_pk_filename` or `f_growth_filename`,
   P(k) and f(k) come from `simple_jax.linear_power`
   (A_s at 0.05/Mpc, entry 5) and are written to

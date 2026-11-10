@@ -63,11 +63,13 @@ it runs, so `simulate` makes room for a number of galaxies a little above
 the expected number. If the generator makes more, every key of that mock
 except `N_galaxies` is NaN (`k` and `mean_intensity` too), and
 `N_galaxies` is larger than the rows. `run_batch` notices this and runs
-the batch again with enough rows; `simulate` does not.
+the batch again with enough rows; `simulate` does not. The saving
+functions of `simple_jax.files` refuse such a mock: they raise a
+ValueError and write nothing.
 
 **Empty k bins** (no Fourier mode in the bin, for example a first bin
 from kmin > 0 to below the fundamental mode 2π/L) give NaN in `k`, P0 and
-P2.
+P2. `save_power_spectra` writes them as they are.
 
 **The first bin with kmin = 0** (the default) is not empty: it holds only
 the k = 0 mode, so `k[0]` is 0 and P0[0] = V ⟨δ_1⟩⟨δ_2⟩, the product of the

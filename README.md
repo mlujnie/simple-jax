@@ -130,7 +130,8 @@ over the Fourier modes in each of `nkbin` equal-width bins from `kmin` to
 subtracted, and the mask, smoothing and painting are not corrected for;
 `simple_jax.model.Power_Spectrum_Model` gives the model P0 and P2 with
 these effects included. If a mock draws more galaxies than `simulate` made
-room for, its results are NaN, and `run_batch` runs it again.
+room for, its results are NaN, which `simple_jax.files` refuses to save,
+and `run_batch` runs it again.
 [Outputs](docs/outputs.md) has the details.
 
 ## Two classes

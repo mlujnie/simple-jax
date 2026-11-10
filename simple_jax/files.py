@@ -33,6 +33,9 @@ Mpc and come back to the last digit (multiplied by 1/h and divided back:
 3e-16).
 
 Differences from SIMPLE's save_to_file, so that a loaded mock is the same mock:
+* results holding NaN are not saved (refuse_nan), where SIMPLE saves them:
+  a mesh, the mean intensity, a catalog column, or a P(k) in a k bin with
+  modes (empty k bins are NaN in SIMPLE too, and are saved as they are);
 * the luminosity function is written as the table it was given (L and
   dn/dL), not evaluated on 10,000 luminosities between Lmin and 1e10 Lmin;
   both are interpolated in log L and log dn/dL when read;
@@ -93,6 +96,18 @@ def save_datasets(filename, datasets):
             f[key].attrs["unit"] = unit
 
 
+def refuse_nan(arrays):
+    """Raise a ValueError if an array of {name: array} holds NaN, before
+    anything is written. A compiled simulate (jax.jit, or run_batch before it
+    runs again) whose catalog had fewer rows than galaxies returns NaN maps
+    and P(k) (simple_jax.mock.IntensityMock.simulate); a file of them would
+    look like a mock but hold none. None (a mesh not made) is skipped."""
+    for key, value in arrays.items():
+        if value is not None and np.isnan(np.asarray(value)).any():
+            raise ValueError(f"{key} holds NaN, so it is not saved. If it comes from a compiled "
+                             "simulate, its catalog had too few rows: see IntensityMock.simulate.")
+
+
 def units(mock):
     """The units of the results' meshes and catalog columns in the files:
     those of simple_jax.mock, with Mpc/h as the quantity in Mpc that a recent
@@ -108,7 +123,10 @@ def save_to_file(mock, results, filename, catalog_filename=None, seed=None):
     meshes, and no mean_intensity: only what it holds is written. `seed` is
     the seed_lognormal of the results, written instead of the inputs' one
     (IntensityMock takes the seed as an argument, so its inputs may hold
-    another seed or none)."""
+    another seed or none). Raises a ValueError, and writes nothing, if what
+    it would write of `results` holds NaN (refuse_nan)."""
+    written = ["mean_intensity"] + MESHES + (CATALOG_KEYS if catalog_filename is not None else [])
+    refuse_nan({key: results[key] for key in written if key in results})
     unit = units(mock)
     inputs = dict(mock.input_dict) if seed is None else dict(mock.input_dict, seed_lognormal=seed)
     with h5py.File(filename, "w") as f:
@@ -207,7 +225,9 @@ def from_file(filename, catalog_filename=None):
 def save_galaxy_catalog(mock, catalog, filename, galaxy_selection="all", keys=CATALOG_KEYS):
     """Save the catalog columns `keys` of `catalog` (what mock.run_from_catalog
     returns; by default those SIMPLE's save_to_file saves) of all, the
-    detected or the undetected galaxies."""
+    detected or the undetected galaxies. Raises a ValueError, and writes
+    nothing, if a column holds NaN (refuse_nan)."""
+    refuse_nan({key: catalog[key] for key in keys if key in catalog})
     keep = slice(None)  # all
     if galaxy_selection != "all":
         detected = np.asarray(catalog["detected"])
@@ -238,7 +258,14 @@ def save_power_spectra(mock, results, filename):
     `results` to the file, as SIMPLE's Pk_multipoles(save=True). The P(k)
     are in units of the mean intensity u_I = <I> (the maps are divided by
     their mean), and the "unit" attribute says so, as in SIMPLE: (Mpc/h)^3
-    times u_I^2 (intensity), 1 (n_gal), or u_I (cross)."""
+    times u_I^2 (intensity), 1 (n_gal), or u_I (cross). Raises a
+    ValueError, and writes nothing, if the mean intensity or a P(k) in a
+    k bin with modes holds NaN (refuse_nan). An empty k bin, whose mean k and
+    P(k) are NaN (power_spectrum.bin_multipoles, as SIMPLE's bin_scipy), is
+    written as it is."""
+    filled = ~np.isnan(np.asarray(results["k"]))  # the k bins with modes
+    refuse_nan(dict({key: np.asarray(results[key])[filled] for key in results
+                     if key.endswith(("_P0", "_P2"))}, mean_intensity=results["mean_intensity"]))
     Mpch3 = (u.Mpc / mock.astropy_cosmo.h)**3
     I_mean = float(results["mean_intensity"]) * mock.unit
     with h5py.File(filename, "a") as f:
