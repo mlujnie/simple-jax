@@ -15,12 +15,13 @@ A1  test_injection_compiled: padded_run on the stored catalog and noise of
     against padded_run op by op: the catalog columns to FLOAT64_RTOL of
     test_injection.py (measured: 5.3e-16), the meshes and k exactly,
     mean_intensity to 1e-12 of itself as in test_batch.py (measured:
-    2.6e-16), and P0 and P2 to MESH_RTOL = 1e-5 of the key's largest |value|,
-    as test_injection.py compares the float32 P(k) (measured: 4.8e-7,
+    2.6e-16), and P0 and P2 to 1e-6, test_batch.py's number, of the key's
+    largest |value|, as test_injection.py normalizes (measured: 4.8e-7,
     sky_subtracted_cross_P2 of detected_sky_subtracted). test_batch.py's
     1e-6 of the tracer's largest |P0| would fail there (1.2e-6): on this
     catalog the P(k) are not physical, and |P2| of the sky-subtracted cross
-    is larger than its |P0|. No count can change here: the catalog is given.
+    is larger than its |P0| (Maja's choice, 2026-11-10). No count can
+    change here: the catalog is given.
 A2  test_draws_compiled: the luminosities, the noise cube, the Gaussian
     modes, the probabilistic detections and the uniforms of the counts and
     positions under jax.jit and jax.vmap equal the op-by-op draws for the
@@ -121,7 +122,7 @@ def test_injection_compiled(config_name, transform):
         for key, value in columns.items():
             test_injection.assert_close(np.asarray(value), np.asarray(op[0][key]), test_injection.FLOAT64_RTOL, key)
         for key, value in dict(maps, **P).items():
-            rtol = test_injection.MESH_RTOL if "_P" in key else 1e-12 if key == "mean_intensity" else 0.0
+            rtol = 1e-6 if "_P" in key else 1e-12 if key == "mean_intensity" else 0.0
             test_injection.assert_close(np.asarray(value), np.asarray(dict(op[1], **op[2])[key]), rtol, key)
         # against SIMPLE's stored results, as test_injection.test_pipeline_matches_reference
         results = dict({key: np.asarray(value)[:N] for key, value in columns.items()}, **maps, **P)
