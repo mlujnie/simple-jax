@@ -53,13 +53,18 @@ and P(k) of `run_from_catalog` on `run_lognormal_simulation`'s catalog
 to float32 rounding: it keeps the drawn noise mesh in the map unit, as
 float32, and divides it by I_mean once more (on `rsd_full`, seed 1, at most
 2.8e-7 of the largest |P|; `test_run` in `test_simple_interface.py` checks
-1e-6). Compiled (`jax.jit(simulate)`, `run_batch`), a seed gives a mock of
-the same statistics (`test_jitted.py`), but not always the same mock: XLA
-may round the float32 density field differently, and where that moves a
-cell's Poisson count by one, the later galaxies get other positions (at
-311³, seed 1: one galaxy fewer, P(k) 3-5e-3 of the largest P0 apart; at
-64³, `realspace_paper_small_all`: 3 of seeds 1-50 with 1-2 galaxies more,
-P0 3e-4 to 4.7e-3 of the largest apart; project files `jitted-validation/`). Any other chain of the steps can be jitted in
+1e-6). Compiled (`jax.jit(simulate)`, `run_batch`), a seed gave the same
+mock in every check (CPU, JAX 0.12.0.1: `run_batch` at 64³ on
+`realspace_paper_small_all`, seeds 1-50, P0 within 2.1e-7 of the largest;
+the generator's density field and counts under `jax.jit` at 311³, seed 1).
+`lognormal_field.lognormal` is jitted on its own for this: op by op, JAX
+rounded exp(G − σ²/2) − 1 in two steps and XLA in one, and about half of the
+cells of the float32 density field differed by one unit in the last place;
+where that moved a cell's Poisson count by one, every later galaxy got
+another position (3 of those 50 seeds, and at 311³). XLA may still round a
+float32 result differently on another platform or JAX version, so a
+compiled mock is not guaranteed to be the op-by-op one, and its statistics
+are tested on their own (`test_jitted.py`). Any other chain of the steps can be jitted in
 the same way, e.g. only the catalog and the intensity mesh in
 `examples/partial_run.py`.
 

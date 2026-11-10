@@ -130,8 +130,9 @@ P0_mean = np.asarray(results["intensity_P0"]).mean(axis=0)
 listed under "Results, units and arrays" below. For the
 same seed, `run_batch` gave the P(k) that `lim.run()` gives, to float32
 rounding (at most 4e-8 of the largest P0 for seeds 1 to 20 here). This is
-not guaranteed: `run_batch` is compiled, and a seed can give another mock
-of the same statistics (3 of 50 seeds at 64³) ([Classes](classes.md)).
+not guaranteed: `run_batch` is compiled, and on another platform or JAX
+version a seed could give another mock of the same statistics
+([Classes](classes.md)).
 
 On a 4-core CPU, the loop above, run with simple-jax's
 `LognormalIntensityMock` (SIMPLE was not timed), took 1.8 s per mock, and
@@ -175,9 +176,9 @@ consistent ([Validation](validation.md)). To compare with SIMPLE, compare
 means and scatters over many seeds, not one mock.
 
 In simple-jax a seed gives the same mock every time, in both classes, with
-the same JAX version on the same platform and the same function (the
-compiled `run_batch` and `jax.jit(simulate)` can give a different mock
-from `run()`, with the same statistics, see [Classes](classes.md)). A new JAX version may change the
+the same JAX version on the same platform; the compiled `run_batch` and
+`jax.jit(simulate)` gave the same mock as `run()` in every check, but this
+is not guaranteed, see [Classes](classes.md). A new JAX version may change the
 mock of a seed but not its statistics
 ([Differences from SIMPLE](differences_from_simple.md), entry 1).
 
