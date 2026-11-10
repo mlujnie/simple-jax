@@ -712,6 +712,21 @@ these ways:
   `limit_ngal` is hardly used). Here the model passes the same comparisons
   with the expectation as for the other configs
   (`test_signal_matches_jax_model`, `test_noise_matches_jax_model`).
+* **`lognormal_P`.** A new constructor argument (default False, SIMPLE's
+  model). With `lognormal_P=True` the signal uses P_LN, the power spectrum
+  that the lognormal generator gives on its grid, in place of b² P_lin
+  (`simple_jax.pk_model.grid_lognormal_power`, from the generator's P_G
+  table of `simple_jax.gaussian_power`). The generator draws its Gaussian
+  field only in the grid's modes, so P_LN is a little below b² P_lin at
+  high k: for SIMPLE's tutorial setup (128³ cells, 270.6 Mpc/h) the signal
+  is 0.4 % lower at k = 0.42 and 1.0 % at 0.90 h/Mpc. 800 real-space
+  mocks agree with the P_LN model in every tracer (Hotelling p 0.22–0.95
+  below k_N/2); against the b² P_lin model the n_gal and cross monopoles
+  fail (p 1.5e-4 to 3.4e-4), while the intensity monopole, whose errors
+  are larger, does not (p = 0.16) (project files `highk-offset/`). Real space only (ValueError with RSD), and only if
+  the generator's grid is the mesh (cubic cells). Checked against the
+  independent expectation of `validation/expectation.py` from the same P_G
+  table (`test_lognormal_P_model_matches_expectation`).
 * **Means.** As in SIMPLE's model, `mean_intensity_per_redshift` gives the
   expected means also for a min_flux mesh (`use_mesh_means=False` by
   default), and so do `mean_intensity_per_redshift_mesh`,

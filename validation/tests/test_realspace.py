@@ -401,3 +401,58 @@ def test_noise_matches_jax_model(expected, tracer):
     scale = E0 if np.any(E0) else expected[f"{tracer}_P0"]
     assert np.max(np.abs(P0 - E0) / scale) < 3e-5
     assert np.max(np.abs(P2 - E2) / scale) < 3e-5
+
+
+def jax_gaussian_power(config):
+    """The P_G table of simple-jax's generator for the config (k_G, P_G, box
+    in Mpc/h), in the form of a stored reference, for compute_expected."""
+    from simple_jax import gaussian_power
+    from simple_jax.simple_interface import LognormalIntensityMock
+
+    mock = LognormalIntensityMock(config).mock
+    pk = mock.generator_inputs()[0]
+    k_G, P_G = gaussian_power.gaussian_power_tables(*pk, mock.bias)[1]
+    return {"k_G": k_G, "P_G": P_G, "box_size": np.array([mock.box])}
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("config_name", ["realspace_unsmoothed", "realspace_paper_small_all"])
+def test_lognormal_P_model_matches_expectation(config_name):
+    # Power_Spectrum_Model(..., lognormal_P=True) computes the grid-lognormal
+    # P_LN itself, from the P_G table of simple-jax's generator, and uses it in
+    # place of b^2 P_lin. Its multipoles (signal plus noise) must equal the
+    # independent expectation of this module computed from the same table,
+    # with the tolerances of test_signal_matches_jax_model.
+    pytest.importorskip("jax")
+    from simple_jax.model import Power_Spectrum_Model
+
+    config = load_config(config_name)
+    E = compute_expected(config_name, jax_gaussian_power(config))
+    model = Power_Spectrum_Model(config, lognormal_P=True)
+    Ibar = float(model.slice_inputs()[-1])
+    for tracer, unit in [("n_gal", 1), ("intensity", Ibar**2), ("cross", Ibar)]:
+        _, P0, P2 = model.get_model(tracer)
+        E0 = E[f"{tracer}_P0"] + E[f"noise_{tracer}_P0"]
+        E2 = E[f"{tracer}_P2"] + E[f"noise_{tracer}_P2"]
+        assert np.max(np.abs(unit * P0 - E0) / E0) < 3e-5, tracer
+        assert np.max(np.abs(unit * P2 - E2) / E0) < 3e-5, tracer
+
+
+@pytest.mark.fast
+def test_lognormal_P_default_and_refused():
+    # the default is b^2 P_lin, as SIMPLE's model; P_LN is the real-space
+    # power spectrum of the lognormal field, so it is refused with RSD
+    pytest.importorskip("jax")
+    from simple_jax.model import Power_Spectrum_Model
+
+    config = load_config("realspace_unsmoothed")
+    assert Power_Spectrum_Model(config).lognormal_P is False
+    with pytest.raises(ValueError, match="real space"):
+        Power_Spectrum_Model(dict(config, RSD=True), lognormal_P=True)
+    # P_LN is computed on the generator's grid, which is the mesh only for cubic cells
+    with pytest.raises(ValueError, match="generator's grid"):
+        Power_Spectrum_Model(dict(config, N_mesh=[64, 64, 32]), lognormal_P=True)
+    # the generator's number of cells, but not its cells: 0.49 L on 32 cells along z
+    box_size = Power_Spectrum_Model(config).box_size * np.array([1, 1, 0.49])
+    with pytest.raises(ValueError, match="generator's grid"):
+        Power_Spectrum_Model(dict(config, box_size=box_size, N_mesh=[64, 64, 32]), lognormal_P=True)
