@@ -285,7 +285,9 @@ def test_compiled_draw_is_op_by_op():
     positions and velocities. Before lognormal_field.lognormal had its own
     jax.jit, XLA rounded delta_g differently compiled, and these three seeds
     had one Poisson count changed (7 to 8, 26 to 28, 3 to 4), so N and every
-    later position differed (project files poisson-flips/)."""
+    later position differed (project files poisson-flips/).
+    A failure on another platform (GPU, arm64) or JAX version means that XLA
+    rounds differently there, not that either mock is wrong."""
     from validation.configs import load_config
     from simple_jax.mock import IntensityMock
 

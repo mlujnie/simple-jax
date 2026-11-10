@@ -573,17 +573,18 @@ by step). It differs from SIMPLE a064a48's class in these ways:
   tracer's largest P0) and the mean intensity to float64 rounding (the
   same float64 integral or mesh mean: identical on x86-64 Linux, 9e-16
   apart on an arm64 Mac, presumably because it is compiled differently,
-  which was not checked on arm64). This is not guaranteed: compiled
-  (`jax.jit(simulate)`, `run_batch`), XLA may round the float32 density
-  field differently, and where that moves a cell's Poisson count by one,
-  every later galaxy gets another position. In the paper setup (311³,
-  seed 1) this happened in one cell: one galaxy fewer, 85% of the
-  positions different, P(k) 3-5e-3 of the largest P0 apart; at 64³
-  (`realspace_paper_small_all`, `run_batch`) 3 of seeds 1-50 had 1-2
-  galaxies more, P0 3e-4 to 4.7e-3 of the largest apart (project files
-  `jitted-validation/`). Both are draws of the same model;
-  `test_jitted.py` tests the statistics of the compiled mocks. SIMPLE has
-  no such method.
+  which was not checked on arm64). Compiled (`jax.jit(simulate)`,
+  `run_batch`), a seed also gave the same catalog in every check (CPU,
+  JAX 0.12.0.1: `run_batch` at 64³ on `realspace_paper_small_all`, seeds
+  1-50; the generator under `jax.jit` at 311³, seed 1), since
+  `lognormal_field.lognormal` is jitted on its own. Before that, XLA
+  rounded the float32 density field differently compiled, and where that
+  moved a cell's Poisson count by one, every later galaxy got another
+  position (311³, seed 1: one galaxy fewer, P(k) 3-5e-3 of the largest P0
+  apart; 64³: 3 of seeds 1-50; project files `jitted-validation/`,
+  `poisson-flips/`). This is still not guaranteed on another platform or
+  JAX version; both would be draws of the same model, and `test_jitted.py`
+  tests the statistics of the compiled mocks. SIMPLE has no such method.
 * **Attributes.** `mean_intensity` is computed on each access (SIMPLE: a
   cached property); `noise_mesh` is None without `sigma_noise` (SIMPLE: a
   mesh of zeros, which here would take memory); `cat["luminosity"]` is in

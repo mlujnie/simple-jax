@@ -78,8 +78,8 @@ units. Its settings cannot be changed afterwards; make a new mock for new
 inputs. `run_batch` computes the input P(k) on its first call, compiles the
 whole mock once, and runs it for all seeds together. A seed fixes every random number
 of a mock: the same seed gives the same mock with the same function.
-(`run_batch` and `jax.jit(simulate)` are compiled, and they can give a
-different mock from `run()` for one seed, with the same statistics; see [Classes](classes.md).)
+(`run_batch` and `jax.jit(simulate)` are compiled; they gave the same mock
+as `run()` in every check, but this is not guaranteed on every platform; see [Classes](classes.md).)
 
 **3. The results.** `results` is a dictionary of JAX arrays, each with one
 row per seed: `k`, the power spectra `intensity_P0`, `intensity_P2`,

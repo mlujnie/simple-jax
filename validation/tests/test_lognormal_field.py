@@ -276,7 +276,9 @@ def test_lognormal_same_compiled():
     ulp off can change a count and every later galaxy's position (project
     files poisson-flips/). Without its own jax.jit, lognormal rounded
     c exp(G) - 1 twice op by op and once compiled (XLA fuses the multiply and
-    the subtraction), and about half of the cells differed by one ulp."""
+    the subtraction), and about half of the cells differed by one ulp.
+    A failure on another platform (GPU, arm64) or JAX version means that XLA
+    rounds differently there, not that either mock is wrong."""
     shape, box, P_g, P_m, _ = setup("cubic")
 
     def deltas(seed):
