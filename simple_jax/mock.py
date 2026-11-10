@@ -665,14 +665,16 @@ class IntensityMock:
         that seed. It is a pure function of the seed: it changes
         nothing in the instance and writes no files, so JAX can jit it and
         vmap it over many seeds (run_batch). Compiled (jax.jit, run_batch),
-        a seed gives a mock of the same statistics, but not always the same
-        mock: XLA may round the float32 density field differently, and where
-        that moves a cell's Poisson count by one, every later galaxy of the
-        catalog gets another position (311^3 paper setup, seed 1: one galaxy
-        fewer, P(k) 3-5e-3 of the largest P0 apart; realspace_paper_small_all
-        at 64^3: 3 of seeds 1-50 with 1-2 galaxies more, P0 3e-4 to 4.7e-3 of
-        the largest apart; project files jitted-validation/). test_jitted.py tests the compiled mocks'
-        statistics. The catalog has `rows` rows (see
+        a seed gave the same mock as op by op in every check (CPU, JAX
+        0.12.0.1): run_batch at 64^3 (realspace_paper_small_all, seeds 1-50),
+        and the generator's density field and counts under jax.jit at 311^3
+        (seed 1). This holds because lognormal_field.lognormal is jitted on
+        its own, so the float32 density field is rounded the same way in both;
+        before, XLA rounded it differently compiled, which moved a cell's
+        Poisson count by one in 3 of those 50 seeds and at 311^3, and gave
+        every later galaxy another position (project files poisson-flips/).
+        It is not guaranteed on other platforms or JAX versions, so
+        test_jitted.py tests the compiled mocks' statistics. The catalog has `rows` rows (see
         draw_catalog). Returns a dictionary of JAX arrays (docs/outputs.md):
         intensity_mesh and noise_mesh (self.unit; noise_mesh is 0 without
         sigma_noise), n_gal_mesh (1/Mpc^3), mean_intensity (self.unit), k

@@ -4,13 +4,15 @@ The statistical tests (test_realspace.py and the others) run the JAX mock op
 by op (backends.run_jax: run_lognormal_simulation, then run_from_catalog).
 Users mostly run it compiled: IntensityMock.run_batch (jax.jit of jax.vmap
 of simulate) or jax.jit(simulate). test_batch.py ties run_batch to the op by
-op path by equality on 16^3 meshes, but compiled, a seed does not always
-give the same mock: XLA may round the float32 density field differently,
-and where that moves a cell's Poisson count by one, every later galaxy gets
-another position (at 311^3 for seed 1; here, at 64^3, for 3 of the 50
-seeds of seeds.TEST; project files jitted-validation/). So the equality
-does not carry the statistical tests over to the compiled mock,
-and it gets its own test here.
+op path by equality on 16^3 meshes, but compiled, a seed is not
+guaranteed to give the same mock: XLA may round a float32 result
+differently, and where that moves a cell's Poisson count by one, every
+later galaxy gets another position. Before lognormal_field.lognormal was
+jitted on its own, this happened at 311^3 for seed 1 and here, at 64^3, for
+3 of the 50 seeds of seeds.TEST; since then all 50 are the op-by-op mocks
+(CPU, JAX 0.12.0.1; project files poisson-flips/), but that is measured,
+not guaranteed. So the equality does not carry the statistical tests over
+to the compiled mock, and it gets its own test here.
 
 The tests are those of test_realspace.py, with the same expectation
 (test_realspace.compute_expected, from the stored C++ reference's P_G table)
