@@ -30,6 +30,12 @@
   "parameters" is replaced (the tag papermill uses). The mocks' multipoles
   of every tracer must have one row per mock and the model's k bins. About
   1 minute together on a 4-core CPU.
+* test_compiled_catalog: examples/compiled_catalog.py runs (quickstart.yaml,
+  seeds 1-3), and each seed's catalog, meshes and P(k), made in one jax.jit
+  call, load back exactly with the seed: all N galaxies of the mock with
+  every column SIMPLE's save_to_file saves (positions to 1e-15, see
+  simple_jax.files), and the n_gal mesh painted again from the loaded
+  catalog equals the saved one, so the catalog is that of the saved meshes.
 """
 import json
 import os
@@ -129,3 +135,33 @@ def test_jitted_examples(tmp_path, monkeypatch):
     for key in P_mocks:
         assert P_mocks[key].shape == (3, len(k_mocks)) and np.all(np.isfinite(P_mocks[key]))
     np.testing.assert_allclose(namespace["k_model"], k_mocks, rtol=1e-12)
+
+
+def test_compiled_catalog(tmp_path, monkeypatch):
+    pytest.importorskip("jax")
+    monkeypatch.chdir(tmp_path)  # the files are written here
+    run = runpy.run_path(os.path.join(EXAMPLES, "compiled_catalog.py"), run_name="__main__")
+    from simple_jax import files
+    assert sorted(run["saved"]) == [1, 2, 3]
+    for seed, (columns, results) in run["saved"].items():  # what the script saved for this seed
+        name = f"compiled_catalog_seed{seed}"
+        lim, loaded = files.from_file(name + "_mock.h5", catalog_filename=name + ".h5")
+        assert lim.seed_lognormal == seed
+        # every galaxy, with every column SIMPLE saves (quickstart.yaml has RSD, so RSD_indices too)
+        assert sorted(columns) == sorted(files.CATALOG_KEYS)
+        assert len(columns["Position"]) == int(results["N_galaxies"])
+        meshes = ["intensity_mesh", "noise_mesh", "n_gal_mesh", "mean_intensity"]
+        assert sorted(loaded) == sorted(files.CATALOG_KEYS + meshes)
+        for key in files.CATALOG_KEYS + meshes:
+            if "Position" in key:  # via Mpc/h, the quantity 1.478 Mpc in astropy
+                np.testing.assert_allclose(loaded[key], columns[key], rtol=1e-15, err_msg=key)
+            else:
+                np.testing.assert_array_equal(loaded[key], {**columns, **results}[key], err_msg=key)
+        saved_pk = files.read_power_spectra(name + "_pk.h5")
+        assert sorted(saved_pk) == ["cross", "intensity", "n_gal"]  # the tracers of run_pk
+        for tracer, (k, P0, P2) in saved_pk.items():
+            for key, value in [("k", k), (tracer + "_P0", P0), (tracer + "_P2", P2)]:
+                np.testing.assert_array_equal(value, results[key], err_msg=key)
+        # the n_gal mesh painted again from the loaded catalog (in its RSD cells): the saved one
+        n_gal = lim.mock.galaxy_map(loaded, lim.mock.indices(loaded))
+        np.testing.assert_array_equal(np.asarray(n_gal), loaded["n_gal_mesh"])
