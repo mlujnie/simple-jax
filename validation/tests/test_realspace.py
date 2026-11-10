@@ -451,4 +451,8 @@ def test_lognormal_P_default_and_refused():
         Power_Spectrum_Model(dict(config, RSD=True), lognormal_P=True)
     # P_LN is computed on the generator's grid, which is the mesh only for cubic cells
     with pytest.raises(ValueError, match="generator's grid"):
-        Power_Spectrum_Model(dict(config, N_mesh=[64, 64, 32]), lognormal_P=True).get_model("n_gal")
+        Power_Spectrum_Model(dict(config, N_mesh=[64, 64, 32]), lognormal_P=True)
+    # the generator's number of cells, but not its cells: 0.49 L on 32 cells along z
+    box_size = Power_Spectrum_Model(config).box_size * np.array([1, 1, 0.49])
+    with pytest.raises(ValueError, match="generator's grid"):
+        Power_Spectrum_Model(dict(config, box_size=box_size, N_mesh=[64, 64, 32]), lognormal_P=True)

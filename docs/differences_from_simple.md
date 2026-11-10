@@ -719,9 +719,11 @@ these ways:
   table of `simple_jax.gaussian_power`). The generator draws its Gaussian
   field only in the grid's modes, so P_LN is a little below b² P_lin at
   high k: for SIMPLE's tutorial setup (128³ cells, 270.6 Mpc/h) the signal
-  is 0.4 % lower at k = 0.42 and 1.0 % at 0.90 h/Mpc, and 800 real-space
-  mocks agree with the P_LN model but not with the b² P_lin one (project
-  files `highk-offset/`). Real space only (ValueError with RSD), and only if
+  is 0.4 % lower at k = 0.42 and 1.0 % at 0.90 h/Mpc. 800 real-space
+  mocks agree with the P_LN model in every tracer (Hotelling p 0.22–0.95
+  below k_N/2); against the b² P_lin model the n_gal and cross monopoles
+  fail (p 1.5e-4 to 3.4e-4), while the intensity monopole, whose errors
+  are larger, does not (p = 0.16) (project files `highk-offset/`). Real space only (ValueError with RSD), and only if
   the generator's grid is the mesh (cubic cells). Checked against the
   independent expectation of `validation/expectation.py` from the same P_G
   table (`test_lognormal_P_model_matches_expectation`).

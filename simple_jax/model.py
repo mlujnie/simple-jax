@@ -82,6 +82,11 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         if lognormal_P and self.RSD:
             raise ValueError("lognormal_P is the power spectrum of the lognormal field in real space; "
                              "set RSD to False or lognormal_P to False")
+        # P_LN is the painted map's power spectrum only if the generator's grid
+        # is the mesh: the same number of cells and the same (so cubic) cells
+        shape, box = lognormal_field.grid(self.box, max(self.N_mesh))
+        if lognormal_P and (shape != tuple(self.N_mesh) or not np.allclose(box, self.box)):
+            raise ValueError("lognormal_P needs the generator's grid to be the mesh: cubic cells")
         self.lognormal_P, self.P_LN = lognormal_P, None  # P_LN is computed when first needed
         self.do_model_shot_noise, self.out_filename = do_model_shot_noise, out_filename
         # the Poisson noise of model_shot_noise, (Mpc/h)^3 on the rfft half grid
@@ -217,14 +222,10 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         """P_LN of the galaxies on the rfft half grid, (Mpc/h)^3, computed
         once: the generator's P_G table (simple_jax.gaussian_power, from the
         same input P(k) and bias as the mock) on its grid, through
-        pk_model.grid_lognormal_power. P_LN is the power spectrum of the
-        painted map only if the generator's grid is the mesh (cubic cells and
-        the same number of cells), so other grids are refused."""
+        pk_model.grid_lognormal_power. own_init has checked that the
+        generator's grid is the mesh."""
         if self.P_LN is None:
             shape, box = lognormal_field.grid(self.box, max(self.N_mesh))
-            if shape != tuple(self.N_mesh) or not np.allclose(box, self.box):
-                raise ValueError(f"lognormal_P needs the generator's grid {shape} to be the mesh "
-                                 f"{tuple(self.N_mesh)}: cubic cells")
             pk = self.mock.generator_inputs()[0]  # the input P(k) table, as the mock's
             k_G, P_G = gaussian_power.gaussian_power_tables(*pk, self.bias)[1]
             P_G_grid = lognormal_field.power_on_grid(k_G, P_G, shape, box)

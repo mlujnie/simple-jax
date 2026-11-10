@@ -368,6 +368,24 @@ def test_model_class_from_file(tmp_path):
         np.testing.assert_array_equal(loaded.get_model(tracer), model.get_model(tracer))
 
 
+def test_model_class_from_file_lognormal_P(tmp_path):
+    # from_file passes lognormal_P on: the loaded model with lognormal_P=True
+    # is the model made from the config with lognormal_P=True
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.simple_interface import LognormalIntensityMock
+    from simple_jax.model import Power_Spectrum_Model
+
+    config = model_config("realspace_unsmoothed")
+    mock = LognormalIntensityMock(config)
+    mock.cat = {"Position": np.zeros((0, 3)) * mock.Mpch}  # no galaxies
+    mock.save_to_file(str(tmp_path / "mock.h5"))
+    loaded = Power_Spectrum_Model.from_file(str(tmp_path / "mock.h5"), None, only_meshes=(),
+                                            lognormal_P=True)
+    model = Power_Spectrum_Model(config, lognormal_P=True)
+    assert loaded.lognormal_P is True
+    np.testing.assert_array_equal(loaded.get_model("n_gal"), model.get_model("n_gal"))
+
+
 def test_model_class_masks():
     # galaxy_mask and intensity_mask: both equal to config 2's mask, without
     # obs_mask, give the model of config 2 (realspace_masked); the galaxy

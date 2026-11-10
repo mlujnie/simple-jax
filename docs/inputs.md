@@ -385,9 +385,11 @@ A seed gives a different mock than the same seed in SIMPLE, because the
 random numbers come from `jax.random`
 ([Differences from SIMPLE](differences_from_simple.md), section 1).
 
-`Power_Spectrum_Model` takes four more arguments, which are not part of the
-input dictionary: `do_model_shot_noise`, `out_filename`, `galaxy_mask` and
-`intensity_mask` (see its docstring in `simple_jax/model.py`).
+`Power_Spectrum_Model` takes five more arguments, which are not part of the
+input dictionary: `do_model_shot_noise`, `out_filename`, `galaxy_mask`,
+`intensity_mask` and `lognormal_P` (default False; True models the grid-lognormal
+P_LN of the generator in place of b² P_lin, in real space only; see its docstring
+in `simple_jax/model.py`).
 
 ## Where simple-jax reads the inputs differently from SIMPLE
 
