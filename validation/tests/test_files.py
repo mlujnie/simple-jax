@@ -261,15 +261,16 @@ def test_jax_reads_simple_file(name, tmp_path):
         expected = stored[key] if key in stored else catalog[key]
         assert_close(loaded[key], expected, 5e-6, key)
 
-    # the mock's inputs: those it needs to make the meshes, means and P(k)
+    # the mock's inputs: those it needs to make the meshes, means and P(k);
+    # they are settings of the pipeline lim.mock (simple_jax.mock.IntensityMock)
     for key in ["z_mid", "single_redshift", "RSD", "N_mesh", "mask", "S_lim", "S_lim_table",
                 "S_lim_mesh", "galaxy_selection", "lambda_0", "nu_0", "brightness_temperature",
                 "tophat", "sigma_noise", "tracers", "kmin", "kmax", "nkbin"]:
         # S_lim from limit_ngal depends on the luminosity function, which
         # SIMPLE saves evaluated on its own luminosities: 1.1e-8 off
-        assert_same(vars(new)[key], vars(lim)[key], key, rtol=1e-7 if key == "S_lim" else 1e-12)
+        assert_same(vars(new.mock)[key], vars(lim.mock)[key], key, rtol=1e-7 if key == "S_lim" else 1e-12)
     for key in ["box", "s_par", "s_perp", "sky_R"]:  # via Mpc/h, written with 6 digits by SIMPLE
-        assert_same(vars(new)[key], vars(lim)[key], key, rtol=5e-6)
+        assert_same(vars(new.mock)[key], vars(lim.mock)[key], key, rtol=5e-6)
 
     # and the stored P(k) from the loaded meshes
     P = new.multipoles(loaded["intensity_mesh"], loaded["n_gal_mesh"], loaded.get("noise_mesh", 0.0))
