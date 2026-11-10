@@ -29,10 +29,11 @@ again, checks 1 and 2 are done outside Actions:
          uv pip install --python .venv312 -e ".[validation]"
          .venv312/bin/python -m pytest -m fast    # with JAX
 
-   In Python 3.12, also run the workflow's two other steps: import every `simple_jax` module, and
-     install the library alone (`pip install .`, no extras) in its own
-     environment and check, outside the repository, that it imports and
-     that neither the validation nor pytest nor matplotlib is installed.
+   In Python 3.12, also run the workflow's two other steps: import every
+   `simple_jax` module, and install the library alone (`pip install .`, no
+   extras) in its own environment and check, outside the repository, that
+   it imports and that neither the validation nor pytest nor matplotlib is
+   installed.
 
    Post the results as a comment on the PR: the commit, each Python's
    version and JAX version, whether SIMPLE was installed, the passed,
