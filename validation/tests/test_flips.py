@@ -53,3 +53,14 @@ def test_inversion_explained():
     # the same with the two paths swapped
     np.testing.assert_array_equal(
         flips.inversion_explained(np.full(5, lam_jit), np.full(5, lam_op), n_jit, n_op, u), explained)
+
+
+def test_rounding_explained():
+    # Check 0 of the audit: a compiled delta_g differs from the op-by-op one by
+    # rounding only where |delta_jit - delta_op| <= TOL32 (1 + delta_op), with
+    # TOL32 = 1e-5 of test_compiled_steps.py's A3 (measured at most 3.0e-6)
+    assert flips.TOL32 == 1e-5
+    delta_op = np.array([0.0, 0.0, 3.0, 3.0, -0.9, -0.9], np.float32)
+    delta_jit = delta_op + np.array([9e-6, 2e-5, 3.9e-5, 4.1e-5, 0.9e-6, 1.1e-6], np.float32)
+    np.testing.assert_array_equal(flips.rounding_explained(delta_op, delta_jit),
+                                  [True, False, True, False, True, False])

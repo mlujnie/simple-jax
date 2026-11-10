@@ -9,6 +9,9 @@ takes another row's position (lognormal_catalog.padded_positions). flip_audit
 checks, for one seed, that every changed count comes from the rounding of
 delta_g alone:
 
+0. the compiled delta_g differs from the op-by-op one by rounding only:
+   |delta_jit - delta_op| <= TOL32 (1 + delta_op) in every cell
+   (rounding_explained), the tolerance of the A3 test of the fields;
 1. the compiled counts equal lognormal_catalog.counts run op by op on the
    compiled delta_g, in every cell, so that only delta_g differs;
 2. if the grid is drawn by inversion of the Poisson CDF (every lam below
@@ -19,14 +22,24 @@ delta_g alone:
 A grid with a mean of LAM_SPLIT or more is drawn with jax.random.poisson, a
 rejection sampler, whose count can change by more than one (seed 20 of
 realspace_paper_small_all at 64^3: one cell from 26 to 28, project files
-jitted-suite/pr-a/); only check 1 applies there.
+jitted-suite/pr-a/); only checks 0 and 1 apply there. A grid whose largest
+mean lies below LAM_SPLIT in one run and not in the other would be drawn by
+the two samplers, so that almost every count could change; checks 0 and 1
+would still pass. It needs a largest mean within about 1e-5 (relative) of
+LAM_SPLIT, which none of the audited grids has (not measured how often it
+happens).
 
 The compiled delta_g is that of the generator's first steps
 (lognormal_catalog.draw: gaussian_modes, gaussian_field, lognormal) under
 one jax.jit, on their own. They are not the whole compiled simulate, whose
 delta_g cannot be read out; at 64^3 they changed the counts of the same
 seeds (17, 20 and 50 of seeds 1-50) as jax.jit(draw_catalog) and
-run_batch, five seeds per call (jitted-suite/pr-a/).
+run_batch, five seeds per call (jitted-suite/pr-a/). So the audit explains
+the counts of its own jax.jit of these steps; a test that calls a difference
+of another compiled program (run_batch, jax.jit(simulate)) explained must
+also tie that program's catalog to counts_jit, as
+tests/test_compiled_steps.py::test_compiled_catalog does for
+jax.jit(draw_catalog).
 
 JAX is imported inside the functions, so that the validation package
 imports in Python 3.8 without JAX.
@@ -34,6 +47,8 @@ imports in Python 3.8 without JAX.
 import functools
 
 import numpy as np
+
+TOL32 = 1e-5  # check 0: test_compiled_steps.TOL32, the float32 tolerance of the fields
 
 
 def poisson_cdf(m, lam):
@@ -47,6 +62,13 @@ def poisson_cdf(m, lam):
         p = p * lam / n
         F = F + np.where(n <= m, p, 0.0)  # only the cells with n <= m add p(n)
     return F
+
+
+def rounding_explained(delta_op, delta_jit):
+    """Check 0: whether the compiled delta_g of each cell differs from the
+    op-by-op one by no more than TOL32 (1 + delta_op), in float64."""
+    delta_op, delta_jit = (np.asarray(d, np.float64) for d in (delta_op, delta_jit))
+    return np.abs(delta_jit - delta_op) <= TOL32 * (1 + delta_op)
 
 
 def inversion_explained(lam_a, lam_b, n_a, n_b, u):
@@ -94,8 +116,9 @@ def flip_audit(mock, seed):
     `mock` for seed_lognormal = seed. Returns a dictionary: the counts per
     cell op by op and compiled (counts_op, counts_jit), their totals N_op
     and N_jit, the flat indices of the cells whose counts differ (changed),
-    and of the cells that checks 1 and 2 do not explain (unexplained; empty
-    if all are explained)."""
+    and of the cells that checks 0-2 do not explain (unexplained; empty if
+    all are explained), and whether check 2 ran (inversion: True if the
+    grid was drawn by inversion in both runs)."""
     import jax
     from simple_jax import lognormal_catalog as lc
     from simple_jax.catalog import COUNTS_STAGE, stage_key
@@ -104,13 +127,17 @@ def flip_audit(mock, seed):
     key = stage_key(seed, COUNTS_STAGE)
     delta_op, counts_op = generator_counts(mock, seed, compiled=False)
     delta_jit, counts_jit = generator_counts(mock, seed, compiled=True)
+    # check 0: delta_g differs by rounding only
+    unexplained = ~rounding_explained(delta_op, delta_jit)
     # check 1: the op-by-op counts of the compiled delta_g
-    unexplained = np.asarray(lc.counts(key, delta_jit, N_gal)) != counts_jit
+    unexplained |= np.asarray(lc.counts(key, delta_jit, N_gal)) != counts_jit
     # check 2, on a grid drawn by inversion (the means as lognormal_catalog.counts computes them)
     lam_op, lam_jit = (N_gal / d.size * (1 + d.astype(np.float64)) for d in (delta_op, delta_jit))
-    if max(lam_op.max(), lam_jit.max()) < lc.LAM_SPLIT:
+    inversion = max(lam_op.max(), lam_jit.max()) < lc.LAM_SPLIT
+    if inversion:
         u = np.asarray(jax.random.uniform(key, delta_op.shape))  # the inversion's uniforms
         unexplained |= ~inversion_explained(lam_op, lam_jit, counts_op, counts_jit, u)
     return {"counts_op": counts_op, "counts_jit": counts_jit,
             "N_op": int(counts_op.sum()), "N_jit": int(counts_jit.sum()),
-            "changed": np.flatnonzero(counts_op != counts_jit), "unexplained": np.flatnonzero(unexplained)}
+            "changed": np.flatnonzero(counts_op != counts_jit), "unexplained": np.flatnonzero(unexplained),
+            "inversion": bool(inversion)}

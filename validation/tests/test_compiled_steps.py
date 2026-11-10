@@ -41,9 +41,10 @@ A3  test_fields_compiled: delta_g, delta_m and the velocities of the
     test_lognormal_power) run on compiled draws in test_lognormal_field.py.
 A4  test_flip_audit, test_compiled_catalog: the "flip audit"
     (validation/flips.py) on realspace_paper_small_all at 64^3, seeds 17,
-    20 and 50 (whose compiled counts differ, see below) and 1-5: every
-    count that changes under jax.jit is explained by the rounding of
-    delta_g. The positions of jax.jit(draw_catalog) are those that
+    20 and 50 (whose compiled counts differ, see below) and 1-5: delta_g
+    differs by no more than TOL32 (1 + delta_g), and every count that
+    changes under jax.jit is explained by it; the CDF check runs on every
+    grid drawn by inversion. The positions of jax.jit(draw_catalog) are those that
     lognormal_catalog.padded_positions gives op by op for the compiled
     counts, so the catalog differs from op by op only through the counts.
     test_compiled_counts_statistics: the counts per bin of delta_g and the
@@ -233,6 +234,10 @@ def audit(seed):
 @pytest.mark.parametrize("seed", AUDIT_SEEDS)
 def test_flip_audit(seed):
     assert len(audit(seed)["unexplained"]) == 0, audit(seed)["unexplained"]
+    # check 2 runs on the grids drawn by inversion: all but seeds 20 and 50,
+    # whose largest means (755 and 623) are above LAM_SPLIT; the others' are
+    # 303-497 (project files jitted-suite/pr-a/a4_maxlam_out.txt)
+    assert audit(seed)["inversion"] == (seed not in (20, 50))
 
 
 def test_inversion_recount():
