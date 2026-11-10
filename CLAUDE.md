@@ -23,7 +23,8 @@ repository. How pull requests are reviewed is in `REVIEW.md`.
 * Python versions. The JAX code targets a recent Python with numpy 2. The
   validation code (`validation/`) must work in both Python 3.8 with numpy
   1.x, next to the current SIMPLE (which needs 3.8 for pmesh), and the
-  recent Python, next to the JAX code. CI runs the fast tests in both.
+  recent Python, next to the JAX code. CI runs the fast tests in both
+  (while GitHub Actions is paused, the PR's author runs them; see below).
 
 ## Pull requests
 
@@ -40,3 +41,8 @@ repository. How pull requests are reviewed is in `REVIEW.md`.
   there too.
 * Answer every finding of the automated reviewer on the PR: fix it, or say
   why not.
+* While GitHub Actions is paused (until December 2026; see "While GitHub
+  Actions is paused" in `REVIEW.md`), CI and the automated review do not
+  run. The author runs the fast tests locally in Python 3.8 and 3.12 and
+  posts the results on the PR, and an independent reviewer reviews the PR
+  before it is merged.

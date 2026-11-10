@@ -6,15 +6,28 @@
 # CLAUDE_CODE_OAUTH_TOKEN (made with `claude setup-token`).
 name: Claude review
 
+# PAUSED until December 2026: the account's GitHub Actions minutes are used
+# up (2026-11-10). The review runs only when started by hand (Actions tab >
+# Claude review > Run workflow, with the PR number), and a manual run also
+# fails until the minutes reset. Meanwhile every PR gets an independent
+# reviewer outside Actions (see "While GitHub Actions is paused" in
+# REVIEW.md). To turn it back on, uncomment the four lines below and delete
+# this comment.
 on:
-  pull_request:
-    types: [opened, reopened, ready_for_review]
-  issue_comment:
-    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Number of the pull request to review
+        required: true
+  # pull_request:
+  #   types: [opened, reopened, ready_for_review]
+  # issue_comment:
+  #   types: [created]
 
 jobs:
   review:
     if: |
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        startsWith(github.event.comment.body, '/review') &&
@@ -23,7 +36,7 @@ jobs:
     # This sits on the job, not the workflow, so that a comment that is not
     # "/review" (such as the reviewer's own summary) does not cancel a review.
     concurrency:
-      group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      group: claude-review-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 60  # a thorough review re-derives formulas and opens papers
@@ -34,7 +47,7 @@ jobs:
       actions: read
       id-token: write
     env:
-      PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+      PR: ${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}
     steps:
       # The PR's own files, plus main (for the review rules below).
       - uses: actions/checkout@v6

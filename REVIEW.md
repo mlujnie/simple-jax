@@ -10,6 +10,50 @@ Every pull request to SIMPLE-JAX gets three checks before it is merged:
 The automated review checks every area, including the ones the human
 reviewer checks; it helps the human reviewer and does not replace them.
 
+## While GitHub Actions is paused
+
+The account's GitHub Actions minutes are used up until December 2026, so
+both workflows run only when started by hand (2026-11-10), and a manual run
+also fails until the minutes reset. Until they run on every pull request
+again, checks 1 and 2 are done outside Actions:
+
+1. **Fast tests, run by the author.** On the PR's head commit, run the
+   steps of `.github/workflows/tests.yml` in an environment of each Python
+   (SIMPLE need not be installed, as in CI), for example with uv, one
+   environment per Python:
+
+         uv venv --python 3.8 .venv38
+         uv pip install --python .venv38 -e ".[validation]"
+         .venv38/bin/python -m pytest -m fast     # numpy 1.x, no JAX
+         uv venv --python 3.12 .venv312
+         uv pip install --python .venv312 -e ".[validation]"
+         .venv312/bin/python -m pytest -m fast    # with JAX
+
+   In Python 3.12, also run the workflow's two other steps: import every
+   `simple_jax` module, and install the library alone (`pip install .`, no
+   extras) in its own environment and check, outside the repository, that
+   it imports and that neither the validation nor pytest nor matplotlib is
+   installed.
+
+   Post the results as a comment on the PR: the commit, each Python's
+   version and JAX version, whether SIMPLE was installed, the passed,
+   skipped and failed counts, the run time and the machine. A failure is
+   fixed before the PR is merged, as a red CI would be. If the stored
+   references change, say so in the comment (the workflow's warning does
+   not run).
+2. **Review by an independent reviewer.** A reviewer who did not write the
+   PR follows "Instructions for the automated reviewer" below and posts
+   the summary on the PR. The reviewer checks that the posted test results
+   are for the head commit; if later commits change only text (docs,
+   comments, the PR description), the reviewer may accept the earlier run
+   and says so on the PR.
+
+To turn the workflows back on: in both workflow files, uncomment the
+trigger lines under `on:` and delete the `# PAUSED until December 2026`
+comment above it; delete this section; and in `CLAUDE.md` delete the
+parenthesis at the end of the Python-versions rule and the last bullet of
+"Pull requests".
+
 ## What the human reviewer checks
 
 | Area | What to look at |
