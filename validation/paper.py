@@ -2,7 +2,8 @@
 
     python -m validation.paper
 
-writes the files the configs read. The two meshes are 311^3 float64 arrays
+writes the files the configs read (make_inputs; make_meshes writes only the
+two meshes). The two meshes are 311^3 float64 arrays
 (about 0.2 GB each), so they are made here and not stored in git
 (.gitignore):
 
@@ -60,7 +61,13 @@ def make_inputs():
     k, P, f = linear_power.compute_pk_simple(Planck18, config["n_s"], config["lnAs"], config["redshift"])
     np.savetxt(config["input_pk_filename"], np.c_[k, P])
     np.savetxt(config["f_growth_filename"], np.c_[k, f])
+    make_meshes()
 
+
+def make_meshes():
+    """Write only the two meshes (the mask and the noise), which are not in
+    git, and leave the three tracked files as they are."""
+    config = load_config("realspace_paper_all")
     W = mask.hetdex_mask(622, 2, seed=0)
     with h5py.File(config["obs_mask"], "w") as ff:
         ff.create_dataset("mask", data=W, compression="gzip")
