@@ -58,7 +58,10 @@ re-opened for this page.
   a411386, SIMPLE a064a48). With the Philox keys, every statistical test with
   the JAX pipeline and the JAX generator passes, 93 of 93 (simple-jax
   cc26132, #88). A seed gives the same mock
-  with the same JAX version and platform; across JAX versions only the
+  with the same JAX version and platform and the same function (`run()`,
+  or `simulate` op by op; compiled with `jax.jit` or `run_batch` it can
+  give another mock of the same statistics, see "Many mocks in one call"
+  below); across JAX versions only the
   distribution is kept (jax 0.5.0 changed the values, see JAX's "API
   compatibility" page, "Numerics and randomness").
 * **Random number generator.** philox4x32 is Philox4x32-10 of Salmon et
@@ -555,14 +558,23 @@ by step). It differs from SIMPLE a064a48's class in these ways:
   and all steps for one seed as a pure JAX function and returns the maps,
   P(k) and the number of galaxies (no catalog columns, no files);
   `run_batch(seeds)` runs it for many seeds in one jitted `jax.vmap` call
-  (step P15). For the same seed, `simulate` gives exactly the maps and
-  P(k) of `run_from_catalog` on `run_lognormal_simulation`'s catalog (which
-  `run()` gives to float32 rounding), and `run_batch` the same meshes, the
-  P(k) to float32 rounding (at most 5e-7 of the tracer's largest P0, ten
-  configs, seed 1) and the mean intensity to float64 rounding (the same
-  float64 integral or mesh mean: identical on x86-64 Linux, 9e-16 apart
-  on an arm64 Mac, presumably because it is compiled differently, which
-  was not checked on arm64). SIMPLE has no such method.
+  (step P15). For the same seed, `simulate` op by op gives exactly the
+  maps and P(k) of `run_from_catalog` on `run_lognormal_simulation`'s
+  catalog (which `run()` gives to float32 rounding). On the meshes checked
+  (16³ in `test_batch.py`, ten configs at 64³ with seed 1), `run_batch`
+  gave the same meshes, the P(k) to float32 rounding (at most 5e-7 of the
+  tracer's largest P0) and the mean intensity to float64 rounding (the
+  same float64 integral or mesh mean: identical on x86-64 Linux, 9e-16
+  apart on an arm64 Mac, presumably because it is compiled differently,
+  which was not checked on arm64). This is not guaranteed: compiled
+  (`jax.jit(simulate)`, `run_batch`), XLA may round the float32 density
+  field differently, and where that moves a cell's Poisson count by one,
+  every later galaxy gets another position. In the paper setup (311³,
+  seed 1) this happened in one cell: one galaxy fewer, 85% of the
+  positions different, P(k) 3-5e-3 of the largest P0 apart (project files
+  `jitted-validation/`). Both are draws of the same model;
+  `test_jitted.py` tests the statistics of the compiled mocks. SIMPLE has
+  no such method.
 * **Attributes.** `mean_intensity` is computed on each access (SIMPLE: a
   cached property); `noise_mesh` is None without `sigma_noise` (SIMPLE: a
   mesh of zeros, which here would take memory); `cat["luminosity"]` is in

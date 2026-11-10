@@ -53,7 +53,7 @@ version = {attr = "simple_jax.__version__"}
 testpaths = ["validation/tests"]
 addopts = "--strict-markers"
 markers = [
-    "fast: deterministic tests on stored inputs; no generator needed, under a minute",
+    "fast: deterministic tests on stored inputs, and test_jitted.py's fixed-seed ensemble of JAX mocks; no lognormal_galaxies needed",
     "statistical: seed ensembles of small configs; needs the generator, minutes",
     "full: the paper configuration with 100 seeds; for the cluster",
 ]
