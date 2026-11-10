@@ -34,8 +34,9 @@ example says which one it uses.
   seeds with `jax.vmap`, and the power spectrum of the saved mesh. Uses the
   setup of `quickstart.yaml`. About 40 s. Last, a validation: the mean of
   100 mocks in the SIMPLE paper's setup (validation config
-  `realspace_paper_all`, 311³ cells) against `Power_Spectrum_Model`, which
-  takes about 12 minutes and 7 GB of memory and needs the git checkout.
+  `realspace_paper_all`, 311³ cells) against the model of the grid-lognormal
+  P_LN (`Power_Spectrum_Model(..., lognormal_P=True)`), which
+  takes 12-15 minutes and 7 GB of memory and needs the git checkout.
 * [simple-interface-tutorial.ipynb](simple-interface-tutorial.ipynb)
   (`LognormalIntensityMock`): SIMPLE's tutorial notebook run with simple-jax's
   SIMPLE interface, for SIMPLE users. A mock made step by step with SIMPLE's
