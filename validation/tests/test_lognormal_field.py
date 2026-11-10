@@ -45,6 +45,8 @@ from scipy.interpolate import CubicSpline
 from validation import expectation, stats
 
 lf = pytest.importorskip("simple_jax.lognormal_field")  # skips the module if jax is not installed
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
 
 pytestmark = pytest.mark.fast
 
@@ -264,6 +266,31 @@ def test_lognormal_transform():
     G64 = np.asarray(G, float)
     assert np.allclose(lf.lognormal(G), np.expm1(G64 - np.var(G64) / 2), rtol=TOL32, atol=TOL32)
     assert sps.ttest_1samp(jax_ensemble()["mean"], 0).pvalue >= stats.ALPHA
+
+
+def test_lognormal_same_compiled():
+    """delta of both tracers op by op is bit for bit the delta of the same
+    steps under jax.jit, one seed per call, and under jax.jit(jax.vmap),
+    three seeds in one call (cubic grid, seeds 0-2). Each cell's Poisson
+    count is drawn from nbar (1 + delta_g), so a delta_g that is one float32
+    ulp off can change a count and every later galaxy's position (project
+    files poisson-flips/). Without its own jax.jit, lognormal rounded
+    c exp(G) - 1 twice op by op and once compiled (XLA fuses the multiply and
+    the subtraction), and about half of the cells differed by one ulp.
+    A failure on another platform (GPU, arm64) or JAX version means that XLA
+    rounds differently there, not that either mock is wrong."""
+    shape, box, P_g, P_m, _ = setup("cubic")
+
+    def deltas(seed):
+        return [lf.lognormal(lf.gaussian_field(m, shape, box)) for m in lf.gaussian_modes(seed, shape, box, P_g, P_m)]
+
+    seeds = [0, 1, 2]
+    batch = jax.jit(jax.vmap(deltas))(jnp.asarray(seeds))
+    for i, seed in enumerate(seeds):
+        op = deltas(seed)
+        for compiled in (jax.jit(deltas)(seed), [d[i] for d in batch]):
+            for a, b in zip(op, compiled):
+                np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
 
 
 @pytest.mark.parametrize("tracer", ["g", "m"])
