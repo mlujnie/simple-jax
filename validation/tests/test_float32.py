@@ -19,17 +19,6 @@ test_model_regression.py, test_simple_interface.py and the statistical tests).
 * test_float64_positions_are_rounded_first: catalog() of float64 positions
   (the injection positions moved by up to 1e-5 Mpc/h) gives exactly the
   cells, redshifts and fluxes of the float32 Position it stores.
-The compiled path (test plan B4), on the compiled runs of test_batch.py
-(16^3 versions of the configs, run_batch of seeds 3 and 2^32 - 1 and
-jax.jit(simulate) of seed 3):
-
-* test_compiled_outputs: the keys, shapes and dtypes of the results of
-  run_batch and jax.jit(simulate) are those docs/outputs.md lists, with and
-  without a noise mesh (rsd_full, realspace_unsmoothed).
-* test_compiled_ffts_are_float32: every FFT in the StableHLO of the whole
-  jax.jit(simulate), generator included, is complex<f32> (rsd_full).
-* test_lim_runs_the_pipeline: lim.simulate and lim.run_batch of SIMPLE's
-  interface are the pipeline's methods.
 """
 import re
 
@@ -37,13 +26,11 @@ import numpy as np
 import pytest
 
 mock = pytest.importorskip("simple_jax.mock")  # skips the module if jax is not installed
-import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 
 from simple_jax import lognormal_catalog, lognormal_field as lf, pk_model  # noqa: E402
 from simple_jax.simple_interface import LognormalIntensityMock  # noqa: E402
 from validation.simple_files import run_config  # noqa: E402
-from validation.tests import test_batch  # noqa: E402
 from validation.tests.test_injection import load_injection  # noqa: E402
 
 pytestmark = pytest.mark.fast
@@ -126,44 +113,3 @@ def test_float64_positions_are_rounded_first():
     stored = lim.catalog(np.asarray(given["Position"]), luminosity, np.asarray(given["Velocity"]))
     for key in ["realspace_indices", "RSD_indices", "cosmo_redshift", "RSD_Position", "flux"]:
         np.testing.assert_array_equal(given[key], stored[key], err_msg=key)
-
-
-def test_compiled_outputs():
-    # B4: the keys, shapes and dtypes of the results of run_batch (two seeds)
-    # and jax.jit(simulate) as docs/outputs.md lists them, on the 16^3
-    # versions of rsd_full (with a noise mesh) and realspace_unsmoothed
-    # (without noise, so noise_mesh is a 0 per seed)
-    for name in ["rsd_full", "realspace_unsmoothed"]:
-        lim, batch, jitted = test_batch.compiled_runs(name)
-        P = [tracer + multipole for tracer in lim.tracers for multipole in ["_P0", "_P2"]]
-        noise = lim.N_mesh if lim.sigma_noise is not None else ()
-        expected = dict({key: (lim.N_mesh, np.float32) for key in ["intensity_mesh", "n_gal_mesh"]},
-                        noise_mesh=(noise, np.float32), mean_intensity=((), np.float64),
-                        N_galaxies=((), np.int64), k=((lim.nkbin,), np.float64),
-                        **{key: ((lim.nkbin,), np.float64) for key in P})
-        for results, first_axis in [(jitted, ()), (batch, (len(test_batch.SEEDS),))]:
-            assert sorted(results) == sorted(expected)
-            for key, (shape, dtype) in expected.items():
-                assert np.shape(results[key]) == first_axis + tuple(shape), key
-                assert results[key].dtype == dtype, key
-
-
-def test_compiled_ffts_are_float32():
-    # B4: every FFT in the whole compiled simulate, generator included, is
-    # complex<f32>, on the 16^3 rsd_full (whose generator also makes delta_m
-    # and the velocities). The StableHLO text holds each FFT function once,
-    # however often it is called.
-    lim = test_batch.compiled_runs("rsd_full")[0]
-    code = jax.jit(lim.simulate).lower(test_batch.SEEDS[0]).as_text()
-    ffts = [line for line in code.splitlines() if "stablehlo.fft" in line]
-    assert ffts
-    for line in ffts:
-        assert set(re.findall(r"complex<f\d+>", line)) == {"complex<f32>"}, line
-
-
-def test_lim_runs_the_pipeline():
-    # B4: lim.simulate and lim.run_batch of SIMPLE's interface are those of the pipeline lim.mock
-    lim = LognormalIntensityMock(run_config(RUN))
-    for name in ["simulate", "run_batch"]:
-        method = getattr(lim, name)
-        assert method.__func__ is getattr(mock.IntensityMock, name) and method.__self__ is lim.mock, name

@@ -37,12 +37,12 @@ Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
 * test_steps_under_one_jit: draw_catalog, luminosities, catalog and
   intensity_map chained under one jax.jit (examples/partial_run.py)
   give exactly simulate's intensity_mesh for the same seed.
-The compiled path (test plan "Compiled path", B1-B3; PR B), on the 16^3
+The compiled path (test plan "Compiled path", B1-B4; PR B), on the 16^3
 versions (validation.simple_files.small_config: 128 Mpc/h box, the mask,
 min_flux and sigma_noise meshes every 4th cell, k bins one k_f wide with
 edges at (m + 1/2) k_f) of the ten configs of the statistical tests, seeds
 3 and 2^32 - 1 (compiled_runs: run_batch(SEEDS) and jax.jit(simulate)(3),
-computed once per session, also for test_float32.py):
+computed once per session):
 
 * test_compiled_is_op_by_op (B1, B2): the compiled mocks are simulate's op
   by op for the same seed, as assert_op_by_op checks: the same N_galaxies,
@@ -70,11 +70,20 @@ computed once per session, also for test_float32.py):
   one P(k) 1.2e-16 apart); the two seeds give different catalogs; the keys
   of the seven random stages, made under jax.vmap, are each seed's op-by-op
   keys and all differ.
+* test_compiled_outputs (B4): the keys, shapes and dtypes of the results of
+  run_batch and jax.jit(simulate) are those docs/outputs.md lists, with and
+  without a noise mesh (rsd_full, realspace_unsmoothed).
+* test_compiled_ffts_are_float32 (B4): every FFT in the StableHLO of the
+  whole jax.jit(simulate), generator included, is complex<f32> (rsd_full),
+  as test_float32.py checks for the mesh steps.
+* test_lim_runs_the_pipeline (B4): lim.simulate and lim.run_batch of
+  SIMPLE's interface are the pipeline's methods.
 """
 import copy
 import functools
 import importlib.util
 import os
+import re
 import tempfile
 import warnings
 
@@ -190,7 +199,7 @@ def test_steps_under_one_jit(name):
     np.testing.assert_array_equal(intensity_mesh(3), jax.jit(mock.simulate)(3)["intensity_mesh"])
 
 
-# The compiled path, PR B (test plan B1-B3): jax.jit(simulate) and run_batch
+# The compiled path, PR B (test plan B1-B4): jax.jit(simulate) and run_batch
 
 COMPILED_CONFIGS = test_realspace.CONFIGS + ["rsd_full"]  # the ten configs of the statistical tests
 FORMS = ["functions", "limit_ngal_function", "limit_ngal_table", "cosmology_dict"]
@@ -352,3 +361,46 @@ def test_batch_seeds():
         for j, stage in enumerate(stages):
             np.testing.assert_array_equal(keys[i, j], jax.random.key_data(catalog.stage_key(seed, stage)))
     assert len({tuple(np.asarray(key)) for key in keys.reshape(-1, keys.shape[-1])}) == keys.shape[0] * keys.shape[1]
+
+
+def test_compiled_outputs():
+    # B4: the keys, shapes and dtypes of the results of run_batch (two seeds)
+    # and jax.jit(simulate) as docs/outputs.md lists them, on rsd_full (with
+    # a noise mesh) and realspace_unsmoothed (without noise, so noise_mesh
+    # is a 0 per seed)
+    for name in ["rsd_full", "realspace_unsmoothed"]:
+        mock, batch, jitted = compiled_runs(name)
+        P = [tracer + multipole for tracer in mock.tracers for multipole in ["_P0", "_P2"]]
+        noise = mock.N_mesh if mock.sigma_noise is not None else ()
+        expected = dict({key: (mock.N_mesh, np.float32) for key in ["intensity_mesh", "n_gal_mesh"]},
+                        noise_mesh=(noise, np.float32), mean_intensity=((), np.float64),
+                        N_galaxies=((), np.int64), k=((mock.nkbin,), np.float64),
+                        **{key: ((mock.nkbin,), np.float64) for key in P})
+        for results, first_axis in [(jitted, ()), (batch, (len(SEEDS),))]:
+            assert sorted(results) == sorted(expected)
+            for key, (shape, dtype) in expected.items():
+                assert np.shape(results[key]) == first_axis + tuple(shape), key
+                assert results[key].dtype == dtype, key
+
+
+def test_compiled_ffts_are_float32():
+    # B4: every FFT in the whole compiled simulate, generator included, is
+    # complex<f32>, on rsd_full (whose generator also makes delta_m and the
+    # velocities). The StableHLO text holds each FFT function once, however
+    # often it is called.
+    mock = compiled_runs("rsd_full")[0]
+    import jax
+    code = jax.jit(mock.simulate).lower(SEEDS[0]).as_text()
+    ffts = [line for line in code.splitlines() if "stablehlo.fft" in line]
+    assert ffts
+    for line in ffts:
+        assert set(re.findall(r"complex<f\d+>", line)) == {"complex<f32>"}, line
+
+
+def test_lim_runs_the_pipeline():
+    # B4: lim.simulate and lim.run_batch of SIMPLE's interface are those of the pipeline lim.mock
+    lim = small_mock("rsd", simple_interface=True)
+    from simple_jax.mock import IntensityMock
+    for name in ["simulate", "run_batch"]:
+        method = getattr(lim, name)
+        assert method.__func__ is getattr(IntensityMock, name) and method.__self__ is lim.mock, name
