@@ -221,19 +221,27 @@ def test_mode_power(code, grid, n_seeds):
 
 
 @functools.lru_cache()
-def jax_ensemble():
+def jax_ensemble(compiled=False):
     """For SEEDS on the cubic grid: sigma^2 of G_g, the grid mean of delta_g,
-    and |delta~|^2 / V of both tracers on the half grid, binned (see binned)."""
+    and |delta~|^2 / V of both tracers on the half grid, binned (see binned).
+    The fields are made op by op, or, if compiled, under one jax.jit (test
+    plan A3, see test_compiled_steps.py)."""
     shape, box, P_g, P_m, _ = setup("cubic")
+
+    def fields(seed):  # sigma^2 of G_g, and delta_g and delta_m
+        G_g, G_m = (lf.gaussian_field(G, shape, box) for G in lf.gaussian_modes(seed, shape, box, P_g, P_m))
+        return G_g.var(), lf.lognormal(G_g), lf.lognormal(G_m)
+
+    if compiled:
+        import jax
+        fields = jax.jit(fields)
     out = {"sigma2": [], "mean": [], "P_g": [], "P_m": []}
     for seed in SEEDS:
-        for tracer, G in zip("gm", lf.gaussian_modes(seed, shape, box, P_g, P_m)):
-            G = lf.gaussian_field(G, shape, box)
-            delta = np.asarray(lf.lognormal(G))
+        sigma2, delta_g, delta_m = fields(seed)
+        for tracer, delta in zip("gm", (np.asarray(delta_g), np.asarray(delta_m))):
             out["P_" + tracer].append(binned(np.abs(np.fft.rfftn(delta))**2 * np.prod(box) / np.prod(shape)**2))
-            if tracer == "g":
-                out["sigma2"].append(float(G.var()))
-                out["mean"].append(delta.mean())
+        out["sigma2"].append(float(sigma2))
+        out["mean"].append(np.asarray(delta_g).mean())
     return {key: np.array(value) for key, value in out.items()}
 
 
@@ -245,29 +253,33 @@ def binned(P):
     return np.array([P[i == b].mean() for b in range(1, 11)])
 
 
-def test_grid_variance():
+@pytest.mark.parametrize("compiled", [False, True], ids=["op by op", "jit"])
+def test_grid_variance(compiled):
     """<sigma^2> of G over the grid = (1/V^2) sum_k <|G~(k)|^2> = (1/V) sum_k P_G
     over all modes of the full grid but k = 0 (Parseval). One-sample t test of
     the 50 sigma^2."""
     shape, box, P_g, _, _ = setup("cubic")
     expected = full_grid_sum(P_g, shape) / np.prod(box)
-    assert sps.ttest_1samp(jax_ensemble()["sigma2"], expected).pvalue >= stats.ALPHA
+    assert sps.ttest_1samp(jax_ensemble(compiled)["sigma2"], expected).pvalue >= stats.ALPHA
 
 
-def test_lognormal_transform():
+@pytest.mark.parametrize("compiled", [False, True], ids=["op by op", "jit"])
+def test_lognormal_transform(compiled):
     """delta = exp(G - sigma^2/2) - 1 cell by cell, with sigma^2 the variance
     of this G, so 1 + delta is lognormal since G is Gaussian (no separate PDF
     test), to TOL32 (1 + |delta|): delta is float32 (measured: at most 1.5e-7);
-    and the grid mean of delta is 0 within its scatter over 50 seeds (t test)."""
+    and the grid mean of delta is 0 within its scatter over 50 seeds (t test),
+    with delta made op by op or compiled."""
     shape, box, P_g, P_m, _ = setup("cubic")
     G = lf.gaussian_field(lf.gaussian_modes(0, shape, box, P_g, P_m)[0], shape, box)  # float32
     G64 = np.asarray(G, float)
     assert np.allclose(lf.lognormal(G), np.expm1(G64 - np.var(G64) / 2), rtol=TOL32, atol=TOL32)
-    assert sps.ttest_1samp(jax_ensemble()["mean"], 0).pvalue >= stats.ALPHA
+    assert sps.ttest_1samp(jax_ensemble(compiled)["mean"], 0).pvalue >= stats.ALPHA
 
 
+@pytest.mark.parametrize("compiled", [False, True], ids=["op by op", "jit"])
 @pytest.mark.parametrize("tracer", ["g", "m"])
-def test_lognormal_power(tracer):
+def test_lognormal_power(tracer, compiled):
     """|delta~|^2 / V, binned, against the grid-lognormal expectation
     (validation/expectation.py) of the same P_G table, which has no shot
     noise; Hotelling T^2, per-bin and amplitude tests over 50 seeds. The
@@ -280,7 +292,7 @@ def test_lognormal_power(tracer):
     k, P = (k_G, P_G) if tracer == "g" else (k_mG, P_mG)
     shape, box = setup("cubic")[:2]
     mu = binned(expectation.grid_lognormal_pk(expectation.gaussian_power(k, P), box[0], shape[0]))
-    X = jax_ensemble()["P_" + tracer]
+    X = jax_ensemble(compiled)["P_" + tracer]
     p = [stats.hotelling(X, mu)[1], stats.per_bin(X, mu)[1], stats.amplitude(X, mu)[-1]]
     assert min(p) >= stats.ALPHA
 
