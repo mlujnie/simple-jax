@@ -177,11 +177,13 @@ SIMPLE](differences_from_simple.md) lists them all.
 ## Next
 
 * The main [tutorial notebook](https://github.com/mlujnie/simple-jax/blob/main/examples/simple-jax-tutorial.ipynb)
-  makes full and partial runs with `IntensityMock`'s steps under `jax.jit`.
+  makes full and partial runs with `IntensityMock`'s steps under `jax.jit`,
+  and compares the mean of 100 mocks in the SIMPLE paper's setup with the
+  model.
 * The [SIMPLE-interface tutorial](https://github.com/mlujnie/simple-jax/blob/main/examples/simple-interface-tutorial.ipynb)
   runs SIMPLE's tutorial with simple-jax: a mock step by step with
   `LognormalIntensityMock`, its plots, saving and loading, and the model
-  against the mean of 20 mocks.
+  against the mean of 100 mocks in real space and 20 mocks with RSD.
   The [examples README](https://github.com/mlujnie/simple-jax/blob/main/examples/README.md)
   lists every example.
 * [Inputs](inputs.md), [Outputs](outputs.md) and [Units](units.md) are the
