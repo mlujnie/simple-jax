@@ -37,6 +37,39 @@ Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
 * test_steps_under_one_jit: draw_catalog, luminosities, catalog and
   intensity_map chained under one jax.jit (examples/partial_run.py)
   give exactly simulate's intensity_mesh for the same seed.
+The compiled path (test plan "Compiled path", B1-B3; PR B), on the 16^3
+versions (validation.simple_files.small_config: 128 Mpc/h box, the mask,
+min_flux and sigma_noise meshes every 4th cell, k bins one k_f wide with
+edges at (m + 1/2) k_f) of the ten configs of the statistical tests, seeds
+3 and 2^32 - 1 (compiled_runs: run_batch(SEEDS) and jax.jit(simulate)(3),
+computed once per session, also for test_float32.py):
+
+* test_compiled_is_op_by_op (B1, B2): the compiled mocks are simulate's op
+  by op for the same seed, as assert_op_by_op checks: the same N_galaxies,
+  the meshes and k exactly, P0 and P2 to 1e-6 of the tracer's largest |P0|
+  and mean_intensity to 1e-12 (assert_close). Measured (simple-jax f551cba,
+  JAX 0.12.0.1, Python 3.12, 4-core x86-64 CPU; project files
+  jitted-suite/pr-b/): N_galaxies equal, meshes and k identical, P(k) at
+  most 3.1e-7 (realspace_paper_small_undetected), mean_intensity at most
+  2.2e-16. A different mock is allowed only if a Poisson count changed
+  under compiling: the flip audit (validation/flips.py) must explain every
+  changed count, and the compiled results must be those of
+  simulate op by op with the audit's compiled counts (simulate_with_counts),
+  which ties the compiled program's catalog to the audit's counts. On
+  x86-64 no count changed here, so the audit was not needed.
+  test_batch_inputs.py runs the same on the input forms and the open
+  w0waCDM mock (statistical tier).
+* test_op_by_op_or_explained_flip: assert_op_by_op accepts a changed count
+  only as described (with the audit replaced by one that reports it, since
+  no count changes on x86-64).
+* test_jit_simulate_compiles_once (B2): jax.jit(simulate) compiles nothing
+  for a new seed (2^32 - 1 after 3).
+* test_batch_seeds (B3, rsd_full): the same call twice gives the same bits;
+  a seed's mock does not depend on its place in the batch or on the batch
+  size (as assert_same_mock; measured: reversed order bit for bit, batch of
+  one P(k) 1.2e-16 apart); the two seeds give different catalogs; the keys
+  of the seven random stages, made under jax.vmap, are each seed's op-by-op
+  keys and all differ.
 """
 import copy
 import functools
@@ -212,16 +245,17 @@ def assert_op_by_op(mock, seed, results, rows=None):
     run_batch, whose catalogs have `rows` rows, or jax.jit(simulate)) are
     those of simulate(seed, rows) op by op (assert_same_mock). If not, a
     Poisson count must have changed under compiling: the flip audit
-    (validation/flips.py) must find changed counts and explain every one,
-    and `results` must be those of simulate op by op with the audit's
-    compiled counts, so that the compiled program's catalog is the one of
-    those counts (as flips.py asks of a test that calls a difference
-    explained)."""
+    (validation/flips.py) must explain every changed count, and `results`
+    must be those of simulate op by op with the audit's compiled counts, so
+    that the compiled program's catalog is the one of those counts (as
+    flips.py asks of a test that calls a difference explained). If the
+    audit finds no changed count, its compiled counts are the op-by-op
+    ones, and the second comparison fails as the first did."""
     try:
         assert_same_mock(results, mock.simulate(seed, rows))
     except AssertionError:
         audit = flips.flip_audit(mock, seed)
-        assert len(audit["changed"]) > 0 and len(audit["unexplained"]) == 0, audit["unexplained"]
+        assert len(audit["unexplained"]) == 0, audit["unexplained"]
         assert_same_mock(results, simulate_with_counts(mock, seed, audit["counts_jit"], rows))
 
 

@@ -41,7 +41,9 @@ the counts of its own jax.jit of these steps; a test that calls a difference
 of another compiled program (run_batch, jax.jit(simulate)) explained must
 also tie that program's catalog to counts_jit, as
 tests/test_compiled_steps.py::test_compiled_catalog does for
-jax.jit(draw_catalog).
+jax.jit(draw_catalog), and tests/test_batch.py::assert_op_by_op for
+run_batch and jax.jit(simulate) (their results must be those of simulate
+op by op with counts_jit).
 
 JAX is imported inside the functions, so that the validation package
 imports in Python 3.8 without JAX.

@@ -19,6 +19,17 @@ test_model_regression.py, test_simple_interface.py and the statistical tests).
 * test_float64_positions_are_rounded_first: catalog() of float64 positions
   (the injection positions moved by up to 1e-5 Mpc/h) gives exactly the
   cells, redshifts and fluxes of the float32 Position it stores.
+The compiled path (test plan B4), on the compiled runs of test_batch.py
+(16^3 versions of the configs, run_batch of seeds 3 and 2^32 - 1 and
+jax.jit(simulate) of seed 3):
+
+* test_compiled_outputs: the keys, shapes and dtypes of the results of
+  run_batch and jax.jit(simulate) are those docs/outputs.md lists, with and
+  without a noise mesh (rsd_full, realspace_unsmoothed).
+* test_compiled_ffts_are_float32: every FFT in the StableHLO of the whole
+  jax.jit(simulate), generator included, is complex<f32> (rsd_full).
+* test_lim_runs_the_pipeline: lim.simulate and lim.run_batch of SIMPLE's
+  interface are the pipeline's methods.
 """
 import re
 
