@@ -23,8 +23,13 @@
   default inputs (quickstart.yaml) and saves one mesh per seed, and the
   code cells of examples/simple-jax-tutorial.ipynb run in order without
   errors (read from the notebook's JSON, so jupyter is not needed), in a
-  temporary folder with the notebook's input files. About 40 s together on
-  a 4-core CPU.
+  temporary folder with the notebook's input files. The notebook's
+  validation section (the mean of 100 mocks at the SIMPLE paper's 311^3
+  setup against the model, about 12 minutes and 7 GB) runs here on 3 mocks
+  of the 64^3 config realspace_paper_small_all instead: its cell tagged
+  "parameters" is replaced (the tag papermill uses). The mocks' multipoles
+  of every tracer must have one row per mock and the model's k bins. About
+  1 minute together on a 4-core CPU.
 """
 import json
 import os
@@ -107,9 +112,20 @@ def test_jitted_examples(tmp_path, monkeypatch):
     for name in ["quickstart.yaml", "quickstart_luminosity_function.csv"]:
         shutil.copy(os.path.join(EXAMPLES, name), tmp_path)
     with open(os.path.join(EXAMPLES, "simple-jax-tutorial.ipynb")) as f:
-        cells = [cell["source"] for cell in json.load(f)["cells"] if cell["cell_type"] == "code"]
+        cells = [cell for cell in json.load(f)["cells"] if cell["cell_type"] == "code"]
+    small = 'config_name = "realspace_paper_small_all"\nn_mocks = 3\n'  # the validation on a small setup
+    sources = [small if "parameters" in cell["metadata"].get("tags", []) else "".join(cell["source"])
+               for cell in cells]
+    assert small in sources  # the notebook has the cell to replace
     namespace = {}
-    for source in cells:
-        exec("".join(source), namespace)
+    for source in sources:
+        exec(source, namespace)
     plt.close("all")  # the notebook's figures
     assert bool(namespace["jnp"].all(namespace["mesh"] == namespace["simulate"](1)["intensity_mesh"]))
+    # the validation section: P_mocks[key] has one row per mock, in the model's k bins
+    P_mocks, model, k_mocks = namespace["P_mocks"], namespace["model"], namespace["k_mocks"]
+    assert sorted(P_mocks) == sorted(model) == sorted(t + m for t in ["intensity", "n_gal", "cross"]
+                                                      for m in ["_P0", "_P2"])
+    for key in P_mocks:
+        assert P_mocks[key].shape == (3, len(k_mocks)) and np.all(np.isfinite(P_mocks[key]))
+    np.testing.assert_allclose(namespace["k_model"], k_mocks, rtol=1e-12)
