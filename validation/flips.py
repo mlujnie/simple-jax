@@ -2,7 +2,9 @@
 
 Compiled (jax.jit, jax.vmap), XLA can round the float32 galaxy density
 delta_g of the JAX generator differently from the op-by-op run (at most
-3.0e-6 of 1 + delta_g at 64^3, tests/test_compiled_steps.py). Each cell's
+3.0e-6 of 1 + delta_g at 64^3 before lognormal_field.lognormal had its own
+jax.jit, #118; bit for bit since, on one x86-64 CPU with JAX 0.12.0.1, which
+is not guaranteed elsewhere; tests/test_compiled_steps.py). Each cell's
 Poisson count is drawn with the mean lam = nbar (1 + delta_g), in float64,
 so a cell's count can change, and then every later galaxy of the catalog
 takes another row's position (lognormal_catalog.padded_positions). flip_audit
@@ -21,8 +23,8 @@ delta_g alone:
 
 A grid with a mean of LAM_SPLIT or more is drawn with jax.random.poisson, a
 rejection sampler, whose count can change by more than one (seed 20 of
-realspace_paper_small_all at 64^3: one cell from 26 to 28, project files
-jitted-suite/pr-a/); only checks 0 and 1 apply there. A grid whose largest
+realspace_paper_small_all at 64^3 before #118: one cell from 26 to 28,
+project files jitted-suite/pr-a/); only checks 0 and 1 apply there. A grid whose largest
 mean lies below LAM_SPLIT in one run and not in the other would be drawn by
 the two samplers, so that almost every count could change; checks 0 and 1
 would still pass. It needs a largest mean within about 1e-5 (relative) of
@@ -32,8 +34,8 @@ happens).
 The compiled delta_g is that of the generator's first steps
 (lognormal_catalog.draw: gaussian_modes, gaussian_field, lognormal) under
 one jax.jit, on their own. They are not the whole compiled simulate, whose
-delta_g cannot be read out; at 64^3 they changed the counts of the same
-seeds (17, 20 and 50 of seeds 1-50) as jax.jit(draw_catalog) and
+delta_g cannot be read out; at 64^3 before #118 they changed the counts of
+the same seeds (17, 20 and 50 of seeds 1-50) as jax.jit(draw_catalog) and
 run_batch, five seeds per call (jitted-suite/pr-a/). So the audit explains
 the counts of its own jax.jit of these steps; a test that calls a difference
 of another compiled program (run_batch, jax.jit(simulate)) explained must

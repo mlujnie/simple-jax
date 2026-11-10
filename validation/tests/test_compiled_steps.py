@@ -34,14 +34,15 @@ A3  test_fields_compiled: delta_g, delta_m and the velocities of the
     by op, to TOL32 = 1e-5 of test_lognormal_field.py (relative to 1 + delta)
     and test_velocities.py (relative to the rms velocity). Measured, seeds
     1-5, rsd_full at 64^3 and 16^3: delta_g 3.0e-6, delta_m 7.5e-7,
-    velocities 1.1e-6. The Poisson mean of a cell is lam = nbar (1 + delta_g),
+    velocities 1.1e-6 before lognormal_field.lognormal had its own jax.jit
+    (#118); 0 (bit for bit) since. The Poisson mean of a cell is lam = nbar (1 + delta_g),
     so lam_jit / lam_op - 1 = (delta_g,jit - delta_g,op) / (1 + delta_g,op):
     the delta_g check is also the check of lam. The 50-seed statistics of
     the fields (test_grid_variance, test_lognormal_transform,
     test_lognormal_power) run on compiled draws in test_lognormal_field.py.
 A4  test_flip_audit, test_compiled_catalog: the "flip audit"
     (validation/flips.py) on realspace_paper_small_all at 64^3, seeds 17,
-    20 and 50 (whose compiled counts differ, see below) and 1-5: delta_g
+    20 and 50 (whose compiled counts differed before #118, see below) and 1-5: delta_g
     differs by no more than TOL32 (1 + delta_g), and every count that
     changes under jax.jit is explained by it; the CDF check runs on every
     grid drawn by inversion. The positions of jax.jit(draw_catalog) are those that
@@ -50,17 +51,22 @@ A4  test_flip_audit, test_compiled_catalog: the "flip audit"
     test_compiled_counts_statistics: the counts per bin of delta_g and the
     positions in their cells on a compiled draw, as test_lognormal_catalog.py.
 
-Measured (simple-jax 26a47de, JAX 0.12.0.1, Python 3.12, 4-core x86-64
-CPU; project files jitted-suite/pr-a/): under jax.jit one cell's count
-changes for seeds 17 (7 to 8), 20 (26 to 28) and 50 (3 to 4) of seeds
-1-50, and for no other seed. The same seeds change, by the same numbers of
-galaxies, under jax.jit(draw_catalog) and jax.jit(jax.vmap(draw_catalog))
-over five seeds, and in run_batch (project files
-jitted-validation/pr109-review/flips_64_out.txt). Seeds 20 and 50 have a
-mean of 500 or more (lognormal_catalog.LAM_SPLIT), so their counts are drawn
-by jax.random.poisson, where a count can change by more than one; 8 of seeds
-1-50 do. Another JAX version or platform can change other seeds; the audit
-must explain them all the same.
+Measured before lognormal_field.lognormal had its own jax.jit (simple-jax
+26a47de, JAX 0.12.0.1, Python 3.12, 4-core x86-64 CPU; project files
+jitted-suite/pr-a/): under jax.jit one cell's count changed for seeds 17
+(7 to 8), 20 (26 to 28) and 50 (3 to 4) of seeds 1-50, and for no other
+seed. The same seeds changed, by the same numbers of galaxies, under
+jax.jit(draw_catalog) and jax.jit(jax.vmap(draw_catalog)) over five seeds,
+and in run_batch (project files jitted-validation/pr109-review/
+flips_64_out.txt). Since #118 (main 21cca97) the fields and counts are bit
+for bit those of op by op on that CPU and no count of seeds 1-50 changes
+(project files jitted-suite/pr-a/after-118/), so the audit finds no changed
+cell there; it stays, with the same seeds, because another JAX version or
+platform can change counts again, and the audit must explain them all the
+same. Seeds 20 and 50 have a mean of 500 or more
+(lognormal_catalog.LAM_SPLIT), so their counts are drawn by
+jax.random.poisson, where a count can change by more than one; 8 of seeds
+1-50 do.
 """
 import functools
 
