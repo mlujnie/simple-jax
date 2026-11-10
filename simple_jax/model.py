@@ -19,7 +19,12 @@ k_bins (mean k of each bin), P_shot, S_bar (the Poisson and the pixel noise
 term, S_bar times the box volume) and n_modes.
 
 With do_model_shot_noise, the Poisson noise is instead that of random
-catalogs painted like the mock (model_shot_noise), as in SIMPLE. See
+catalogs painted like the mock (model_shot_noise), as in SIMPLE.
+
+With lognormal_P (real space only; not in SIMPLE), the signal uses the power
+spectrum P_LN that the lognormal generator gives on its grid in place of
+b^2 P_lin (simple_jax.pk_model.grid_lognormal_power). P_LN is a little below
+b^2 P_lin at high k, so this is the model to compare the mocks with. See
 docs/differences_from_simple.md for the differences from SIMPLE's class.
 """
 from functools import partial
@@ -28,8 +33,8 @@ import h5py
 import jax
 import numpy as np
 
-from simple_jax import (catalog, linear_power, mean_intensity, painting, pk_model,
-                        power_spectrum, smoothing)
+from simple_jax import (catalog, gaussian_power, linear_power, lognormal_field, mean_intensity,
+                        painting, pk_model, power_spectrum, smoothing)
 from simple_jax.simple_interface import LognormalIntensityMock
 
 import jax.numpy as jnp  # noqa: E402 (after simple_jax, which sets float64)
@@ -40,17 +45,18 @@ class Power_Spectrum_Model(LognormalIntensityMock):
     input_dict, as SIMPLE's class of the same name (see the module docstring).
     galaxy_mask and intensity_mask multiply obs_mask in the galaxy and the
     intensity map (None: ones). The model of each tracer is written to
-    out_filename (None: not written)."""
+    out_filename (None: not written). With lognormal_P the signal uses the
+    grid-lognormal P_LN in place of b^2 P_lin (real space only)."""
 
     def __init__(self, input_dict, do_model_shot_noise=None, out_filename=None,
-                 galaxy_mask=None, intensity_mask=None):
+                 galaxy_mask=None, intensity_mask=None, lognormal_P=False):
         LognormalIntensityMock.__init__(self, input_dict)
-        self.own_init(do_model_shot_noise, out_filename, galaxy_mask, intensity_mask)
+        self.own_init(do_model_shot_noise, out_filename, galaxy_mask, intensity_mask, lognormal_P)
 
     @classmethod
     def from_file(cls, filename, out_filename, catalog_filename=None, only_params=False,
                   only_meshes=("noise_mesh", "obs_mask"), do_model_shot_noise=None,
-                  galaxy_mask=None, intensity_mask=None):
+                  galaxy_mask=None, intensity_mask=None, lognormal_P=False):
         """The model of a mock saved with save_to_file (simple-jax's or
         SIMPLE's). It gets the mock's inputs, including obs_mask (always,
         unlike SIMPLE, which drops the mask if "obs_mask" is not in
@@ -58,18 +64,25 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         intensity_mesh, noise_mesh and n_gal_mesh that are in only_meshes
         (none with only_params). The model itself needs only the inputs."""
         mock = LognormalIntensityMock.from_file(filename, catalog_filename)
-        model = cls(mock.input_dict, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask)
+        model = cls(mock.input_dict, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask,
+                    lognormal_P)
         model.cat = mock.cat
         for mesh in ["intensity_mesh", "noise_mesh", "n_gal_mesh"]:
             if mesh in only_meshes and not only_params:
                 setattr(model, mesh, getattr(mock, mesh))
         return model
 
-    def own_init(self, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask):
+    def own_init(self, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask,
+                 lognormal_P=False):
         """Set the model's own inputs: the masks, the input P_lin(k) and, with
         RSD, the growth rate f(k), interpolated linearly in their tables (from
         input_pk_filename and f_growth_filename, or computed from the
-        cosmology as run_lognormal_simulation does if not given)."""
+        cosmology as run_lognormal_simulation does if not given), and whether
+        the signal uses P_LN (lognormal_P)."""
+        if lognormal_P and self.RSD:
+            raise ValueError("lognormal_P is the power spectrum of the lognormal field in real space; "
+                             "set RSD to False or lognormal_P to False")
+        self.lognormal_P, self.P_LN = lognormal_P, None  # P_LN is computed when first needed
         self.do_model_shot_noise, self.out_filename = do_model_shot_noise, out_filename
         # the Poisson noise of model_shot_noise, (Mpc/h)^3 on the rfft half grid
         self.im_shot_noise_model = self.ngal_shot_noise_model = self.cross_shot_noise_model = None
@@ -160,7 +173,10 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         # signal: P_m times D^2 (intensity), D (cross) or 1 (n_gal), D with the
         # sky subtraction factor for a sky-subtracted tracer, through the windows
         f = None if self.f_growth is None else self.f_growth(k)
-        P_m = pk_model.matter_power(self.Plin(k), mu, self.bias, f)
+        if self.lognormal_P:
+            P_m = self.grid_lognormal_power()
+        else:
+            P_m = pk_model.matter_power(self.Plin(k), mu, self.bias, f)
         D = pk_model.damping(k_par, k_perp, self.s_par, self.s_perp, self.tophat)
         base, sky = tracer.replace("sky_subtracted_", ""), None
         if base != tracer:
@@ -196,6 +212,24 @@ class Power_Spectrum_Model(LognormalIntensityMock):
             noise = pk_model.galaxy_noise(removed, W_g, n_bar)
             P_shot = jnp.mean(W_g**2 / n_bar[:, None, None])
         return signal + noise, P_shot, S_bar
+
+    def grid_lognormal_power(self):
+        """P_LN of the galaxies on the rfft half grid, (Mpc/h)^3, computed
+        once: the generator's P_G table (simple_jax.gaussian_power, from the
+        same input P(k) and bias as the mock) on its grid, through
+        pk_model.grid_lognormal_power. P_LN is the power spectrum of the
+        painted map only if the generator's grid is the mesh (cubic cells and
+        the same number of cells), so other grids are refused."""
+        if self.P_LN is None:
+            shape, box = lognormal_field.grid(self.box, max(self.N_mesh))
+            if shape != tuple(self.N_mesh) or not np.allclose(box, self.box):
+                raise ValueError(f"lognormal_P needs the generator's grid {shape} to be the mesh "
+                                 f"{tuple(self.N_mesh)}: cubic cells")
+            pk = self.mock.generator_inputs()[0]  # the input P(k) table, as the mock's
+            k_G, P_G = gaussian_power.gaussian_power_tables(*pk, self.bias)[1]
+            P_G_grid = lognormal_field.power_on_grid(k_G, P_G, shape, box)
+            self.P_LN = pk_model.grid_lognormal_power(P_G_grid, shape, box)
+        return self.P_LN
 
     def windows(self):
         """The windows of the intensity map (without I(z) / <I>) and of the

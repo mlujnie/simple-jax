@@ -11,6 +11,7 @@ sums in float64 (simple_jax.power_spectrum). For the fields divided
 by their mean (k in h/Mpc, lengths in Mpc/h, P in (Mpc/h)^3):
 
     P_m(k, mu)  = b^2 P_lin(k), or (b + f(k) mu^2)^2 P_lin(k) with RSD (Kaiser),
+                  or in real space optionally P_LN(k) (grid_lognormal_power),
     P_X(k)      = P_m(k) T_X(k), 0 in the modes the estimator removes,
     model_X(k)  = P_X convolved with the windows W_1 and W_2 of the two fields,
 
@@ -49,6 +50,7 @@ the caller, which has to compute them with the flux limit it uses
 (simple_jax.model uses the one derived from limit_ngal).
 """
 import jax
+import numpy as np
 
 from simple_jax import smoothing
 
@@ -71,6 +73,35 @@ def matter_power(P_lin, mu, bias, f=None):
     if f is None:
         return bias**2 * P_lin
     return (bias + f * mu**2)**2 * P_lin
+
+
+def grid_lognormal_power(P_G, shape, box):
+    """P_LN: the expected power spectrum (without shot noise) of the lognormal
+    field delta = exp(G - sigma^2/2) - 1 that the generator makes from a
+    Gaussian field G of power spectrum P_G on its grid, on the rfft half grid.
+    P_G is given on that half grid (0 at k = 0); shape is the grid's number
+    of cells along each axis and box its lengths.
+
+    The generator draws G only in the grid's Fourier modes, so G's
+    correlation function on the grid is
+
+        xi_G(r) = (1/V) sum_{k != 0} P_G(k) e^{ik.r}
+
+    and that of delta is exp(xi_G(r)) - 1 (Coles & Jones 1991, MNRAS 248, 1,
+    for a Gaussian G), whose Fourier transform is
+
+        P_LN(k) = V_c sum_r [exp(xi_G(r)) - 1] e^{-ik.r},
+
+    with V the box volume and V_c the cell volume. P_G is computed so that a
+    field in continuous space would have b^2 P_lin, but the grid lacks the
+    modes above the Nyquist frequency, so P_LN is a little below b^2 P_lin at
+    high k (e.g. 1 % at k = 0.9 h/Mpc on SIMPLE's tutorial grid of 128^3 cells
+    in 270.6 Mpc/h). The derivation is in the docstring of
+    validation/expectation.py, which computes the same independently."""
+    V, N_cells = float(np.prod(box)), int(np.prod(shape))
+    # irfftn includes 1/N_cells: xi_G = (1/V) sum_k P_G e^{ik.r}
+    xi_G = jnp.fft.irfftn(P_G, s=shape) * (N_cells / V)
+    return jnp.fft.rfftn(jnp.expm1(xi_G)).real * (V / N_cells)
 
 
 def damping(k_par, k_perp, s_par, s_perp, tophat=False):
