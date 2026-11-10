@@ -24,6 +24,16 @@ example says which one it uses.
   unit, default), and the luminosity function from the table
   [quickstart_luminosity_function.csv](quickstart_luminosity_function.csv).
 
+* [compiled_catalog.py](compiled_catalog.py) (`IntensityMock`): full
+  mocks compiled with `jax.jit` that keep the catalog. For seeds 1, 2 and 3
+  of `quickstart.yaml`, one compiled call makes the catalog
+  (`draw_catalog`) and the meshes and P(k) from it (`padded_run`), and
+  saves, in SIMPLE's HDF5 files, all galaxies with every column SIMPLE saves
+  (`compiled_catalog_seed<seed>.h5`), the inputs and meshes
+  (`compiled_catalog_seed<seed>_mock.h5`) and the P(k)
+  (`compiled_catalog_seed<seed>_pk.h5`):
+  `python examples/compiled_catalog.py`. About 10 s.
+
 ## Notebooks
 
 * [simple-jax-tutorial.ipynb](simple-jax-tutorial.ipynb) (`IntensityMock`):
@@ -34,8 +44,9 @@ example says which one it uses.
   seeds with `jax.vmap`, and the power spectrum of the saved mesh. Uses the
   setup of `quickstart.yaml`. About 40 s. Last, a validation: the mean of
   100 mocks in the SIMPLE paper's setup (validation config
-  `realspace_paper_all`, 311³ cells) against `Power_Spectrum_Model`, which
-  takes about 12 minutes and 7 GB of memory and needs the git checkout.
+  `realspace_paper_all`, 311³ cells) against the model of the grid-lognormal
+  P_LN (`Power_Spectrum_Model(..., lognormal_P=True)`), which
+  takes 12-15 minutes and 7 GB of memory and needs the git checkout.
 * [simple-interface-tutorial.ipynb](simple-interface-tutorial.ipynb)
   (`LognormalIntensityMock`): SIMPLE's tutorial notebook run with simple-jax's
   SIMPLE interface, for SIMPLE users. A mock made step by step with SIMPLE's

@@ -111,6 +111,19 @@ catalog columns with a unit (`Position`, `RSD_Position`, `Velocity`,
 `LognormalIntensityMock` turns those keys into astropy quantities; `k`
 and the P0, P2 stay numbers, in h/Mpc and in the units above.
 
+### The catalog of a compiled mock
+
+`simulate` and `run_batch` return no catalog. To keep it, compile
+`mock.draw_catalog(seed, rows)` and `mock.padded_run(cat, seed)` as one
+function: `padded_run` returns the catalog columns of the table above for
+all rows, then the maps and the P(k). The first `N` rows are the galaxies;
+the rows after them are copies of the last galaxy with no weight in the
+maps, so keep `[:N]`. [examples/compiled_catalog.py](../examples/compiled_catalog.py)
+does this and saves, per seed, all galaxies with every column
+(`simple_jax.files.save_galaxy_catalog`), the inputs and meshes
+(`save_to_file`) and the P(k) (`save_power_spectra`) in SIMPLE's file
+formats.
+
 ## What P0 and P2 are
 
 The power spectra are in the units of the SIMPLE paper (its Figs. 3 and

@@ -8,14 +8,19 @@ run in SIMPLE's Python (Python 3.8, named by SIMPLE_PYTHON):
     python -m validation.simple_files load <name> <mock.h5> <catalog.h5> <out.npz>
         SIMPLE's from_file of a file of simple_jax.files.save_to_file, and
         in <out.npz>: its P(k) (k, <tracer>_P0, _P2), mean_intensity, the
-        expected n_gal per slice, and the inputs of the config whose
-        attribute differs from that of SIMPLE made from the config ("differ")
+        expected n_gal per slice, seed_lognormal, the inputs of the config
+        whose attribute differs from that of SIMPLE made from the config
+        ("differ"), and the catalog columns as "cat_<column>", positions in
+        SIMPLE's Mpc/h (<catalog.h5> "none": no catalog). <name> may be a
+        small run (name + SMALL), whose mesh inputs are next to <mock.h5>
 
 Nothing is drawn at random. Needs SIMPLE, not JAX.
 """
+import os
 import sys
 
 import astropy.units as u
+import h5py
 import numpy as np
 
 from validation.backends import I_UNIT, SKY_TRACERS, TRACERS, intensity_unit
@@ -29,10 +34,44 @@ from validation.tests.test_injection import load_injection
 # mesh itself is still the stored one)
 PROBABILISTIC = "detected_min_flux_mesh_probabilistic"
 SCALAR_NOISE = "realspace_paper_small_all_scalar_noise"
+# the small (16^3) version of a run, for the compiled mocks of test_files.py,
+# and the one config without noise and smoothing that is not an injection run
+SMALL = "_16"
+UNSMOOTHED = "realspace_unsmoothed"
 
 
-def run_config(name):
-    """The config of an injection run, PROBABILISTIC or SCALAR_NOISE."""
+def small_config(config, folder):
+    """The config on 16^3 cells in a 128 Mpc/h box (the same 8 Mpc/h cells
+    as the 64^3 configs in 512 Mpc/h), with every input form kept: a mask,
+    min_flux or sigma_noise mesh (an HDF5 file of 64^3 cells) is replaced by
+    every 4th cell of it along each axis, written to an HDF5 file of the same
+    layout in `folder`, which both codes then read. The k bins are one
+    fundamental mode k_f = 2 pi / (128 Mpc/h) wide, with edges at
+    (m + 1/2) k_f for m = 0, ..., 8 (up to past k_N = 8 k_f), so that no
+    edge lies on a shell |k| = sqrt(integer) k_f, as in test_estimator.py: with
+    SIMPLE's default bins (edges at m k_f) rounding decides the bin of the
+    modes on an edge, and SIMPLE's mean k of the loaded meshes differed from
+    the JAX run's by up to 4e-3 in two bins (seed 3)."""
+    k_f = 2 * np.pi / 128  # h/Mpc
+    small = dict(config, box_size="np.array([128, 128, 128]) * u.Mpc / cosmo.h", N_mesh=[16, 16, 16],
+                 kmin=0.5 * k_f, kmax=8.5 * k_f, nkbin=8)
+    for key, dataset in [("obs_mask", "mask"), ("min_flux", "min_flux"), ("sigma_noise", "sigma_noise")]:
+        value = config.get(key)
+        if isinstance(value, str) and value.endswith(".h5"):
+            small[key] = os.path.join(str(folder), key + "_16.h5")
+            with h5py.File(value, "r") as f, h5py.File(small[key], "w") as g:
+                g[dataset] = f[dataset][::4, ::4, ::4]
+                g[dataset].attrs.update(f[dataset].attrs)  # the unit
+    return small
+
+
+def run_config(name, folder=None):
+    """The config of an injection run, PROBABILISTIC or SCALAR_NOISE, or, for
+    a name ending in SMALL (and "realspace_unsmoothed" + SMALL), its small
+    version (small_config), whose mesh inputs are written to `folder`."""
+    if name.endswith(SMALL):
+        base = name[:-len(SMALL)]
+        return small_config(load_config(base) if base == UNSMOOTHED else run_config(base), folder)
     if name == PROBABILISTIC:
         selection_function = load_config("realspace_probabilistic")["selection_function"]
         return dict(injection_config("detected_min_flux_mesh"), selection_function=selection_function)
@@ -74,7 +113,9 @@ def loaded_mock(name, filename, catalog_filename, out):
     """SIMPLE's from_file of `filename`; writes what the module docstring says to `out`."""
     from simple.simple import LognormalIntensityMock
 
-    config = dict(run_config(name), seed_lognormal=0)
+    # a small run's mesh inputs are next to the file (test_files.py writes them there)
+    config = dict(run_config(name, os.path.dirname(filename)), seed_lognormal=0)
+    catalog_filename = None if catalog_filename == "none" else catalog_filename
     lim = LognormalIntensityMock.from_file(filename, catalog_filename=catalog_filename)
     ref = LognormalIntensityMock(config)
     differ = []
@@ -98,9 +139,14 @@ def loaded_mock(name, filename, catalog_filename, out):
         differ.append("obs_mask")
 
     unit = intensity_unit(config)
-    results = {"differ": np.array(differ, dtype=str),
+    results = {"differ": np.array(differ, dtype=str), "seed_lognormal": lim.seed_lognormal,
                "mean_intensity": lim.mean_intensity.to_value(unit),
                "n_gal_per_slice": lim.mean_ngal_per_redshift_mesh.to_value(u.Mpc**-3)[:, 0, 0]}
+    if catalog_filename is not None:  # the catalog columns, positions in SIMPLE's Mpc/h
+        units = dict(Position=lim.Mpch, RSD_Position=lim.Mpch, Velocity=u.km / u.s,
+                     luminosity=u.erg / u.s, flux=u.erg / u.s / u.cm**2)
+        for key, value in lim.cat.items():
+            results["cat_" + key] = value.to_value(units[key]) if key in units else np.asarray(value)
     for tracer in TRACERS + SKY_TRACERS:
         if lim.run_pk[tracer]:
             k, P0, P2 = lim.Pk_multipoles(tracer=tracer)

@@ -14,9 +14,23 @@ nothing is drawn except the detections with a detection probability (seed 7).
   loading share their units, it also checks the written units and values against
   SIMPLE's (a unit wrong in both directions would come back right), the
   flux limit written as min_flux, and the P(k) file's unit attribute.
+  Also on the compiled run (jax.jit(padded_run)) of CATALOG_RUNS, whose
+  catalog columns, meshes and P(k) come back the same way (the P(k) of the
+  loaded meshes to 1e-6 of the largest P0, see assert_saved_pk).
+* test_compiled_round_trip (JAX, runs in CI): the compiled mocks of
+  seeds 3 and 5 (jax.jit(simulate), and run_batch on config 3) of 16^3
+  versions of these runs and of realspace_unsmoothed (SMALL_RUNS,
+  validation.simple_files.small_config), each saved with its seed, come
+  back with that seed: the meshes and mean intensity exactly, in SIMPLE's
+  units, no noise mesh without noise, and the saved P(k) exactly and from
+  the loaded meshes to 1e-6 of the largest P0. About 15 s per run (most of
+  it compiling), 35 s for config 3; jax.jit(simulate) and not run_batch on
+  the other runs, since run_batch compiles in about 16 s per run and jit
+  in 7 s.
 * test_partial_results (JAX, runs in CI): a partial run's results (only the
   intensity mesh) and a seed, as examples/partial_run.py saves them,
-  come back with that seed.
+  come back with that seed; test_partial_results_vmap: the same for the
+  example's compiled partial run under jax.vmap over two seeds.
 * test_nan_is_refused (JAX, runs in CI): results with one NaN in a mesh,
   the mean intensity, a catalog column or a P(k) make save_to_file,
   save_galaxy_catalog and save_power_spectra raise a ValueError naming the
@@ -33,7 +47,16 @@ nothing is drawn except the detections with a detection probability (seed 7).
   the stored SIMPLE P(k), to MESH_RTOL of test_injection.py: the two codes'
   FFTs and meshes differ by float32 rounding, and SIMPLE writes its units
   with 6 digits (test_save_load.py: P(k) 5.4e-6 off after its own round trip).
+  test_simple_reads_jax_file also checks the catalog SIMPLE reads, every
+  column exactly but the positions (5e-6, SIMPLE's Mpc/h), and runs on the
+  compiled CATALOG_RUNS too; test_simple_reads_compiled_file does the same
+  without a catalog on the compiled mocks of test_compiled_round_trip
+  (seed 3, jax.jit(simulate)), and checks the seed SIMPLE reads.
+  test_jax_reads_simple_file fails on simple-jax main 26a47de with
+  KeyError 'z_mid' (the settings moved to lim.mock in simple-jax #92);
+  not fixed here.
 """
+import importlib.util
 import os
 import subprocess
 
@@ -43,7 +66,7 @@ import numpy as np
 import pytest
 
 from validation import backends
-from validation.simple_files import PROBABILISTIC, SCALAR_NOISE, run_config
+from validation.simple_files import PROBABILISTIC, SCALAR_NOISE, SMALL, UNSMOOTHED, run_config
 from validation.tests.test_injection import MESH_RTOL, assert_close, load_injection
 
 pytestmark = pytest.mark.fast
@@ -64,24 +87,43 @@ NU_RUN = "detected_nu_restframe"
 # independently of simple_jax.files; Position in Mpc (SIMPLE: Mpc/h as a scaled unit)
 SIMPLE_UNITS = {"n_gal_mesh": u.Mpc**-3, "Position": u.Mpc, "RSD_Position": u.Mpc,
                 "Velocity": u.km / u.s, "luminosity": u.erg / u.s, "flux": u.erg / u.s / u.cm**2}
+# the compiled mocks (jax.jit(simulate), run_batch) of 16^3 versions of all these
+# runs and of realspace_unsmoothed (no noise, no smoothing), seeds 3 and 5
+# (validation.simple_files.small_config)
+SMALL_RUNS = [name + SMALL for name in RUNS + NEW_RUNS + [NU_RUN, UNSMOOTHED]]
+SEEDS = [3, 5]
+# runs whose catalog is also made by a compiled padded_run: all columns but
+# RSD_indices; with RSD; with detections drawn under jit
+CATALOG_RUNS = [RUNS[0], "detected_min_flux_mesh_rsd", PROBABILISTIC]
 
 
-def jax_run(name):
-    """The JAX mock of the run and its results on the stored catalog."""
+def jax_run(name, compiled=False):
+    """The JAX mock of the run and its results on the stored catalog, op by
+    op (run_from_catalog) or, if `compiled`, by jax.jit(padded_run) on the
+    padded catalog, of which the first N rows are the catalog's galaxies."""
     interface = pytest.importorskip("simple_jax.simple_interface")  # skips the test if JAX is not installed
     catalog, _ = load_injection()
     config = run_config(name)
     lim = interface.LognormalIntensityMock(config)
     noise = catalog["noise_mesh"] if config.get("sigma_noise") is not None else None
-    results = lim.run_from_catalog(catalog["Position"], catalog["luminosity"], noise, seed=7,
-                                   velocity=catalog["Velocity"])
-    return lim, {key: np.asarray(value) for key, value in results.items()}
+    if not compiled:
+        results = lim.run_from_catalog(catalog["Position"], catalog["luminosity"], noise, seed=7,
+                                       velocity=catalog["Velocity"])
+        return lim, {key: np.asarray(value) for key, value in results.items()}
+    import jax
+    keys = ["Position", "Velocity", "luminosity"]
+    padded = lim.mock.padded({key: catalog[key] for key in keys}, keys)
+    columns, maps, P = jax.jit(lim.mock.padded_run)(padded, 7, noise)
+    N = len(catalog["Position"])
+    return lim, {key: np.asarray(value)[:N] for key, value in columns.items()} | \
+        {key: np.asarray(value) for key, value in (maps | P).items()}
 
 
-@pytest.mark.parametrize("name", RUNS + NEW_RUNS + [NU_RUN])
-def test_round_trip(name, tmp_path):
+@pytest.mark.parametrize("name, compiled", [(name, False) for name in RUNS + NEW_RUNS + [NU_RUN]] +
+                         [(name, True) for name in CATALOG_RUNS])
+def test_round_trip(name, compiled, tmp_path):
     files = pytest.importorskip("simple_jax.files")
-    lim, results = jax_run(name)
+    lim, results = jax_run(name, compiled)
     files.save_to_file(lim, results, tmp_path / "mock.h5", catalog_filename=tmp_path / "catalog.h5")
     files.save_power_spectra(lim, results, tmp_path / "pk.h5")
     new, loaded = files.from_file(tmp_path / "mock.h5", catalog_filename=tmp_path / "catalog.h5")
@@ -100,18 +142,8 @@ def test_round_trip(name, tmp_path):
 
     # the units written, as SIMPLE's; the flux limit (also from limit_ngal) and sigma
     # as text if they are one number, since SIMPLE cannot read a dataset with one value
-    unit = backends.intensity_unit(run_config(name))  # SIMPLE's map unit
-    unit = u.Jy / u.sr if unit == backends.I_NU_UNIT else unit  # simple-jax's I_nu maps are in Jy/sr
-    map_unit = {key: unit for key in ["intensity_mesh", "noise_mesh", "mean_intensity"]}
-    with h5py.File(tmp_path / "mock.h5", "r") as f, h5py.File(tmp_path / "catalog.h5", "r") as g:
-        for key, unit in dict(SIMPLE_UNITS, **map_unit).items():
-            for h in [f, g]:
-                if key in h:
-                    # the unit, and the values in it: the results' units are those of
-                    # simple_jax.mock, positions in Mpc/h, so 1/h times them in Mpc
-                    assert u.Unit(h[key].attrs["unit"]) == unit, key
-                    factor = 1 / lim.astropy_cosmo.h if "Position" in key else 1
-                    np.testing.assert_allclose(h[key][()], results[key] * factor, rtol=1e-15, err_msg=key)
+    assert_simple_units(lim, run_config(name), results, [tmp_path / "mock.h5", tmp_path / "catalog.h5"])
+    with h5py.File(tmp_path / "mock.h5", "r") as f:
         if lim.S_lim is not None:
             np.testing.assert_allclose(u.Quantity(f.attrs["min_flux"]).to_value(files.FLUX_UNIT),
                                        lim.S_lim, rtol=1e-15)
@@ -129,24 +161,59 @@ def test_round_trip(name, tmp_path):
     assert new.astropy_cosmo.is_equivalent(lim.astropy_cosmo)
 
     # and so the same P(k) from the loaded meshes, and the saved P(k)
+    assert_saved_pk(new, loaded, results, tmp_path / "pk.h5", compiled)
+
+
+def assert_simple_units(mock, config, results, filenames):
+    """The meshes and catalog columns in the files have SIMPLE's units, and
+    the results' values in them: the results' units are those of
+    simple_jax.mock, positions in Mpc/h, so 1/h times them in Mpc."""
+    unit = backends.intensity_unit(config)  # SIMPLE's map unit
+    unit = u.Jy / u.sr if unit == backends.I_NU_UNIT else unit  # simple-jax's I_nu maps are in Jy/sr
+    map_unit = {key: unit for key in ["intensity_mesh", "noise_mesh", "mean_intensity"]}
+    for filename in filenames:
+        with h5py.File(filename, "r") as h:
+            for key, unit in dict(SIMPLE_UNITS, **map_unit).items():
+                if key in h:
+                    assert u.Unit(h[key].attrs["unit"]) == unit, key
+                    factor = 1 / mock.astropy_cosmo.h if "Position" in key else 1
+                    np.testing.assert_allclose(h[key][()], results[key] * factor, rtol=1e-15, err_msg=key)
+
+
+def assert_saved_pk(new, loaded, results, filename, compiled=False):
+    """The P(k) file holds k, P0 and P2 of every tracer of the results
+    exactly, with SIMPLE's unit attribute, and the loaded mock `new` gives
+    them from the `loaded` meshes: op by op to 1e-12 of each multipole's
+    largest |value| (rounding in the FFT), and for compiled results to 1e-6
+    of the tracer's largest |P0|, the tolerance of test_batch.py between
+    compiled and op-by-op P(k) (jit may sum the float32 FFTs and bins in
+    another order; measured at most 1.6e-7 in test_compiled_round_trip and
+    0 in the compiled test_round_trip, k identical; simple-jax 26a47de,
+    JAX 0.12.0.1, x86-64 CPU; project files jitted-suite/pr-d/)."""
     P = new.multipoles(loaded["intensity_mesh"], loaded["n_gal_mesh"], loaded.get("noise_mesh", 0.0))
-    saved = files.read_power_spectra(tmp_path / "pk.h5")
-    assert sorted(saved) == sorted(lim.tracers)
+    saved = pytest.importorskip("simple_jax.files").read_power_spectra(filename)
+    assert sorted(saved) == sorted(new.tracers)
     # the unit attribute, as SIMPLE's Pk_multipoles: (Mpc/h)^3 times I^2, I or 1
-    I = results["mean_intensity"] * lim.unit
-    Mpch3 = (u.Mpc / lim.astropy_cosmo.h)**3
-    with h5py.File(tmp_path / "pk.h5", "r") as f:
-        for tracer in lim.tracers:
+    I = results["mean_intensity"] * new.unit
+    Mpch3 = (u.Mpc / new.astropy_cosmo.h)**3
+    with h5py.File(filename, "r") as f:
+        for tracer in new.tracers:
             expected = Mpch3 * {"intensity": I**2, "sky_subtracted_intensity": I**2, "cross": I,
                                 "sky_subtracted_cross": I, "n_gal": 1}[tracer]
             for key in ["monopole", "quadrupole"]:
                 written = u.Quantity(f[tracer][key].attrs["unit"])
                 np.testing.assert_allclose(written.to_value(expected.unit), expected.value,
                                            rtol=1e-12, err_msg=tracer)
-    for tracer in lim.tracers:
+    for tracer in new.tracers:
         for (key, saved_value) in zip(["k", tracer + "_P0", tracer + "_P2"], saved[tracer]):
             np.testing.assert_array_equal(saved_value, results[key], key)
-            assert_close(np.asarray(P[key]), results[key], 1e-12, key)
+        if compiled:
+            from validation.tests.test_batch import assert_close as assert_batch_close
+            keys = ["k", tracer + "_P0", tracer + "_P2"]
+            assert_batch_close({key: np.asarray(P[key]) for key in keys}, results, rtol=1e-6)
+        else:
+            for key in ["k", tracer + "_P0", tracer + "_P2"]:
+                assert_close(np.asarray(P[key]), results[key], 1e-12, key)
 
 
 def test_partial_results(tmp_path):
@@ -161,6 +228,70 @@ def test_partial_results(tmp_path):
     np.testing.assert_array_equal(loaded["intensity_mesh"], results["intensity_mesh"])
     with h5py.File(tmp_path / "mock.h5", "r") as f:
         assert "mean_intensity" not in f and u.Unit(f["intensity_mesh"].attrs["unit"]) == lim.unit
+
+
+@pytest.mark.parametrize("name", SMALL_RUNS)
+def test_compiled_round_trip(name, tmp_path):
+    """The compiled mocks of seeds 3 and 5 (jax.jit(simulate); for config 3
+    also run_batch), each saved with its seed as examples/quickstart.py
+    does, load back with that seed, the meshes and mean intensity exactly,
+    in SIMPLE's units, no noise mesh without noise, and the P(k) as in
+    test_round_trip."""
+    files = pytest.importorskip("simple_jax.files")
+    import jax
+    from simple_jax.mock import IntensityMock
+    config = run_config(name, tmp_path)  # writes the small mesh inputs to tmp_path
+    mock = IntensityMock(config)
+    runs = {"jit": [jax.jit(mock.simulate)(seed) for seed in SEEDS]}
+    if name == RUNS[0] + SMALL:  # run_batch on config 3 only: it compiles in about 16 s, jit in 7 s
+        batch = mock.run_batch(SEEDS)
+        runs["batch"] = [{key: value[i] for key, value in batch.items()} for i in range(len(SEEDS))]
+    keys = ["intensity_mesh", "n_gal_mesh", "mean_intensity"] + (["noise_mesh"] if mock.sigma_noise is not None
+                                                                  else [])
+    for path, mocks in runs.items():
+        mocks = [{key: np.asarray(value) for key, value in results.items()} for results in mocks]
+        for seed, results in zip(SEEDS, mocks):  # each mock with its seed
+            files.save_to_file(mock, results, tmp_path / f"{path}_seed{seed}.h5", seed=seed)
+            files.save_power_spectra(mock, results, tmp_path / f"{path}_seed{seed}_pk.h5")
+        for seed, results in zip(SEEDS, mocks):
+            new, loaded = files.from_file(tmp_path / f"{path}_seed{seed}.h5")
+            assert new.seed_lognormal == seed, path
+            assert sorted(loaded) == sorted(keys), path  # no noise mesh without noise
+            for key in keys:
+                np.testing.assert_array_equal(loaded[key], results[key], err_msg=f"{path} {key}")
+            assert_simple_units(mock, config, results, [tmp_path / f"{path}_seed{seed}.h5"])
+            assert_saved_pk(new, loaded, results, tmp_path / f"{path}_seed{seed}_pk.h5", compiled=True)
+
+
+def test_partial_results_vmap(tmp_path):
+    """examples/partial_run.py's compiled partial run (catalog and intensity
+    mesh) under jax.vmap over seeds 3 and 5, on test_batch.py's 16^3 rsd
+    mock: each mesh saved with its seed loads back with that seed, exactly,
+    and is the mesh of the example's jitted function for that seed alone.
+    That last check holds bit for bit only where no Poisson count flips
+    between the vmap and the single-seed program (simple_jax.mock
+    IntensityMock.simulate); measured: identical for seeds 3, 5 and
+    2^32 - 1 on the 16^3 rsd and probabilistic mocks (simple-jax 26a47de,
+    JAX 0.12.0.1, x86-64 CPU)."""
+    files = pytest.importorskip("simple_jax.files")
+    import jax
+    from validation.tests.test_batch import small_mock
+    spec = importlib.util.spec_from_file_location(
+        "partial_run", os.path.join(backends.REPOSITORY_DIR, "examples", "partial_run.py"))
+    example = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(example)
+    mock = small_mock("rsd")
+    intensity_mesh = example.intensity_mesh_function(mock)  # jitted, seed -> mesh
+    meshes = np.asarray(jax.vmap(intensity_mesh)(np.array(SEEDS)))
+    assert np.all(np.isfinite(meshes))
+    for seed, mesh in zip(SEEDS, meshes):  # each seed's mesh, as with that seed alone
+        np.testing.assert_array_equal(mesh, intensity_mesh(seed))
+    for seed, mesh in zip(SEEDS, meshes):
+        files.save_to_file(mock, {"intensity_mesh": mesh}, tmp_path / f"intensity_mesh_seed{seed}.h5", seed=seed)
+    for seed, mesh in zip(SEEDS, meshes):
+        new, loaded = files.from_file(tmp_path / f"intensity_mesh_seed{seed}.h5")
+        assert new.seed_lognormal == seed and list(loaded) == ["intensity_mesh"]
+        np.testing.assert_array_equal(loaded["intensity_mesh"], mesh)
 
 
 def test_nan_is_refused(tmp_path):
@@ -220,26 +351,58 @@ def test_compiled_overflow_is_refused(tmp_path):
 
 
 def simple_python(*args):
-    """Run validation.simple_files with these arguments in SIMPLE's Python."""
+    """Run validation.simple_files with these arguments in SIMPLE's Python
+    (with none, only skip the test if SIMPLE_PYTHON is not set)."""
     if "SIMPLE_PYTHON" not in os.environ:
         pytest.skip("set SIMPLE_PYTHON to a Python with SIMPLE")
+    if not args:
+        return
     subprocess.run([os.environ["SIMPLE_PYTHON"], "-m", "validation.simple_files"] + [str(a) for a in args],
                    check=True, cwd=backends.REPOSITORY_DIR)
 
 
-@pytest.mark.parametrize("name", RUNS + NEW_RUNS)
-def test_simple_reads_jax_file(name, tmp_path):
+@pytest.mark.parametrize("name, compiled", [(name, False) for name in RUNS + NEW_RUNS] +
+                         [(name, True) for name in CATALOG_RUNS])
+def test_simple_reads_jax_file(name, compiled, tmp_path):
     files = pytest.importorskip("simple_jax.files")
-    lim, results = jax_run(name)
+    simple_python()  # skips the test without SIMPLE before the JAX run
+    lim, results = jax_run(name, compiled)
     files.save_to_file(lim, results, tmp_path / "mock.h5", catalog_filename=tmp_path / "catalog.h5")
     simple_python("load", name, tmp_path / "mock.h5", tmp_path / "catalog.h5", tmp_path / "out.npz")
     simple = dict(np.load(tmp_path / "out.npz"))
 
-    # SIMPLE gets the config's inputs (selection_function too), the same means
-    # and the same P(k) of the same meshes as the JAX run
+    # SIMPLE gets the catalog: every column, in SIMPLE's units (positions via its
+    # Mpc/h, written with 6 digits, see the module docstring), and
+    for key in [key for key in files.CATALOG_KEYS if key in results]:
+        assert_close(simple.pop("cat_" + key), results[key], 5e-6 if "Position" in key else 0.0, key)
+    assert_simple_agrees(simple, lim, results)
+
+
+@pytest.mark.parametrize("name", [name for name in SMALL_RUNS if name != NU_RUN + SMALL])
+def test_simple_reads_compiled_file(name, tmp_path):
+    """SIMPLE loads the file of a jax.jit(simulate) mock of seed 3 of the
+    16^3 runs of test_compiled_round_trip (but the I_nu one, see NU_RUN)."""
+    files = pytest.importorskip("simple_jax.files")
+    simple_python()  # skips the test without SIMPLE before the JAX run
+    import jax
+    from simple_jax.mock import IntensityMock
+    mock = IntensityMock(run_config(name, tmp_path))  # the small mesh inputs next to the mock file
+    results = {key: np.asarray(value) for key, value in jax.jit(mock.simulate)(SEEDS[0]).items()}
+    files.save_to_file(mock, results, tmp_path / "mock.h5", seed=SEEDS[0])
+    simple_python("load", name, tmp_path / "mock.h5", "none", tmp_path / "out.npz")
+    simple = dict(np.load(tmp_path / "out.npz"))
+    assert simple.pop("seed_lognormal") == SEEDS[0]
+    assert_simple_agrees(simple, mock, results)
+
+
+def assert_simple_agrees(simple, mock, results):
+    """What SIMPLE made of the loaded file (validation.simple_files load): the
+    config's inputs (selection_function too), the same means and the same
+    P(k) of the same meshes as the JAX results."""
+    simple.pop("seed_lognormal", None)
     assert list(simple.pop("differ")) == []
     np.testing.assert_allclose(simple.pop("mean_intensity"), results["mean_intensity"], rtol=1e-7)
-    n_bar = np.asarray(lim.means(results["intensity_mesh"])[1])
+    n_bar = np.asarray(mock.means(results["intensity_mesh"])[1])
     np.testing.assert_allclose(simple.pop("n_gal_per_slice"), n_bar, rtol=1e-7)
     assert sorted(simple) == sorted(key for key in results if key == "k" or key[-3:] in ["_P0", "_P2"])
     for key in simple:
@@ -261,15 +424,16 @@ def test_jax_reads_simple_file(name, tmp_path):
         expected = stored[key] if key in stored else catalog[key]
         assert_close(loaded[key], expected, 5e-6, key)
 
-    # the mock's inputs: those it needs to make the meshes, means and P(k)
+    # the mock's inputs: those it needs to make the meshes, means and P(k);
+    # they are settings of the pipeline lim.mock (simple_jax.mock.IntensityMock)
     for key in ["z_mid", "single_redshift", "RSD", "N_mesh", "mask", "S_lim", "S_lim_table",
                 "S_lim_mesh", "galaxy_selection", "lambda_0", "nu_0", "brightness_temperature",
                 "tophat", "sigma_noise", "tracers", "kmin", "kmax", "nkbin"]:
         # S_lim from limit_ngal depends on the luminosity function, which
         # SIMPLE saves evaluated on its own luminosities: 1.1e-8 off
-        assert_same(vars(new)[key], vars(lim)[key], key, rtol=1e-7 if key == "S_lim" else 1e-12)
+        assert_same(vars(new.mock)[key], vars(lim.mock)[key], key, rtol=1e-7 if key == "S_lim" else 1e-12)
     for key in ["box", "s_par", "s_perp", "sky_R"]:  # via Mpc/h, written with 6 digits by SIMPLE
-        assert_same(vars(new)[key], vars(lim)[key], key, rtol=5e-6)
+        assert_same(vars(new.mock)[key], vars(lim.mock)[key], key, rtol=5e-6)
 
     # and the stored P(k) from the loaded meshes
     P = new.multipoles(loaded["intensity_mesh"], loaded["n_gal_mesh"], loaded.get("noise_mesh", 0.0))
