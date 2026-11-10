@@ -19,9 +19,8 @@ repository. How pull requests are reviewed is in `REVIEW.md`.
   details you have checked. Mark anything uncertain, inferred or unverified
   as such.
 * NEVER use phrases like "this becomes" or "for consistency" to skip steps.
-  Either show the calculation or say "I don't know." This holds for
-  derivations, code comments, docs, PR descriptions, reviews and chat
-  replies.
+  Either show the calculation or say "I don't know." This holds everywhere,
+  not only in code and docs.
 * Keep the code as simple and short as possible, and comment what it does,
   so that a reader can follow every step.
 * Python versions. The JAX code targets a recent Python with numpy 2. The
