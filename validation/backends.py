@@ -271,9 +271,9 @@ def run_compiled(config, seeds, pipeline, generator="jax"):
     PER_CALL seeds at a time. The JAX generator runs inside the compiled
     function, so generator must be "jax". Of each call only these numbers
     are kept, not the meshes (at 311^3 each mesh takes 120 MB per seed).
-    Compiled, a seed can give another catalog than op by op (see
-    IntensityMock.simulate), so the numbers can differ from run_jax's for
-    the same seed. Needs JAX."""
+    Compiled, a seed is not guaranteed to give the same catalog as op by op
+    (see IntensityMock.simulate), so the numbers can differ from run_jax's
+    for the same seed. Needs JAX."""
     import jax
     from simple_jax import catalog, gaussian_power, lognormal_catalog
     from simple_jax.mock import IntensityMock

@@ -14,7 +14,8 @@ on SIMPLE-JAX. Two switches choose the code:
   with `--generator jax`): `jit` calls `jax.jit(IntensityMock.simulate)` for
   one seed at a time, `batch` calls `IntensityMock.run_batch` with five seeds
   at a time (`run_compiled` in `validation/backends.py`). Compiled, a seed
-  can give another catalog than op by op (a Poisson count can flip, see
+  is not guaranteed to give the same catalog as op by op (on another
+  platform or JAX version a Poisson count can flip, see
   `IntensityMock.simulate`), so these switches test the statistics of the
   compiled mocks themselves.
 * `--generator`: the code that makes the lognormal galaxy catalog.

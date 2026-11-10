@@ -16,13 +16,14 @@ test_batch.py (run_batch against simulate), where they are explained:
 compiled, XLA may round or sum in another order (measured here, simple-jax
 26a47de + this branch, JAX 0.12.0.1, x86-64 CPU: mean_intensity 1 ulp,
 at most 1.8e-16 of itself, apart in four configs; project files
-jitted-suite/pr-c/). Compiled, a seed does not always give the same
-catalog (a Poisson count can flip, see IntensityMock.simulate), but at the
-16^3 cells used here none of the seeds below flips (measured), so the
+jitted-suite/pr-c/). Compiled, a seed is not guaranteed to give the
+same catalog (a Poisson count can flip, see IntensityMock.simulate), but at
+the 16^3 cells used here none of the seeds below flips (measured), so the
 counts are compared exactly. test_run_gives_one_seed: backends.run, which
 test_seeds.py calls, gives the ensemble's entry of its seed, with the same
 tolerances (a batch of one and a batch of two are compiled separately:
-P0 1 ulp apart measured).
+P0 1 ulp apart measured), also when the first guess of catalog rows is too
+small and the compiled function runs again with rows for all galaxies.
 
 The configs are small versions of the ten statistical configs and
 generator_only (small_config): 16^3 cells in a 128 Mpc/h box, about 56,000
@@ -105,10 +106,15 @@ def test_compiled_ensemble_is_op_by_op(pipeline, op_by_op, monkeypatch):  # pipe
 
 
 @pytest.mark.statistical
-def test_run_gives_one_seed(pipeline):
-    # backends.run, which test_seeds.py calls, gives the ensemble's entry of its seed
+def test_run_gives_one_seed(pipeline, monkeypatch):
+    # backends.run, which test_seeds.py calls, gives the ensemble's entry of its
+    # seed, here with too few catalog rows at first (about 56,000 galaxies), so
+    # that it runs again with rows for all (see lognormal_catalog.catalog_rows)
+    from simple_jax import lognormal_catalog
+
     config = small_config("realspace_unsmoothed")
     ensemble = run_ensemble(config, [1, 2], pipeline, "jax")
+    monkeypatch.setattr(lognormal_catalog, "catalog_rows", lambda N_gal: 1024)
     assert_same(backends.run(config, 2, pipeline, "jax"), {key: value[1] for key, value in ensemble.items()},
                 "realspace_unsmoothed")
 
