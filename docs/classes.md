@@ -47,13 +47,19 @@ numpy and astropy, keeps it, and pads the catalog again for the next step
 `jax.jit(mock.simulate)` compiles it into one program: 1.8 s per mock
 against 5.7 s for `run(save_results=False)` at 64³ cells (simple-jax
 dd9aafe, `rsd_full` without its mask, sigma_noise a number, 4-core CPU,
-median of 3 calls after the first; project files `mock-split/`). For the same seed, `simulate` gives exactly the maps
+median of 3 calls after the first; project files `mock-split/`). For the same seed, `simulate` called op by op gives exactly the maps
 and P(k) of `run_from_catalog` on `run_lognormal_simulation`'s catalog
 (`test_batch.py`). `run()` makes the same catalog and gives the same P(k)
 to float32 rounding: it keeps the drawn noise mesh in the map unit, as
 float32, and divides it by I_mean once more (on `rsd_full`, seed 1, at most
 2.8e-7 of the largest |P|; `test_run` in `test_simple_interface.py` checks
-1e-6). Any other chain of the steps can be jitted in
+1e-6). Compiled (`jax.jit(simulate)`, `run_batch`), a seed gives a mock of
+the same statistics (`test_jitted.py`), but not always the same mock: XLA
+may round the float32 density field differently, and where that moves a
+cell's Poisson count by one, the later galaxies get other positions (at
+311³, seed 1: one galaxy fewer, P(k) 3-5e-3 of the largest P0 apart; at
+64³, `realspace_paper_small_all`: 3 of seeds 1-50 with 1-2 galaxies more,
+P0 3e-4 to 4.7e-3 of the largest apart; project files `jitted-validation/`). Any other chain of the steps can be jitted in
 the same way, e.g. only the catalog and the intensity mesh in
 `examples/partial_run.py`.
 
@@ -63,7 +69,8 @@ the same way, e.g. only the catalog and the intensity mesh in
 "Yes (jitted)" means the step calls a jitted function itself. A step that
 needs a seed draws its random numbers from `catalog.stage_key(seed, stage)`,
 one stream per stage (see [Differences from SIMPLE](differences_from_simple.md),
-entry 1), so the same seed gives the same draw in every chain.
+entry 1), so the same seed gives the same random numbers in every chain
+(a compiled chain may still round a float32 result differently, see above).
 
 ### The generator
 

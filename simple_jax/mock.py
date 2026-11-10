@@ -659,11 +659,20 @@ class IntensityMock:
 
     def simulate(self, seed, rows=None):
         """One mock for seed_lognormal = seed, all in JAX: the JAX generator's
-        catalog (draw_catalog), then steps 1-6 (padded_run). It gives what
-        LognormalIntensityMock.run(), or run_from_catalog on its catalog,
-        gives for that seed. It is a pure function of the seed: it changes
+        catalog (draw_catalog), then steps 1-6 (padded_run). Called op by op
+        (not jitted), it gives what run_from_catalog on
+        LognormalIntensityMock.run_lognormal_simulation's catalog gives for
+        that seed. It is a pure function of the seed: it changes
         nothing in the instance and writes no files, so JAX can jit it and
-        vmap it over many seeds (run_batch). The catalog has `rows` rows (see
+        vmap it over many seeds (run_batch). Compiled (jax.jit, run_batch),
+        a seed gives a mock of the same statistics, but not always the same
+        mock: XLA may round the float32 density field differently, and where
+        that moves a cell's Poisson count by one, every later galaxy of the
+        catalog gets another position (311^3 paper setup, seed 1: one galaxy
+        fewer, P(k) 3-5e-3 of the largest P0 apart; realspace_paper_small_all
+        at 64^3: 3 of seeds 1-50 with 1-2 galaxies more, P0 3e-4 to 4.7e-3 of
+        the largest apart; project files jitted-validation/). test_jitted.py tests the compiled mocks'
+        statistics. The catalog has `rows` rows (see
         draw_catalog). Returns a dictionary of JAX arrays (docs/outputs.md):
         intensity_mesh and noise_mesh (self.unit; noise_mesh is 0 without
         sigma_noise), n_gal_mesh (1/Mpc^3), mean_intensity (self.unit), k
@@ -681,7 +690,8 @@ class IntensityMock:
         (jitted; compiled again only for a new number of seeds): a dictionary
         of simulate's results, each with a first axis of len(seeds), e.g.
         <tracer>_P0 of shape (len(seeds), nkbin) and the meshes of shape
-        (len(seeds), *N_mesh) (docs/outputs.md). If a
+        (len(seeds), *N_mesh) (docs/outputs.md). Being compiled, a seed's
+        mock can differ from simulate's op by op (see simulate). If a
         catalog has more galaxies than the rows, the batch runs again with
         catalog.padded_size(N) rows for the largest N, which compiles once more, and
         later batches keep these rows. The compiled function is kept in self._cache.
