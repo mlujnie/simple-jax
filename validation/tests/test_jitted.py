@@ -19,9 +19,8 @@ fails with them), on one config, realspace_paper_small_all (mask, flux
 limit with the detected galaxies in the galaxy map and all in the intensity
 map, smoothing and pixel noise; 64^3 cells, 3.6 million galaxies), with
 every mock made by run_batch, five seeds per call
-(ensemble.run_batch_ensemble). jax.jit(simulate), one seed per call, is
-not tested here; the main tutorial compares 100 of its mocks with the model
-at 311^3.
+(ensemble.run_ensemble with pipeline "batch", as pytest -m statistical
+--pipeline batch --generator jax runs all statistical tests).
 
 For a given JAX version and platform the mocks, and so the p-values, are
 fixed. A new version or platform can change them; a correct code then fails
@@ -35,21 +34,21 @@ import pytest
 
 from validation import seeds, stats
 from validation.configs import load_config
-from validation.ensemble import run_batch_ensemble
+from validation.ensemble import run_ensemble
 from validation.tests import test_realspace
 
 CONFIG = "realspace_paper_small_all"
 pytestmark = pytest.mark.fast
 pytest.importorskip("jax")  # skips this file without JAX (Python 3.8)
 
-ENSEMBLES = {}  # seed list -> the stacked results of run_batch_ensemble
+ENSEMBLES = {}  # seed list -> the stacked results of run_ensemble
 
 
 def ensemble(seed_list):
     """The run_batch mocks of CONFIG for seed_list, computed once per session."""
     key = tuple(seed_list)
     if key not in ENSEMBLES:
-        ENSEMBLES[key] = run_batch_ensemble(load_config(CONFIG), seed_list)
+        ENSEMBLES[key] = run_ensemble(load_config(CONFIG), seed_list, "batch", "jax")
     return ENSEMBLES[key]
 
 
