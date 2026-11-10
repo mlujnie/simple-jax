@@ -107,8 +107,14 @@ def test_pipeline_matches_reference(pipeline, config_name):
     pytest.importorskip({"reference": "simple.simple", "jax": "simple_jax.mock"}[pipeline])
     catalog, stored = load_injection()
     results = backends.run_injected(injection_config(config_name), catalog, pipeline)
-    assert sorted(results) == sorted(stored[config_name])
-    for key, expected in stored[config_name].items():
+    assert_matches_reference(results, stored[config_name], catalog, config_name, pipeline)
+
+
+def assert_matches_reference(results, stored, catalog, config_name, pipeline):
+    """The results of a pipeline on the injected catalog equal the stored
+    ones of config_name, to the tolerances of the module docstring."""
+    assert sorted(results) == sorted(stored)
+    for key, expected in stored.items():
         if pipeline == "jax" and key == "mean_intensity" and "min_flux_mesh" in config_name:
             np.testing.assert_allclose(results[key], expected, rtol=MESH_MEAN_RTOL, err_msg=key)
         elif pipeline == "jax" and key in JAX_RTOL:  # value by value
