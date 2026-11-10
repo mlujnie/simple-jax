@@ -28,7 +28,8 @@
   setup against the model, about 12 minutes and 7 GB) runs here on 3 mocks
   of the 64^3 config realspace_paper_small_all instead: its cell tagged
   "parameters" is replaced (the tag papermill uses). The mocks' multipoles
-  of every tracer must have one row per mock and the model's k bins. About
+  of every tracer must have one row per mock and the model's k bins, and the
+  model must be the one of P_LN (lognormal_P=True). About
   1 minute together on a 4-core CPU.
 """
 import json
@@ -129,3 +130,6 @@ def test_jitted_examples(tmp_path, monkeypatch):
     for key in P_mocks:
         assert P_mocks[key].shape == (3, len(k_mocks)) and np.all(np.isfinite(P_mocks[key]))
     np.testing.assert_allclose(namespace["k_model"], k_mocks, rtol=1e-12)
+    # the mocks are compared with the model of the grid-lognormal P_LN, the
+    # power spectrum the generator gives on its grid, not with b^2 P_lin
+    assert namespace["power_model"].lognormal_P is True
