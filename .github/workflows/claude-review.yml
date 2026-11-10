@@ -7,10 +7,12 @@
 name: Claude review
 
 # PAUSED until December 2026: the account's GitHub Actions minutes are used
-# up (2026-11-10). The review runs only when started by hand (Actions
-# tab > Claude review > Run workflow, with the PR number); meanwhile every PR
-# gets an independent reviewer outside Actions (see "While GitHub Actions is
-# paused" in REVIEW.md). To turn it back on, uncomment the four lines below.
+# up (2026-11-10). The review runs only when started by hand (Actions tab >
+# Claude review > Run workflow, with the PR number), and a manual run also
+# fails until the minutes reset. Meanwhile every PR gets an independent
+# reviewer outside Actions (see "While GitHub Actions is paused" in
+# REVIEW.md). To turn it back on, uncomment the four lines below and delete
+# this comment.
 on:
   workflow_dispatch:
     inputs:

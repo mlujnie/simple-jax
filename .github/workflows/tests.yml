@@ -3,10 +3,11 @@
 name: Fast tests
 
 # PAUSED until December 2026: the account's GitHub Actions minutes are used
-# up (2026-11-10). The workflow runs only when started by hand
-# (Actions tab > Fast tests > Run workflow, on a branch); meanwhile every PR
-# runs these steps locally (see "While GitHub Actions is paused" in
-# REVIEW.md). To turn it back on, uncomment the three lines below.
+# up (2026-11-10). The workflow runs only when started by hand (Actions tab >
+# Fast tests > Run workflow, on a branch), and a manual run also fails until
+# the minutes reset. Meanwhile every PR runs these steps locally (see "While
+# GitHub Actions is paused" in REVIEW.md). To turn it back on, uncomment the
+# three lines below and delete this comment.
 on:
   workflow_dispatch:
   # pull_request:
