@@ -41,7 +41,8 @@ example says which one it uses.
   SIMPLE interface, for SIMPLE users. A mock made step by step with SIMPLE's
   methods, with plots of the catalog, the meshes and the power spectra, saving
   and loading the files, `run()` in one step, and the power spectrum model
-  against the mean of 20 mocks (128³ cells). About two minutes.
+  against the mean of 100 mocks in real space and 20 mocks with RSD (128³
+  cells). About five minutes.
 
 ## Partial runs
 

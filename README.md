@@ -165,7 +165,7 @@ k, P0, P2 = lim.Pk_multipoles(tracer="intensity")  # or step by step, as in SIMP
 * [SIMPLE-interface tutorial](examples/simple-interface-tutorial.ipynb), for
   SIMPLE users: SIMPLE's tutorial run with simple-jax's
   `LognormalIntensityMock`, a mock step by step, its plots, and the model
-  against the mean of 20 mocks.
+  against the mean of 100 mocks in real space and 20 mocks with RSD.
 * [Examples](examples/README.md): every example script and notebook in a
   few lines.
 * [Inputs](docs/inputs.md), [Outputs](docs/outputs.md) and

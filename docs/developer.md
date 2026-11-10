@@ -28,7 +28,7 @@ for changes.
       README.md       what each example does
       quickstart.py, quickstart_yaml.py, quickstart.yaml  four mocks with run_batch, inputs as a dictionary or a YAML file
       simple-jax-tutorial.ipynb  the main tutorial: full and partial runs with IntensityMock's jitted steps (simulate, run_batch, the steps under jax.jit and jax.vmap), and 100 mocks of the paper setup against the model
-      simple-interface-tutorial.ipynb  SIMPLE's tutorial notebook with simple-jax's LognormalIntensityMock, and the model against 20 mocks
+      simple-interface-tutorial.ipynb  SIMPLE's tutorial notebook with simple-jax's LognormalIntensityMock, and the model against 100 real-space and 20 RSD mocks
       partial_run.py  the catalog and the intensity mesh for a seed with IntensityMock, under one jax.jit
       simple_interface_partial_run.py  only the catalog with velocities and luminosities, and the intensity mesh, with SIMPLE's class and files
     validation/
