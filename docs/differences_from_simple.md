@@ -571,7 +571,9 @@ by step). It differs from SIMPLE a064a48's class in these ways:
   field differently, and where that moves a cell's Poisson count by one,
   every later galaxy gets another position. In the paper setup (311³,
   seed 1) this happened in one cell: one galaxy fewer, 85% of the
-  positions different, P(k) 3-5e-3 of the largest P0 apart (project files
+  positions different, P(k) 3-5e-3 of the largest P0 apart; at 64³
+  (`realspace_paper_small_all`, `run_batch`) 3 of seeds 1-50 had 1-2
+  galaxies more, P0 3e-4 to 4.7e-3 of the largest apart (project files
   `jitted-validation/`). Both are draws of the same model;
   `test_jitted.py` tests the statistics of the compiled mocks. SIMPLE has
   no such method.

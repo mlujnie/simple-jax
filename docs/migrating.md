@@ -130,8 +130,8 @@ P0_mean = np.asarray(results["intensity_P0"]).mean(axis=0)
 listed under "Results, units and arrays" below. For the
 same seed, `run_batch` gave the P(k) that `lim.run()` gives, to float32
 rounding (at most 4e-8 of the largest P0 for seeds 1 to 20 here). This is
-not guaranteed: `run_batch` is compiled, and on large meshes a seed can
-give another mock of the same statistics ([Classes](classes.md)).
+not guaranteed: `run_batch` is compiled, and a seed can give another mock
+of the same statistics (3 of 50 seeds at 64³) ([Classes](classes.md)).
 
 On a 4-core CPU, the loop above, run with simple-jax's
 `LognormalIntensityMock` (SIMPLE was not timed), took 1.8 s per mock, and

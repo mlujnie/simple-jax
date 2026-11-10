@@ -669,8 +669,9 @@ class IntensityMock:
         mock: XLA may round the float32 density field differently, and where
         that moves a cell's Poisson count by one, every later galaxy of the
         catalog gets another position (311^3 paper setup, seed 1: one galaxy
-        fewer, P(k) 3-5e-3 of the largest P0 apart; project files
-        jitted-validation/). test_jitted.py tests the compiled mocks'
+        fewer, P(k) 3-5e-3 of the largest P0 apart; realspace_paper_small_all
+        at 64^3: 3 of seeds 1-50 with 1-2 galaxies more, P0 3e-4 to 4.7e-3 of
+        the largest apart; project files jitted-validation/). test_jitted.py tests the compiled mocks'
         statistics. The catalog has `rows` rows (see
         draw_catalog). Returns a dictionary of JAX arrays (docs/outputs.md):
         intensity_mesh and noise_mesh (self.unit; noise_mesh is 0 without

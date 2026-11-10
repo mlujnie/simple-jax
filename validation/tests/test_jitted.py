@@ -7,8 +7,9 @@ of simulate) or jax.jit(simulate). test_batch.py ties run_batch to the op by
 op path by equality on 16^3 meshes, but compiled, a seed does not always
 give the same mock: XLA may round the float32 density field differently,
 and where that moves a cell's Poisson count by one, every later galaxy gets
-another position (seen at 311^3; project files jitted-validation/). So the
-equality does not carry the statistical tests over to the compiled mock,
+another position (at 311^3 for seed 1; here, at 64^3, for 3 of the 50
+seeds of seeds.TEST; project files jitted-validation/). So the equality
+does not carry the statistical tests over to the compiled mock,
 and it gets its own test here.
 
 The tests are those of test_realspace.py, with the same expectation

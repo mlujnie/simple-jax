@@ -57,8 +57,9 @@ float32, and divides it by I_mean once more (on `rsd_full`, seed 1, at most
 the same statistics (`test_jitted.py`), but not always the same mock: XLA
 may round the float32 density field differently, and where that moves a
 cell's Poisson count by one, the later galaxies get other positions (at
-311³, seed 1: one galaxy fewer, P(k) 3-5e-3 of the largest P0 apart;
-project files `jitted-validation/`). Any other chain of the steps can be jitted in
+311³, seed 1: one galaxy fewer, P(k) 3-5e-3 of the largest P0 apart; at
+64³, `realspace_paper_small_all`: 3 of seeds 1-50 with 1-2 galaxies more,
+P0 3e-4 to 4.7e-3 of the largest apart; project files `jitted-validation/`). Any other chain of the steps can be jitted in
 the same way, e.g. only the catalog and the intensity mesh in
 `examples/partial_run.py`.
 
