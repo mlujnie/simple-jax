@@ -39,14 +39,19 @@ Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
   give exactly simulate's intensity_mesh for the same seed.
 """
 import copy
+import functools
 import importlib.util
 import os
 import tempfile
+import warnings
 
 import numpy as np
 import pytest
 
+from validation import flips, simple_input_forms as forms
 from validation.configs import load_config
+from validation.simple_files import small_config
+from validation.tests import test_cosmology, test_realspace
 
 pytestmark = pytest.mark.fast
 
@@ -150,3 +155,166 @@ def test_steps_under_one_jit(name):
 
     intensity_mesh = example.intensity_mesh_function(mock)
     np.testing.assert_array_equal(intensity_mesh(3), jax.jit(mock.simulate)(3)["intensity_mesh"])
+
+
+# The compiled path, PR B (test plan B1-B3): jax.jit(simulate) and run_batch
+
+COMPILED_CONFIGS = test_realspace.CONFIGS + ["rsd_full"]  # the ten configs of the statistical tests
+FORMS = ["functions", "limit_ngal_function", "limit_ngal_table", "cosmology_dict"]
+SEEDS = [3, 2**32 - 1]  # the largest seed_lognormal too
+
+
+def compiled_config(name, folder):
+    """The input dictionary of `name`: a config of COMPILED_CONFIGS on 16^3
+    cells (simple_files.small_config, its mesh inputs written to `folder`),
+    an input form of simple_input_forms (FORMS, its tables written to
+    `folder`), or the open w0waCDM mock of test_cosmology.py."""
+    if name in FORMS:
+        return forms.configs(folder)[name]
+    if name == "open w0waCDM":
+        return test_cosmology.open_w0wa_config()
+    return small_config(load_config(name), folder)
+
+
+@functools.lru_cache()
+def compiled_runs(name):
+    """The mock of compiled_config(name) and its compiled results: run_batch(SEEDS)
+    and jax.jit(simulate)(SEEDS[0]). Computed once per session (each compiles
+    in about 6-15 s on a 4-core CPU)."""
+    pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
+    import jax
+    from simple_jax.mock import IntensityMock
+    with tempfile.TemporaryDirectory() as folder, warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)  # dk of the cosmology_dict form is deprecated
+        mock = IntensityMock(compiled_config(name, folder))  # reads the files it needs here
+    return mock, mock.run_batch(SEEDS), jax.jit(mock.simulate)(SEEDS[0])
+
+
+def assert_same_mock(results, reference):
+    """The same N_galaxies, and the maps and P(k) as assert_close with rtol 1e-6."""
+    assert int(results["N_galaxies"]) == int(reference["N_galaxies"])
+    assert np.all(np.isfinite(results["intensity_mesh"]))  # not NaN (too few rows, see simulate)
+    assert_close(results, reference, rtol=1e-6)
+
+
+def simulate_with_counts(mock, seed, counts, rows=None):
+    """simulate(seed, rows) op by op, with `counts` as the generator's
+    number of galaxies per cell instead of lognormal_catalog.counts."""
+    import jax.numpy as jnp
+    from simple_jax import lognormal_catalog
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(lognormal_catalog, "counts", lambda key, delta_g, N_gal: jnp.asarray(counts))
+        return mock.simulate(seed, rows)
+
+
+def assert_op_by_op(mock, seed, results, rows=None):
+    """B1, B2: the compiled `results` of `mock` for `seed` (a member of
+    run_batch, whose catalogs have `rows` rows, or jax.jit(simulate)) are
+    those of simulate(seed, rows) op by op (assert_same_mock). If not, a
+    Poisson count must have changed under compiling: the flip audit
+    (validation/flips.py) must find changed counts and explain every one,
+    and `results` must be those of simulate op by op with the audit's
+    compiled counts, so that the compiled program's catalog is the one of
+    those counts (as flips.py asks of a test that calls a difference
+    explained)."""
+    try:
+        assert_same_mock(results, mock.simulate(seed, rows))
+    except AssertionError:
+        audit = flips.flip_audit(mock, seed)
+        assert len(audit["changed"]) > 0 and len(audit["unexplained"]) == 0, audit["unexplained"]
+        assert_same_mock(results, simulate_with_counts(mock, seed, audit["counts_jit"], rows))
+
+
+def test_op_by_op_or_explained_flip(monkeypatch):
+    # The rule of B1 and B2 (assert_op_by_op), on rsd_full at 16^3, seed 3:
+    # the op-by-op mock passes; a mock with one more galaxy in cell 0 fails,
+    # since the flip audit does not find that change. With a flip audit
+    # replaced by one that reports a changed count, that mock passes if the
+    # audit's compiled counts are its counts (cell 0 + 1) and explained, and
+    # fails if the audit leaves the change unexplained, or if the audit's
+    # compiled counts are not the mock's (cell 1 + 1).
+    mock = compiled_runs("rsd_full")[0]
+    counts = flips.generator_counts(mock, 3, compiled=False)[1]
+    assert_op_by_op(mock, 3, mock.simulate(3))
+    changed = counts.copy()
+    changed.flat[0] += 1
+    flipped = simulate_with_counts(mock, 3, changed)
+    with pytest.raises(AssertionError):
+        assert_op_by_op(mock, 3, flipped)
+    for cell, unexplained, passes in [(0, [], True), (0, [0], False), (1, [], False)]:
+        counts_jit = counts.copy()
+        counts_jit.flat[cell] += 1
+        audit = {"counts_jit": counts_jit, "N_jit": int(counts_jit.sum()), "changed": np.array([cell]),
+                 "unexplained": np.array(unexplained, int)}
+        monkeypatch.setattr(flips, "flip_audit", lambda mock, seed: audit)
+        if passes:
+            assert_op_by_op(mock, 3, flipped)
+        else:
+            with pytest.raises(AssertionError):
+                assert_op_by_op(mock, 3, flipped)
+
+
+def check_compiled_is_op_by_op(name):
+    """B1, B2: run_batch(SEEDS) and jax.jit(simulate)(SEEDS[0]) of
+    compiled_runs(name) give the mocks of simulate op by op (or a flip that
+    the audit explains, see assert_op_by_op)."""
+    mock, batch, jitted = compiled_runs(name)
+    for i, seed in enumerate(SEEDS):
+        assert_op_by_op(mock, seed, {key: value[i] for key, value in batch.items()}, mock._cache["rows"])
+    assert_op_by_op(mock, SEEDS[0], jitted)
+
+
+@pytest.mark.parametrize("name", COMPILED_CONFIGS)
+def test_compiled_is_op_by_op(name):
+    # B1, B2 on the ten configs; the input forms and the open w0waCDM mock
+    # are in test_batch_inputs.py (statistical tier, for the fast tier's time)
+    check_compiled_is_op_by_op(name)
+
+
+def test_jit_simulate_compiles_once():
+    # B2: jax.jit(simulate) compiles nothing for a new seed, also 2^32 - 1
+    mock = compiled_runs("rsd_full")[0]
+    import jax
+    from jax import monitoring
+    jitted = jax.jit(mock.simulate)
+    jax.block_until_ready(jitted(SEEDS[0]))
+    compilations = []
+
+    def listener(event, duration, **kwargs):
+        if "compile" in event:
+            compilations.append(event)
+
+    monitoring.register_event_duration_secs_listener(listener)
+    try:
+        jax.block_until_ready(jitted(SEEDS[1]))
+        assert compilations == []
+    finally:  # the listener would otherwise stay for the rest of the session
+        monitoring.unregister_event_duration_listener(listener)
+
+
+def test_batch_seeds():
+    # B3, on rsd_full at 16^3: the same call gives the same bits; a seed's
+    # mock does not depend on its place in the batch or on the batch size;
+    # the two seeds give different catalogs; and the keys of every random
+    # stage, made under jax.vmap over the seeds, are those of each seed op by
+    # op and all differ
+    mock, batch, _ = compiled_runs("rsd_full")
+    import jax
+    import jax.numpy as jnp
+    from simple_jax import catalog
+    for key, value in mock.run_batch(SEEDS).items():
+        np.testing.assert_array_equal(value, batch[key], err_msg=key)
+    reverse, last = mock.run_batch(SEEDS[::-1]), mock.run_batch(SEEDS[1:])
+    for i in range(len(SEEDS)):
+        assert_same_mock({key: value[-1 - i] for key, value in reverse.items()},
+                         {key: value[i] for key, value in batch.items()})
+    assert_same_mock({key: value[0] for key, value in last.items()}, {key: value[1] for key, value in batch.items()})
+    assert batch["N_galaxies"][0] != batch["N_galaxies"][1]
+    assert not np.array_equal(batch["n_gal_mesh"][0], batch["n_gal_mesh"][1])
+    stages = range(catalog.LUMINOSITY_STAGE, catalog.SHOT_NOISE_STAGE + 1)
+    keys = jax.vmap(lambda seed: jnp.stack([jax.random.key_data(catalog.stage_key(seed, stage))
+                                            for stage in stages]))(jnp.asarray(SEEDS))
+    for i, seed in enumerate(SEEDS):
+        for j, stage in enumerate(stages):
+            np.testing.assert_array_equal(keys[i, j], jax.random.key_data(catalog.stage_key(seed, stage)))
+    assert len({tuple(np.asarray(key)) for key in keys.reshape(-1, keys.shape[-1])}) == keys.shape[0] * keys.shape[1]

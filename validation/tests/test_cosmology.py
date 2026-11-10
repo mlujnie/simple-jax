@@ -102,6 +102,15 @@ def test_sky_radius_in_a_curved_universe():
     np.testing.assert_allclose(R, expected, rtol=1e-12)
 
 
+def open_w0wa_config():
+    """The input dictionary of test_mock_with_open_w0wa_cosmology (also run
+    compiled in test_batch.py)."""
+    return dict(load_config("rsd_full"), cosmology=COSMOLOGIES["open w0waCDM"](), obs_mask=None,
+                N_mesh=[16, 16, 16], box_size="np.array([128, 128, 128]) * u.Mpc / cosmo.h",
+                do_angular_smooth=True, sigma_beam="2 * u.arcmin",
+                sigma_noise="4.25e-12 * u.erg / u.s / u.cm**2 / u.sr / u.AA", kmin=None, kmax=None, nkbin=None)
+
+
 def test_mock_with_open_w0wa_cosmology():
     # a small rsd_full mock with an open w0waCDM (as test_batch.py: 16^3
     # cells over 128 Mpc/h and a constant noise; the config's input P(k) and
@@ -110,11 +119,7 @@ def test_mock_with_open_w0wa_cosmology():
     # (1 + z) D_A sigma_beam with astropy's D_A, and a mock from a seed is finite
     mock = pytest.importorskip("simple_jax.mock")
     astropy_cosmo = COSMOLOGIES["open w0waCDM"]()
-    config = dict(load_config("rsd_full"), cosmology=astropy_cosmo, obs_mask=None, N_mesh=[16, 16, 16],
-                  box_size="np.array([128, 128, 128]) * u.Mpc / cosmo.h", do_angular_smooth=True,
-                  sigma_beam="2 * u.arcmin", sigma_noise="4.25e-12 * u.erg / u.s / u.cm**2 / u.sr / u.AA",
-                  kmin=None, kmax=None, nkbin=None)
-    lim = mock.IntensityMock(config)
+    lim = mock.IntensityMock(open_w0wa_config())
     h, z_mid = astropy_cosmo.h, lim.z_mid
     np.testing.assert_allclose(lim.s_perp, (1 + z_mid) * astropy_cosmo.angular_diameter_distance(z_mid).value
                                * h * (2 * u.arcmin).to_value(u.rad), rtol=1e-12)
