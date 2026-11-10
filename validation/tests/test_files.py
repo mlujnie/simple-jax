@@ -17,6 +17,13 @@ nothing is drawn except the detections with a detection probability (seed 7).
 * test_partial_results (JAX, runs in CI): a partial run's results (only the
   intensity mesh) and a seed, as examples/partial_run.py saves them,
   come back with that seed.
+* test_nan_is_refused (JAX, runs in CI): results with one NaN in a mesh,
+  the mean intensity, a catalog column or a P(k) make save_to_file,
+  save_galaxy_catalog and save_power_spectra raise a ValueError naming the
+  key, and write no file (an earlier file of that name is unchanged); an
+  empty k bin (NaN k and P(k)) is saved and read back as NaN.
+* test_compiled_overflow_is_refused (JAX, runs in CI): the NaN maps and
+  P(k) of simulate with fewer catalog rows than galaxies are not saved.
 * test_simple_reads_jax_file and test_jax_reads_simple_file: SIMPLE loads a
   file of simple_jax.files, and simple_jax.files loads a file of SIMPLE's
   save_to_file. SIMPLE runs in the Python named by SIMPLE_PYTHON
@@ -154,6 +161,62 @@ def test_partial_results(tmp_path):
     np.testing.assert_array_equal(loaded["intensity_mesh"], results["intensity_mesh"])
     with h5py.File(tmp_path / "mock.h5", "r") as f:
         assert "mean_intensity" not in f and u.Unit(f["intensity_mesh"].attrs["unit"]) == lim.unit
+
+
+def test_nan_is_refused(tmp_path):
+    """Results with one NaN value in a mesh, the mean intensity, a catalog
+    column or a P(k) are not saved: save_to_file, save_galaxy_catalog and
+    save_power_spectra raise a ValueError that names the key, and write no
+    file (an earlier file of the same name is left as it was). An empty k
+    bin, whose mean k and P(k) are NaN, is saved as it is."""
+    files = pytest.importorskip("simple_jax.files")
+    lim, results = jax_run(RUNS[0])  # config 3: also a noise mesh
+    old = tmp_path / "old.h5"
+    files.save_to_file(lim, results, old)  # an earlier file under the same name
+    files.save_power_spectra(lim, results, old)  # save_power_spectra adds to a file
+    old_bytes = old.read_bytes()
+    meshes = ["intensity_mesh", "noise_mesh", "n_gal_mesh", "mean_intensity"]
+    catalog = ["Position", "RSD_Position", "Velocity", "cosmo_redshift", "RSD_redshift",
+               "luminosity", "flux"]
+    P = ["mean_intensity"] + [tracer + P for tracer in lim.tracers for P in ["_P0", "_P2"]]
+    mock, catalog_file = tmp_path / "mock.h5", tmp_path / "catalog.h5"
+    cases = [  # (keys, how they are saved, the new files it would write)
+        (meshes, lambda bad: files.save_to_file(lim, bad, old), []),
+        (meshes + catalog, lambda bad: files.save_to_file(lim, bad, mock, catalog_file), [mock, catalog_file]),
+        (catalog, lambda bad: files.save_galaxy_catalog(lim, bad, catalog_file), [catalog_file]),
+        (P, lambda bad: files.save_power_spectra(lim, bad, old), [])]
+    for keys, save, new_files in cases:
+        for key in keys:
+            bad = dict(results, **{key: np.array(results[key], dtype=float)})
+            bad[key].flat[0] = np.nan  # one NaN value
+            with pytest.raises(ValueError, match=key):
+                save(bad)
+            assert not any(f.exists() for f in new_files), key
+            assert old.read_bytes() == old_bytes, key
+
+    # an empty k bin: NaN k and P(k) in the first bin, written and read back
+    empty = dict(results, **{key: np.array(results[key]) for key in P[1:] + ["k"]})
+    for key in P[1:] + ["k"]:
+        empty[key][0] = np.nan
+    files.save_power_spectra(lim, empty, tmp_path / "pk.h5")
+    for tracer, saved in files.read_power_spectra(tmp_path / "pk.h5").items():
+        for key, value in zip(["k", tracer + "_P0", tracer + "_P2"], saved):
+            np.testing.assert_array_equal(value, empty[key], key)  # NaN where NaN
+
+
+def test_compiled_overflow_is_refused(tmp_path):
+    """simulate with fewer catalog rows than galaxies returns NaN maps and
+    P(k) (test_batch.py::test_too_many_galaxies), which are not saved."""
+    files = pytest.importorskip("simple_jax.files")
+    from validation.tests.test_batch import small_mock
+    mock = small_mock("rsd")  # about 56,000 galaxies
+    results = {key: np.asarray(value) for key, value in mock.simulate(3, rows=1024).items()}
+    assert int(results["N_galaxies"]) > 1024 and np.isnan(results["intensity_mesh"]).all()
+    with pytest.raises(ValueError, match="NaN"):
+        files.save_to_file(mock, results, tmp_path / "mock.h5")
+    with pytest.raises(ValueError, match="NaN"):
+        files.save_power_spectra(mock, results, tmp_path / "pk.h5")
+    assert list(tmp_path.iterdir()) == []
 
 
 def simple_python(*args):
