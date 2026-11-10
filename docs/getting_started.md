@@ -178,7 +178,7 @@ SIMPLE](differences_from_simple.md) lists them all.
 * The [SIMPLE-interface tutorial](https://github.com/mlujnie/simple-jax/blob/main/examples/simple-interface-tutorial.ipynb)
   runs SIMPLE's tutorial with simple-jax: a mock step by step with
   `LognormalIntensityMock`, its plots, saving and loading, and the model
-  against the mean of 20 mocks.
+  against the mean of 100 mocks in real space and 20 mocks with RSD.
   The [examples README](https://github.com/mlujnie/simple-jax/blob/main/examples/README.md)
   lists every example.
 * [Inputs](inputs.md), [Outputs](outputs.md) and [Units](units.md) are the
