@@ -133,11 +133,12 @@ def flip_audit(mock, seed):
     unexplained |= np.asarray(lc.counts(key, delta_jit, N_gal)) != counts_jit
     # check 2, on a grid drawn by inversion (the means as lognormal_catalog.counts computes them)
     lam_op, lam_jit = (N_gal / d.size * (1 + d.astype(np.float64)) for d in (delta_op, delta_jit))
-    inversion = max(lam_op.max(), lam_jit.max()) < lc.LAM_SPLIT
-    if inversion:
+    inversion = False  # whether check 2 ran
+    if max(lam_op.max(), lam_jit.max()) < lc.LAM_SPLIT:
         u = np.asarray(jax.random.uniform(key, delta_op.shape))  # the inversion's uniforms
         unexplained |= ~inversion_explained(lam_op, lam_jit, counts_op, counts_jit, u)
+        inversion = True
     return {"counts_op": counts_op, "counts_jit": counts_jit,
             "N_op": int(counts_op.sum()), "N_jit": int(counts_jit.sum()),
             "changed": np.flatnonzero(counts_op != counts_jit), "unexplained": np.flatnonzero(unexplained),
-            "inversion": bool(inversion)}
+            "inversion": inversion}
