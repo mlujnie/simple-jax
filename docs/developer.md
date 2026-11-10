@@ -40,6 +40,8 @@ for changes.
       make_model_reference.py  makes the stored references of SIMPLE's pk_3d_model
       configs.py    load_config(name): a config as a SIMPLE input dictionary
       stats.py      Hotelling, per-bin and amplitude tests, each giving a p-value
+      flips.py      the flip audit: whether the compiled generator's Poisson counts differ
+                    from op by op only through the rounding of delta_g
       expectation.py  expected P(k) of a lognormal_galaxies catalog on its grid,
                     and SIMPLE's binning
       intensity.py  expected line intensity of each slice along the line of sight
