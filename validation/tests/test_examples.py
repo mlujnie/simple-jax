@@ -19,10 +19,10 @@
   (intensity), 3.2e-4 (n_gal) and 3.3e-4 (cross) relative (simple-jax main
   c1c6930, JAX 0.12.0.1, CPU; project files docs-outputs/pr99-review/
   per_bin_out.txt). Both scripts take about 25 s together on a 4-core CPU.
-* test_jitted_examples: examples/jitted_partial_run.py runs with its
+* test_jitted_examples: examples/partial_run.py runs with its
   default inputs (quickstart.yaml) and saves one mesh per seed, and the
-  code cells of examples/jitted_runs.ipynb run in order without errors
-  (read from the notebook's JSON, so jupyter is not needed), in a
+  code cells of examples/simple-jax-tutorial.ipynb run in order without
+  errors (read from the notebook's JSON, so jupyter is not needed), in a
   temporary folder with the notebook's input files. About 40 s together on
   a 4-core CPU.
 """
@@ -95,8 +95,8 @@ def test_jitted_examples(tmp_path, monkeypatch):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     monkeypatch.chdir(tmp_path)  # the meshes are written here
-    monkeypatch.setattr(sys, "argv", ["jitted_partial_run.py"])  # the default inputs and seeds 1 2 3
-    runpy.run_path(os.path.join(EXAMPLES, "jitted_partial_run.py"), run_name="__main__")
+    monkeypatch.setattr(sys, "argv", ["partial_run.py"])  # the default inputs and seeds 1 2 3
+    runpy.run_path(os.path.join(EXAMPLES, "partial_run.py"), run_name="__main__")
     from simple_jax import files
     for seed in [1, 2, 3]:  # each file: the inputs with this seed, and the mesh
         lim, maps = files.from_file(f"intensity_mesh_seed{seed}.h5")
@@ -106,7 +106,7 @@ def test_jitted_examples(tmp_path, monkeypatch):
     # tmp_path with the input files the notebook reads from its folder
     for name in ["quickstart.yaml", "quickstart_luminosity_function.csv"]:
         shutil.copy(os.path.join(EXAMPLES, name), tmp_path)
-    with open(os.path.join(EXAMPLES, "jitted_runs.ipynb")) as f:
+    with open(os.path.join(EXAMPLES, "simple-jax-tutorial.ipynb")) as f:
         cells = [cell["source"] for cell in json.load(f)["cells"] if cell["cell_type"] == "code"]
     namespace = {}
     for source in cells:

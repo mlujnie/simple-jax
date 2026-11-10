@@ -2,9 +2,10 @@
 # line intensity and of the detected galaxies at z = 2 in a 256 Mpc/h box.
 # The same setup as examples/quickstart.py (inputs as a Python dictionary),
 # which is that of SIMPLE's tutorial (demo/simple_tutorial_notebook.ipynb in
-# SIMPLE; simple-jax's copy is examples/tutorial.ipynb) in a smaller box with
-# other k bins. docs/inputs.md lists every input; this file explains the ones
-# used here, and says for each whether it is required or what its default is.
+# SIMPLE; simple-jax's copy is examples/simple-interface-tutorial.ipynb) in
+# a smaller box with other k bins. docs/inputs.md lists every input; this
+# file explains the ones used here, and says for each whether it is
+# required or what its default is.
 #
 # How values are read (as in SIMPLE): a value written as Python, such as
 # "6 * u.arcsec", is evaluated with numpy as np, astropy.units as u,

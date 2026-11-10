@@ -35,7 +35,7 @@ Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
   run_batch runs again with enough rows (the maps of run_from_catalog, as
   in test_run_batch_is_simulate).
 * test_steps_under_one_jit: draw_catalog, luminosities, catalog and
-  intensity_map chained under one jax.jit (examples/jitted_partial_run.py)
+  intensity_map chained under one jax.jit (examples/partial_run.py)
   give exactly simulate's intensity_mesh for the same seed.
 """
 import copy
@@ -143,8 +143,8 @@ def test_steps_under_one_jit(name):
     mock = small_mock(name)
     import jax
     from validation import backends
-    path = os.path.join(backends.REPOSITORY_DIR, "examples", "jitted_partial_run.py")
-    spec = importlib.util.spec_from_file_location("jitted_partial_run", path)
+    path = os.path.join(backends.REPOSITORY_DIR, "examples", "partial_run.py")
+    spec = importlib.util.spec_from_file_location("partial_run", path)
     example = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(example)
 

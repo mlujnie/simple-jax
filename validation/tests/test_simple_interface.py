@@ -35,8 +35,9 @@ simple/simple.py).
 * test_generator_outputs (P11b): output_matter and output_velocity keep the
   generator's matter density and velocity grids, leave the catalog as it is,
   and write them, with the Gaussian tables, as HDF5 under SIMPLE's names.
-* test_partial_run (P11b): examples/partial_run.py makes only the catalog
-  and the intensity mesh, the same as run_from_catalog's, and its files load.
+* test_partial_run (P11b): examples/simple_interface_partial_run.py makes
+  only the catalog and the intensity mesh, the same as run_from_catalog's,
+  and its files load.
 * test_settings_cannot_change (the split of mock.py): setting a setting or
   step of IntensityMock, or of the pipeline through LognormalIntensityMock,
   raises an AttributeError, and so does changing one of its arrays in
@@ -337,7 +338,7 @@ def test_generator_outputs(tmp_path):
 def test_partial_run(tmp_path):
     interface = pytest.importorskip("simple_jax.simple_interface")
     spec = importlib.util.spec_from_file_location(
-        "partial_run", os.path.join(backends.REPOSITORY_DIR, "examples", "partial_run.py"))
+        "partial_run", os.path.join(backends.REPOSITORY_DIR, "examples", "simple_interface_partial_run.py"))
     example = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(example)
     config = dict(load_config("rsd_full"), seed_lognormal=1)
@@ -369,7 +370,7 @@ def test_partial_run_single_redshift(tmp_path):
     galaxy at z_mid (validation config single_redshift, seed 1)."""
     pytest.importorskip("simple_jax.mock")
     spec = importlib.util.spec_from_file_location(
-        "partial_run", os.path.join(backends.REPOSITORY_DIR, "examples", "partial_run.py"))
+        "partial_run", os.path.join(backends.REPOSITORY_DIR, "examples", "simple_interface_partial_run.py"))
     example = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(example)
     lim = example.partial_run(dict(load_config("single_redshift"), seed_lognormal=1), str(tmp_path))

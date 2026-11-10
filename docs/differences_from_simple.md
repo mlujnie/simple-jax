@@ -670,7 +670,8 @@ by step). It differs from SIMPLE a064a48's class in these ways:
   quantity in a recent astropy.
 
 A partial run (only the catalog with velocities and luminosities, and the
-intensity mesh) is shown in `examples/partial_run.py`.
+intensity mesh) with `LognormalIntensityMock` is shown in
+`examples/simple_interface_partial_run.py`.
 
 ### The power spectrum model
 

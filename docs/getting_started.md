@@ -90,7 +90,8 @@ galaxy overdensity, with the intensity in units of its mean u_I = Ī as in
 the SIMPLE paper (the code divides the map by Ī), with shot noise and pixel
 noise included and the mask and smoothing not corrected for.
 `simple_jax.model.Power_Spectrum_Model` gives the model P0 and P2 with
-these effects included (see the tutorial notebook).
+these effects included (see the
+[SIMPLE-interface tutorial](https://github.com/mlujnie/simple-jax/blob/main/examples/simple-interface-tutorial.ipynb)).
 
 **4. Saving.** The script saves each mock in SIMPLE's file formats, as
 SIMPLE's `run(save_meshes=True)` does:
@@ -172,12 +173,12 @@ SIMPLE](differences_from_simple.md) lists them all.
 
 ## Next
 
-* The [tutorial notebook](https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb)
+* The main [tutorial notebook](https://github.com/mlujnie/simple-jax/blob/main/examples/simple-jax-tutorial.ipynb)
+  makes full and partial runs with `IntensityMock`'s steps under `jax.jit`.
+* The [SIMPLE-interface tutorial](https://github.com/mlujnie/simple-jax/blob/main/examples/simple-interface-tutorial.ipynb)
   runs SIMPLE's tutorial with simple-jax: a mock step by step with
   `LognormalIntensityMock`, its plots, saving and loading, and the model
   against the mean of 20 mocks.
-* The notebook [jitted_runs.ipynb](https://github.com/mlujnie/simple-jax/blob/main/examples/jitted_runs.ipynb)
-  makes full and partial runs with `IntensityMock`'s steps under `jax.jit`.
   The [examples README](https://github.com/mlujnie/simple-jax/blob/main/examples/README.md)
   lists every example.
 * [Inputs](inputs.md), [Outputs](outputs.md) and [Units](units.md) are the

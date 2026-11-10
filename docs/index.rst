@@ -18,10 +18,10 @@ JAX steps that can be jitted and run for many seeds at once.
   power spectra and the files): :doc:`outputs`.
 * The units of the inputs and results, and why I_nu maps are in Jy/sr:
   :doc:`units`.
-* SIMPLE's tutorial run with simple-jax: the
-  `tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/tutorial.ipynb>`_.
-* Full and partial runs with the jitted pipeline: the
-  `jitted_runs notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/jitted_runs.ipynb>`_;
+* The main tutorial, full and partial runs with the jitted pipeline: the
+  `simple-jax tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/simple-jax-tutorial.ipynb>`_.
+* SIMPLE's tutorial run with simple-jax's SIMPLE interface: the
+  `SIMPLE-interface tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/simple-interface-tutorial.ipynb>`_;
   every example in the
   `examples README <https://github.com/mlujnie/simple-jax/blob/main/examples/README.md>`_.
 

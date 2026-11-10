@@ -1,55 +1,65 @@
-"""A partial run of simple-jax: only the lognormal catalog with velocities
-and luminosities, and the intensity mesh. No galaxy mesh, no noise and no
-power spectra are made, so nothing else takes memory or time.
+"""A partial run of simple-jax with the pure pipeline, simple_jax.mock.
+IntensityMock: the lognormal catalog and the intensity mesh for a seed, as
+one function compiled by jax.jit. No galaxy mesh, noise or power spectra
+are made; the mesh stays a JAX array (on the GPU, if JAX uses one) until it
+is saved.
 
-    python examples/partial_run.py [config] [out_dir]
+    python examples/partial_run.py [inputs.yaml] [seed ...]
 
-runs it on a validation config (default rsd_full: 64^3 cells, 512 Mpc/h,
-z = 2.22, RSD) and writes to out_dir (default ./data):
-
-    out_dir/lognormal/<prefix>_velocity_lognormal_rlz0.h5  the velocity grid (km/s)
-    out_dir/lognormal/<prefix>_catalog.h5                   Position, Velocity, luminosity
-    out_dir/lognormal/<rsd|realspace>/<prefix>_lim_instance.h5  the inputs and the intensity mesh
-    out_dir/inputs/<prefix>_pkG.h5, _mpkG.h5, _Rh_xi.h5      the generator's tables
-
-LognormalIntensityMock.from_file(<lim_instance file>, <catalog file>) loads
-them again. The validation config is used as the example input; with your
-own YAML file, give LognormalIntensityMock its name instead. The validation
-configs are not installed with the library, so this runs from a clone of the
-repository installed with `pip install -e .` (no extras needed).
-examples/jitted_partial_run.py does a partial run with the pure pipeline,
-IntensityMock, under jax.jit; examples/jitted_runs.ipynb explains it.
+runs it with the inputs in a YAML file (default examples/quickstart.yaml:
+Lyman-alpha at z = 2, 256 Mpc/h, 64^3 cells, RSD) for the seeds given
+(default 1 2 3) and saves each mesh to intensity_mesh_seed<seed>.h5 in the
+current folder, in SIMPLE's file format (simple_jax.files.save_to_file):
+the inputs, with seed_lognormal = seed, and the mesh with its unit as an
+attribute. simple_jax.files.from_file or SIMPLE's
+LognormalIntensityMock.from_file loads it. The first seed compiles; the
+others reuse the compiled function. The mesh is the intensity_mesh that
+IntensityMock.simulate(seed) makes, bit for bit
+(validation/tests/test_batch.py).
+examples/simple-jax-tutorial.ipynb explains the steps one by one, and
+examples/simple_interface_partial_run.py does a partial run with SIMPLE's
+class and files.
 """
 import os
 import sys
 
-from simple_jax.simple_interface import LognormalIntensityMock
-from validation.configs import load_config  # the config with absolute file names
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from simple_jax import files, tools
+from simple_jax.mock import IntensityMock
 
 
-def partial_run(config, out_dir):
-    """The catalog (with luminosities) and the intensity mesh of `config`,
-    saved under out_dir. Returns the mock."""
-    lim = LognormalIntensityMock(dict(config, out_dir=out_dir))
-    lim.run_lognormal_simulation(output_velocity=True)  # also keep the velocity grid
-    lim.assign_redshift_along_axis(single=lim.single_redshift)  # as run()
-    lim.assign_luminosity()
-    lim.assign_flux()  # needed for the selection
-    position = "RSD_Position" if lim.RSD else "Position"  # where the galaxies are painted
-    lim.get_galaxy_indices(position, "RSD_indices" if lim.RSD else "realspace_indices")
-    lim.apply_selection_function()  # which galaxies are in the intensity map
-    lim.paint_intensity_mesh(position)
-
-    # the files: the catalog columns, and the inputs with the intensity mesh
-    lim.save_galaxy_catalog(keys=["Position", "Velocity", "luminosity"], galaxy_selection="all",
-                            filename=lim.output_filename("lognormal", "_catalog.h5"))
-    lim.save_to_file(lim.output_filename(os.path.join("lognormal", lim.space), "_lim_instance.h5"))
-    return lim
+def intensity_mesh_function(mock):
+    """The jitted function seed -> the smoothed intensity mesh (in mock.unit)
+    of the mock for that seed, made of IntensityMock's pure steps. The mesh
+    is NaN if the generator made more galaxies than the catalog has rows,
+    as in simulate."""
+    @jax.jit
+    def intensity_mesh(seed):
+        cat, N = mock.draw_catalog(seed)  # the generator's catalog, padded to a fixed number of rows
+        L = mock.luminosities(seed, len(cat["real"]))  # step 1: luminosities, for all rows
+        results = mock.catalog(cat["Position"], L, cat["Velocity"], seed)  # steps 1-2: z, flux, cells, detected
+        # step 3: the copies of the last galaxy in the padded rows get zero weight (cat["real"] False)
+        mesh = mock.intensity_map(dict(results, real=cat["real"]), mock.indices(results))
+        return jnp.where(N <= len(cat["real"]), mesh, jnp.nan)  # NaN if galaxies were dropped
+    return intensity_mesh
 
 
 if __name__ == "__main__":
-    name = sys.argv[1] if len(sys.argv) > 1 else "rsd_full"
-    out_dir = sys.argv[2] if len(sys.argv) > 2 else "./data"
-    lim = partial_run(load_config(name), out_dir)
-    print(f"{len(lim.cat['Position'])} galaxies, intensity mesh of shape "
-          f"{lim.intensity_mesh.shape} in {lim.intensity_mesh.unit}, files in {out_dir}")
+    here = os.path.dirname(os.path.abspath(__file__))
+    if len(sys.argv) > 1:
+        inputs = sys.argv[1]  # your YAML file; relative file names in it are read from the current folder
+    else:  # quickstart.yaml, whose luminosity function file is next to this script
+        inputs = tools.yaml_file_to_dictionary(os.path.join(here, "quickstart.yaml"))
+        inputs["luminosity_function"] = os.path.join(here, inputs["luminosity_function"])
+    seeds = [int(seed) for seed in sys.argv[2:]] or [1, 2, 3]
+    mock = IntensityMock(inputs)
+    intensity_mesh = intensity_mesh_function(mock)
+    for seed in seeds:
+        mesh = np.asarray(intensity_mesh(seed))  # the JAX array as a numpy array
+        filename = f"intensity_mesh_seed{seed}.h5"
+        files.save_to_file(mock, {"intensity_mesh": mesh}, filename, seed=seed)  # the inputs and the mesh
+        print(f"seed {seed}: intensity mesh of shape {mesh.shape}, mean {mesh.mean():.4g} {mock.unit}, "
+              f"saved to {filename}")
