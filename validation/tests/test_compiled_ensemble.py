@@ -26,11 +26,12 @@ P0 1 ulp apart measured), also when the first guess of catalog rows is too
 small and the compiled function runs again with rows for all galaxies.
 
 The configs are small versions of the ten statistical configs and
-generator_only (small_config): 16^3 cells in a 128 Mpc/h box, about 56,000
-galaxies, no mask, SIMPLE's default k bins, the pixel noise as a number
-instead of a 64^3 mesh, and realspace_probabilistic's min_flux mesh as a
-random 16^3 mesh, as in test_batch.py. Seeds 1-3, with two seeds per
-run_batch call, so that the batch path joins a full and a partial call.
+generator_only (validation.simple_files.small_config, as in test_batch.py):
+16^3 cells in a 128 Mpc/h box (the same 8 Mpc/h cells), about 56,000
+galaxies, with every 4th cell of the mask, min_flux and sigma_noise meshes
+along each axis, and 8 k bins one fundamental mode wide. Seeds 1-3, with
+two seeds per run_batch call, so that the batch path joins a full and a
+partial call.
 
 These two tests take about 1.5 minutes per config (each op by op run and
 each compiled function compiles again), so they are in the statistical
@@ -43,30 +44,13 @@ import pytest
 from validation import backends
 from validation.configs import load_config
 from validation.ensemble import run_ensemble
+from validation.simple_files import small_config
 from validation.tests import test_realspace
 
 pytest.importorskip("jax")  # skips this file without JAX (Python 3.8)
 
 CONFIGS = test_realspace.CONFIGS + ["rsd_full", "generator_only"]
 SEEDS = [1, 2, 3]
-SMALL = {"box_size": "np.array([128, 128, 128]) * u.Mpc / cosmo.h", "N_mesh": [16, 16, 16],
-         "obs_mask": None, "kmin": None, "kmax": None, "nkbin": None}
-
-
-def small_config(name):
-    """The small version of config `name` (see the module docstring)."""
-    import astropy.units as u
-    from validation import intensity
-
-    config = dict(load_config(name), **SMALL)
-    if "sigma_noise" in config:
-        config["sigma_noise"] = "4.25e-12 * u.erg / u.s / u.cm**2 / u.sr / u.AA"
-    if intensity.min_flux_is_mesh(config):  # S_lim from 1e-17 to 3e-17 erg/s/cm^2
-        S_lim = np.random.default_rng(0).uniform(1e-17, 3e-17, SMALL["N_mesh"])
-        config["min_flux"] = S_lim * u.erg / u.s / u.cm**2
-    return config
-
-
 @pytest.fixture(scope="module")
 def pipeline(pytestconfig):
     """The compiled pipeline chosen with --pipeline; the test is skipped for the others."""
@@ -90,9 +74,9 @@ def assert_same(result, reference, name):
 
 
 @pytest.fixture(scope="module", params=CONFIGS)
-def op_by_op(request):
+def op_by_op(request, tmp_path_factory):
     """The config's name and small version, and run_jax's results (op by op) for each seed."""
-    config = small_config(request.param)
+    config = small_config(load_config(request.param), tmp_path_factory.mktemp(request.param))
     return request.param, config, [backends.run_jax(config, seed, "jax") for seed in SEEDS]
 
 
@@ -106,13 +90,13 @@ def test_compiled_ensemble_is_op_by_op(pipeline, op_by_op, monkeypatch):  # pipe
 
 
 @pytest.mark.statistical
-def test_run_gives_one_seed(pipeline, monkeypatch):
+def test_run_gives_one_seed(pipeline, monkeypatch, tmp_path):
     # backends.run, which test_seeds.py calls, gives the ensemble's entry of its
     # seed, here with too few catalog rows at first (about 56,000 galaxies), so
     # that it runs again with rows for all (see lognormal_catalog.catalog_rows)
     from simple_jax import lognormal_catalog
 
-    config = small_config("realspace_unsmoothed")
+    config = small_config(load_config("realspace_unsmoothed"), tmp_path)
     ensemble = run_ensemble(config, [1, 2], pipeline, "jax")
     monkeypatch.setattr(lognormal_catalog, "catalog_rows", lambda N_gal: 1024)
     assert_same(backends.run(config, 2, pipeline, "jax"), {key: value[1] for key, value in ensemble.items()},
@@ -123,7 +107,7 @@ def test_run_gives_one_seed(pipeline, monkeypatch):
 @pytest.mark.parametrize("pipeline", ["jit", "batch"])
 def test_compiled_needs_jax_generator(pipeline):
     # the compiled mock runs the JAX generator inside; the C++ catalogs cannot go in
-    config = small_config("realspace_unsmoothed")
+    config = load_config("realspace_unsmoothed")
     with pytest.raises(ValueError, match="generator 'jax'"):
         backends.run(config, 1, pipeline, "cpp")
     with pytest.raises(ValueError, match="generator 'jax'"):
