@@ -13,10 +13,10 @@ the mean intensity of the map, box and slices, exactly; mean_intensity, a
 float64 number computed by the compiled program, to 1e-12 of itself; P0 and
 P2 to 1e-6 of the tracer's largest |P0|. The last two are the tolerances of
 test_batch.py (run_batch against simulate), where they are explained:
-compiled, XLA may round or sum in another order (measured here, simple-jax
-26a47de + this branch, JAX 0.12.0.1, x86-64 CPU: mean_intensity 1 ulp,
-at most 1.8e-16 of itself, apart in four configs; project files
-jitted-suite/pr-c/). Compiled, a seed is not guaranteed to give the
+compiled, XLA may round or sum in another order (measured on these small
+configs, simple-jax d45952a, JAX 0.12.0.1, x86-64 CPU: mean_intensity 1 ulp,
+at most 1.8e-16 of itself, apart in four configs; P0 and P2 at most 3.2e-7
+of the largest P0 apart; project files jitted-suite/pr-c/measure_small_out.txt). Compiled, a seed is not guaranteed to give the
 same catalog (a Poisson count can flip, see IntensityMock.simulate), but at
 the 16^3 cells used here none of the seeds below flips (measured), so the
 counts are compared exactly. test_run_gives_one_seed: backends.run, which
