@@ -5,7 +5,10 @@ SIMPLE code now and against SIMPLE-JAX later. There are two switches:
 
 pipeline:  the code from the galaxy catalog to the power spectra.
            "reference" is the current SIMPLE code; "jax" is SIMPLE-JAX
-           (simple_jax.mock).
+           (simple_jax.mock), op by op. "jit" and "batch" are SIMPLE-JAX
+           compiled, generator included (run_compiled): jax.jit of
+           IntensityMock.simulate, one seed per call, or
+           IntensityMock.run_batch, PER_CALL seeds per call.
 generator: the code that makes the lognormal galaxy catalog.
            "cpp" is lognormal_galaxies (C++), called by SIMPLE; "jax" is its
            JAX port (simple_jax.gaussian_power, lognormal_field and
@@ -39,8 +42,12 @@ import astropy.units as u
 import numpy as np
 
 REPOSITORY_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PIPELINES = ["reference", "jax"]
+PIPELINES = ["reference", "jax", "jit", "batch"]
 GENERATORS = ["cpp", "jax"]
+# the compiled JAX mock (run_compiled), with its description for the report
+COMPILED = {"jit": "jax.jit(IntensityMock.simulate), one seed per call",
+            "batch": "IntensityMock.run_batch, {} seeds per call"}
+PER_CALL = 5  # seeds per run_batch call with pipeline "batch"
 TRACERS = ["intensity", "n_gal", "cross"]
 SKY_TRACERS = ["sky_subtracted_intensity", "sky_subtracted_cross"]
 I_UNIT = u.erg / (u.s * u.cm**2 * u.arcsec**2 * u.AA)  # specific intensity I_lambda
@@ -97,6 +104,8 @@ def run(config, seed, pipeline="reference", generator="cpp"):
         return run_reference_jax_generator(config, seed)
     if pipeline == "jax" and generator in GENERATORS:
         return run_jax(config, seed, generator)
+    if pipeline in COMPILED:  # an ensemble of one seed
+        return {key: value[0] for key, value in run_compiled(config, [seed], pipeline, generator).items()}
     raise ValueError(f"pipeline {pipeline!r} with generator {generator!r} is not available yet")
 
 
@@ -251,6 +260,72 @@ def run_jax(config, seed, generator):
         if tracer in lim.tracers:
             for key in ["k", tracer + "_P0", tracer + "_P2"]:
                 results[key] = out[key]
+    return results
+
+
+def run_compiled(config, seeds, pipeline, generator="jax"):
+    """What run() returns for each seed in `seeds`, stacked (the first axis
+    is the seed), with the mocks made by the compiled JAX mock instead of op
+    by op (run_jax): pipeline "jit" calls jax.jit(IntensityMock.simulate)
+    for one seed at a time, "batch" calls IntensityMock.run_batch with
+    PER_CALL seeds at a time. The JAX generator runs inside the compiled
+    function, so generator must be "jax". Of each call only these numbers
+    are kept, not the meshes (at 311^3 each mesh takes 120 MB per seed).
+    Compiled, a seed is not guaranteed to give the same catalog as op by op
+    (see IntensityMock.simulate), so the numbers can differ from run_jax's
+    for the same seed. Needs JAX."""
+    import jax
+    from simple_jax import catalog, gaussian_power, lognormal_catalog
+    from simple_jax.mock import IntensityMock
+
+    if generator != "jax":
+        raise ValueError(f"pipeline {pipeline!r} has the JAX generator inside: use generator 'jax'")
+    mock = IntensityMock(config)
+    N_gal = mock.generator_grids()[3]  # the expected number of galaxies, rounded down, given to the generator
+    simulate = jax.jit(mock.simulate, static_argnums=1)
+    rows = [lognormal_catalog.catalog_rows(N_gal)]  # the catalog rows of "jit", raised if a catalog needs more
+
+    def jit_call(seed):
+        """jax.jit(simulate) for one seed, as a batch of one. If the catalog has
+        more galaxies than rows, simulate gives NaN, so it runs again with
+        rows for all of them, as run_batch does."""
+        out = simulate(seed, rows[0])
+        if int(out["N_galaxies"]) > rows[0]:
+            rows[0] = catalog.padded_size(int(out["N_galaxies"]))
+            out = simulate(seed, rows[0])
+        return {key: value[None] for key, value in out.items()}
+
+    def numbers(out):
+        """run()'s numbers of the mocks of one call, out (simulate's results
+        with a first axis for the seed)."""
+        out = in_simple_units(mock, config, out)
+        n = len(out["N_galaxies"])
+        results = {
+            "N_gal": out["N_galaxies"],
+            # the galaxies of the galaxy map in each slice: n_gal_mesh is the number
+            # of galaxies in a cell over the cell's volume V_cell (in Mpc^3)
+            "n_gal_per_slice": np.rint(np.sum(out["n_gal_mesh"], axis=(2, 3), dtype=float) * mock.V_cell),
+            "N_exp": np.full(n, (mock.n_bar_gal * mock.box_volume).to_value(1)),
+            "box_size": np.tile(mock.box, (n, 1)),
+        }
+        if "intensity" in mock.tracers or "cross" in mock.tracers:
+            results["mean_intensity"] = out["mean_intensity"]
+            results["intensity_mean"] = np.mean(out["intensity_mesh"], axis=(1, 2, 3))
+            results["intensity_per_slice"] = np.mean(out["intensity_mesh"], axis=(2, 3))
+        for key in out:  # k and the multipoles of each tracer
+            if key == "k" or "_P" in key:
+                results[key] = out[key]
+        return results
+
+    if pipeline == "batch":
+        calls = [numbers(mock.run_batch(seeds[i:i + PER_CALL])) for i in range(0, len(seeds), PER_CALL)]
+    else:
+        calls = [numbers(jit_call(seed)) for seed in seeds]
+    results = {key: np.concatenate([call[key] for call in calls]) for key in calls[0]}
+    # the generator's P_G table, the same for every seed (as LognormalIntensityMock.pkG in run_jax)
+    k_G, P_G = gaussian_power.gaussian_power_tables(*mock.generator_inputs()[0], mock.bias)[1]
+    results["k_G"], results["P_G"] = np.tile(k_G, (len(seeds), 1)), np.tile(P_G, (len(seeds), 1))
+    jax.clear_caches()  # drop the compiled functions of this config, as run_jax does
     return results
 
 

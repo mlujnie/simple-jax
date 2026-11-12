@@ -9,7 +9,15 @@ on SIMPLE-JAX. Two switches choose the code:
 * `--pipeline`: the code from the galaxy catalog to the power spectra.
   `reference` is the current SIMPLE code; `jax` is SIMPLE-JAX
   (`simple_jax/mock.py`), with the luminosities and the noise drawn with
-  `jax.random`.
+  `jax.random`, run op by op. `jit` and `batch` are SIMPLE-JAX compiled, as
+  users run it, with the JAX generator inside the compiled function (so only
+  with `--generator jax`): `jit` calls `jax.jit(IntensityMock.simulate)` for
+  one seed at a time, `batch` calls `IntensityMock.run_batch` with five seeds
+  at a time (`run_compiled` in `validation/backends.py`). Compiled, a seed
+  is not guaranteed to give the same catalog as op by op (on another
+  platform or JAX version a Poisson count can flip, see
+  `IntensityMock.simulate`), so these switches test the statistics of the
+  compiled mocks themselves.
 * `--generator`: the code that makes the lognormal galaxy catalog.
   `cpp` is lognormal_galaxies (C++), called by SIMPLE; `jax` is its JAX port.
   With `--pipeline reference --generator jax`, SIMPLE (Python 3.8) runs on
@@ -86,6 +94,8 @@ that a compiled package was built against an older numpy; they are harmless.
     SIMPLE_JAX_PYTHON=/path/to/jax-env/bin/python pytest -m statistical --generator jax
     pytest -m statistical --pipeline jax --generator jax           # in the JAX environment
     SIMPLE_PYTHON=/path/to/simple-env/bin/python pytest -m statistical --pipeline jax
+    pytest -m statistical --pipeline jit --generator jax           # compiled, in the JAX environment
+    pytest -m statistical --pipeline batch --generator jax
 
 The third line runs SIMPLE (in its Python 3.8 environment) on catalogs of the
 JAX generator. `SIMPLE_JAX_PYTHON` is the Python of the second environment

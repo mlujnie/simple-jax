@@ -13,7 +13,9 @@ from validation.ensemble import run_ensemble
 
 def pytest_addoption(parser):
     parser.addoption("--pipeline", default="reference", choices=backends.PIPELINES,
-                     help="code from the catalog to P(k) (default: reference, the current SIMPLE)")
+                     help="code from the catalog to P(k) (default: reference, the current SIMPLE); jax: "
+                          "simple-jax op by op; jit, batch: simple-jax compiled, generator included, "
+                          "with jax.jit(simulate) or run_batch (only with --generator jax)")
     parser.addoption("--generator", default="cpp", choices=backends.GENERATORS,
                      help="lognormal catalog generator (default: cpp, lognormal_galaxies)")
 

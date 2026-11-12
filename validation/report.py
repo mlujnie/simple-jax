@@ -38,7 +38,7 @@ import textwrap
 import numpy as np
 import pytest
 
-from validation import seeds, stats
+from validation import backends, seeds, stats
 from validation.backends import REPOSITORY_DIR, intensity_unit
 from validation.configs import VALIDATION_DIR, load_config
 from validation.ensemble import load_reference
@@ -197,12 +197,22 @@ def simple_folders():
     return None
 
 
+def pipeline_generator(options):
+    """The run's pipeline and generator, and for a compiled pipeline the
+    function that made the mocks, e.g. "batch / jax (compiled: ...)"."""
+    pipeline = getattr(options, "pipeline", "?")
+    text = f"{pipeline} / {getattr(options, 'generator', '?')}"
+    if pipeline in backends.COMPILED:
+        text += " (compiled: " + backends.COMPILED[pipeline].format(backends.PER_CALL) + ")"
+    return text
+
+
 def run_info(config):
     """The run's setup as (name, value) rows."""
     options = config.option
     rows = [("date (UTC)", datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")),
             ("command", "pytest " + " ".join(shlex.quote(arg) for arg in config.invocation_params.args)),
-            ("pipeline / generator", f"{getattr(options, 'pipeline', '?')} / {getattr(options, 'generator', '?')}"),
+            ("pipeline / generator", pipeline_generator(options)),
             ("seed lists", f"seeds.TEST = {seeds.TEST[0]}-{seeds.TEST[-1]}, seeds.RERUN = "
                            f"{seeds.RERUN[0]}-{seeds.RERUN[-1]} (used only where a check fails with TEST)"),
             ("simple-jax", f"{REPOSITORY_DIR} at {commit(REPOSITORY_DIR)}")]

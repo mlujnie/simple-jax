@@ -97,6 +97,18 @@ def test_report_records_checks(tmp_path):
 
 
 @pytest.mark.fast
+@pytest.mark.parametrize("pipeline, text", [
+    ("jit", "compiled: jax.jit(IntensityMock.simulate), one seed per call"),
+    ("batch", "compiled: IntensityMock.run_batch, 5 seeds per call")])  # backends.PER_CALL = 5
+def test_run_names_compiled_pipeline(pipeline, text):
+    # the run's setup says which compiled function made the mocks
+    class Config:
+        option = type("Options", (), {"pipeline": pipeline, "generator": "jax"})
+        invocation_params = type("Params", (), {"args": ("--pipeline", pipeline)})
+    assert dict(report.run_info(Config()))["pipeline / generator"] == f"{pipeline} / jax ({text})"
+
+
+@pytest.mark.fast
 def test_describe():
     def test_with_docstring():
         """First sentence. Second sentence."""
