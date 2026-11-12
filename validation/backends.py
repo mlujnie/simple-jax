@@ -447,8 +447,14 @@ def run_jax_injected(config, catalog):
     noise_mesh = None  # the stored noise mesh is in SIMPLE's unit (intensity_unit(config))
     if config.get("sigma_noise") is not None:
         noise_mesh = catalog["noise_mesh"] * intensity_unit(config).to(mock.unit)
-    results = in_simple_units(mock, config, mock.run_from_catalog(
+    return jax_injected_results(mock, config, mock.run_from_catalog(
         catalog["Position"], catalog["luminosity"], noise_mesh, velocity=catalog["Velocity"]))
+
+
+def jax_injected_results(mock, config, results):
+    """The JAX mock's results on the injected catalog as run_injected returns
+    them: in SIMPLE's units, without the given inputs."""
+    results = in_simple_units(mock, config, results)
     inputs = ["Position", "Velocity", "luminosity", "noise_mesh"]  # given, not results
     if not mock.RSD:  # made from the velocities in every run, but compared only with
         # RSD, where SIMPLE's run_injected also returns them
