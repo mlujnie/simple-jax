@@ -216,7 +216,7 @@ def sky_subtracted_white_noise(W, a2, D_sky):
     and for the same a2 in every cell it is a2 times (1 - D_sky)^2 convolved
     with the window (convolve_window), the power of W times a field of power
     a2 (1 - D_sky)^2. simple_jax.pk_model.sky_subtracted_white_noise computes
-    the same sum in JAX, from one slice where W and a2 allow it.
+    the same in JAX, with closed forms or one slice where W and a2 allow it.
     """
     n = np.shape(D_sky)[0]
     W, a2 = np.broadcast_to(W, (n, n, n)), np.broadcast_to(a2, (n, n, n))

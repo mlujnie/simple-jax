@@ -769,18 +769,23 @@ these ways:
   `validation/expectation.py` against the two limits and against the mean
   power of 2000 noise maps through `simple_jax.prepare` (within 1.8 standard
   errors of 0.04 to 0.7 %), and the model against that sum (6e-7 of the white
-  level). No simpler formula is used, because none that was tried holds on
-  setup (i): with the first two terms of the expansion of |…|² exact and the
-  third approximated, the model was 80 % too high in the first bin; with
-  (1 − D_sky)² convolved with W, times mean(W² a²) / mean(W²) (the audit's
-  suggestion, within 2 % on case (ii)), 33 % too low.
+  level), on a cubic and on a non-cubic mesh. The audit's suggestion,
+  (1 − D_sky)² convolved with W, times mean(W² a²) / mean(W²), is not used:
+  it is within 2 % on case (ii) but 33 % below the exact sum in P0 of the
+  first bin on setup (i) (computed with numpy from this formula, with
+  `expectation.convolve_window`).
 
-  *Time.* One 2D FFT of the mesh for each of the n_y n_z cells of a slice.
-  If the mask and σ² are each a profile along the line of sight times a
-  pattern on the sky, every slice gives the same sum up to a factor and one
-  slice is computed; so too without a mask, or with one that is the same in
-  all cells of each slice, for any σ (then only the mean of σ² over each
-  slice enters). Config 3 has this form, and so has the HETDEX-like mock
+  *Time.* No sum is needed in two cases, where the code uses a closed form
+  that follows from the sum: if the mask is the same in all cells of each
+  slice (for example no mask), N(k) = mean(W² a²) (1 − D_sky)² for any σ;
+  and if σ is the same in all cells of each slice (a number or a function
+  of redshift), SIMPLE's convolution with the window W a is exact for any
+  mask. Otherwise the sum takes one 2D FFT of the mesh for each of the
+  n_y n_z cells of a slice. If the mask is a profile along the line of
+  sight times a pattern on the sky, W = u(x_par) w(x_perp), slice i gives
+  u_i² times the sum of a slice with the mask w, so one slice is computed,
+  with the noise power mean_i(u_i² a²_i), for any σ mesh
+  (`pk_model.los_factors`). Config 3 has this form, and so has the HETDEX-like mock
   of the SIMPLE paper: a mask that is constant along the line of sight and
   σ = a level that changes with wavelength / √N_IFU(sky position)
   (arXiv:2307.08475, Sect. 4, the equation for σ_Iλ(x); read in the arXiv

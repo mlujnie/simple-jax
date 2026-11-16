@@ -35,10 +35,11 @@ noise sigma(z) given as a function or table, SIMPLE's get_intensity_model
 uses the standard deviation of the drawn noise mesh in every cell; here the
 caller passes sigma per cell.
 
-The pixel noise of the sky-subtracted intensity is the exact sum of
-sky_subtracted_white_noise, which SIMPLE 25add5b does not have: its
-get_intensity_noise convolves (1 - D_sky)^2 with the window W sigma, which is
-right only for a sigma that is the same in all cells of a slice.
+The pixel noise of the sky-subtracted intensity is
+sky_subtracted_white_noise, which is exact for any sigma and which SIMPLE
+25add5b does not have: its get_intensity_noise convolves (1 - D_sky)^2 with
+the window W sigma, which is right only for a sigma that is the same in all
+cells of a slice.
 
 For min_flux given as a 3D mesh, with or without a detection probability
 p(flux / min_flux) (SIMPLE's selection_function), the functions here are
@@ -208,42 +209,39 @@ def common_selection(selection_I, selection_g):
 
 def los_factors(W, a2):
     """W and a2 (meshes) reduced to one slice with the same noise power in
-    sky_subtracted_white_noise, if each of them is a profile along the line
-    of sight times a pattern on the sky (the same pattern in every slice),
-    W = u(x_par) w(x_perp) and a2 = g(x_par) s(x_perp): then slice i has
-    u_i^2 g_i times the power of a slice with the mask w and the noise s, so
-    the mean over the slices is that of the single slice (w, mean(u^2 g) s).
-    Otherwise W and a2 are returned as they are. Here w and s are the means
-    of W and a2 along the line of sight, u = mean_perp(W) / mean(W) and
-    g = mean_perp(a2) / mean(a2). If W is the same in all cells of each slice
-    (for example without a mask), a2 is first replaced by its mean over each
-    slice, which factorizes: for every cell y of a slice, the sum over x in
-    sky_subtracted_white_noise is then W (1 - D_sky) e^{-ik.y}, with the same
-    absolute value, so that only the sum of a2 over the slice enters. Reads
-    the values, so it cannot be compiled."""
+    sky_subtracted_white_noise, if W is a profile along the line of sight
+    times a pattern on the sky (the same pattern in every slice),
+    W = u(x_par) w(x_perp); a2 can be anything. For a cell y of slice i, the
+    sum over x in sky_subtracted_white_noise runs over slice i only, where
+    W = u_i w, so its absolute value squared is u_i^2 |G_y|^2 with G_y the 2D
+    Fourier transform of w(x) F(x - y), the same in every slice. So
+
+        N = (1 / N_c) sum_i sum_y a2_i(y) u_i^2 |G_y|^2
+          = (1 / N_perp) sum_y [mean over the slices of u_i^2 a2_i(y)] |G_y|^2
+
+    (N_perp cells in a slice), which is the sum for the single slice with the
+    mask w and the noise power mean_i(u_i^2 a2_i). Here w is the mean of W
+    along the line of sight and u = mean_perp(W) / mean(W), so that W = u w.
+    Otherwise W and a2 are returned as they are. Reads the values, so it
+    cannot be compiled."""
     W, a2 = np.asarray(W, np.float64), np.asarray(a2, np.float64)
-    if np.all(W == W[:, :1, :1]):
-        a2 = np.broadcast_to(np.mean(a2, axis=(1, 2), keepdims=True), a2.shape)
-    w, s = np.mean(W, axis=0, keepdims=True), np.mean(a2, axis=0, keepdims=True)
-    u, g = np.mean(W, axis=(1, 2), keepdims=True), np.mean(a2, axis=(1, 2), keepdims=True)
-    # W mean(W) = (u mean(W)) w and a2 mean(a2) = (g mean(a2)) s if they factorize
-    # (to 1e-6 of the largest value: the meshes are float32)
-    for mesh, profile, pattern in ((W, u, w), (a2, g, s)):
-        product = profile * pattern
-        if not np.allclose(mesh * np.mean(mesh), product, rtol=0, atol=1e-6 * np.max(np.abs(product))):
-            return W, a2
-    if np.mean(W) == 0 or np.mean(a2) == 0:  # everything masked, or no noise
-        return w, s
-    return w, s * np.mean((u / np.mean(W))**2 * g / np.mean(a2))
+    if np.mean(W) == 0:  # everything masked: no power, from one slice too
+        return W[:1], a2[:1]
+    w = np.mean(W, axis=0, keepdims=True)
+    u = np.mean(W, axis=(1, 2), keepdims=True) / np.mean(W)
+    # W = u w if it factorizes (to 1e-6 of the largest value: W is float32)
+    if not np.allclose(W, u * w, rtol=0, atol=1e-6 * np.max(np.abs(W))):
+        return W, a2
+    return w, np.mean(u**2 * a2, axis=0, keepdims=True)
 
 
 def sky_subtracted_white_noise(sky, W, a2):
     """Power on the rfft half grid of a noise that is white before the mask,
     with the power a2 in each cell (broadcast to W's shape), after the sky
     subtraction and the multiplication by the window W; sky is the
-    sky_subtraction_factor 1 - D_sky. The exact sum over the cells, for any W
-    and a2. In float32: the FFTs and the result (the sum over the cells is
-    accumulated in float64).
+    sky_subtraction_factor 1 - D_sky. Exact for any W and a2. In float32: the
+    FFTs and the result (the sum over the cells is accumulated in float64).
+    Reads the values of W and a2, so it cannot be compiled.
 
     Derivation. Sums run over the N_c cells; d~(k) = sum_x d(x) e^{-ik.x}.
     The noise is n(y) = sigma(y) e(y) in units of <I>, with <e(y) e(y')> = 1
@@ -265,23 +263,37 @@ def sky_subtracted_white_noise(sky, W, a2):
     does not depend on k_par. So N depends on k_perp only, and is the mean
     over the slices of the sum over the n_y n_z cells y of a slice.
 
-    Cost: one 2D FFT of the mesh for each of the n_y n_z positions of y in a
-    slice. If W and a2 are each a profile along the line of sight times a
-    pattern on the sky, or W is the same in all cells of each slice
-    (los_factors), one slice is enough: n_y n_z FFTs of n_y n_z cells (64^3:
-    under a second; 311^3: about a minute on a CPU). Otherwise all slices
-    are needed (64^3: seconds; 311^3: hours).
+    Two cases need no sum over the cells:
 
-    Without a mask (W = 1) the sum is mean(a2) (1 - D_sky)^2, and for the
-    same a2 in every cell it is a2 times (1 - D_sky)^2 convolved with W
-    (convolve_window). Up to simple-jax c48cfd5 and in SIMPLE (commit
-    629ad19), the model was (1 - D_sky)^2 convolved with W sqrt(a2) for every
-    a2, which is this sum only if a2 is the same in all cells of a slice."""
+    - W is the same in all cells of each slice (for example no mask). Then
+      for a cell y of slice i the sum over x is W_i (1 - D_sky) e^{-ik.y},
+      with the absolute value squared W_i^2 (1 - D_sky)^2 for every y of the
+      slice, so N = (1 / N_c) sum_y W^2(y) a2(y) (1 - D_sky)^2
+      = mean(W^2 a2) (1 - D_sky)^2.
+    - a2 is the same in all cells of each slice (sigma a number or a
+      function of redshift). Then n = a_i e in slice i with a = sqrt(a2)
+      and, since F acts within a slice, d = (W a)(x) sum_y F(x - y) e(y):
+      white noise of power 1 times (1 - D_sky)^2, multiplied by the window
+      W a. So N is (1 - D_sky)^2 convolved with the window W a
+      (convolve_window). Up to simple-jax c48cfd5 and in SIMPLE up to
+      25add5b (the term came with 629ad19) this was the model for every a2.
+
+    Otherwise the sum costs one 2D FFT of the mesh for each of the n_y n_z
+    positions of y in a slice. If W is a profile along the line of sight
+    times a pattern on the sky, one slice is summed (los_factors), else all
+    slices. Measured with JAX 0.12.0.1 on 4 CPU cores (Intel Xeon 2.3 GHz):
+    one slice 0.2 s for 64^3 and 70 s for 311^3 cells; all slices 3.7 s for
+    64^3 and, extrapolated from 0.15 s per position of y, about 4 hours for
+    311^3 cells."""
     n_x, n_y, n_z = np.shape(W)
     shape = (n_x, n_y, n_z // 2 + 1)  # the rfft half grid
-    if not np.any(a2):  # no pixel noise
-        return jnp.zeros(shape, jnp.float32)
-    W, a2 = los_factors(W, np.broadcast_to(a2, np.shape(W)))
+    W, a2 = np.asarray(W), np.broadcast_to(a2, np.shape(W))
+    sky_sq = jnp.broadcast_to(jnp.asarray(sky, jnp.float32)**2, shape)
+    if np.all(W == W[:, :1, :1]):  # W the same in all cells of each slice
+        return (np.mean(np.asarray(W, np.float64)**2 * a2) * sky_sq).astype(jnp.float32)
+    if np.all(a2 == a2[:, :1, :1]):  # the convolution with the window W sqrt(a2) is exact
+        return convolve_window(sky_sq, W * np.sqrt(a2))
+    W, a2 = los_factors(W, a2)
     W, a2 = jnp.asarray(W, jnp.float32), jnp.asarray(a2)
     F = jnp.fft.irfft2(jnp.asarray(sky, jnp.float32)[0], s=(n_y, n_z))  # F(r) in a slice
 
