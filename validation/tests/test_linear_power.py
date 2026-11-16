@@ -1,36 +1,59 @@
-"""Tests of simple_jax.linear_power, the port of lognormal_galaxies'
-eisensteinhubaonu/compute_pk (branch intensity-mapping, bb7334c): the linear
-P(k) and growth rate f(k) that SIMPLE makes from the cosmology when a config
-gives no input_pk_filename or f_growth_filename.
+"""Tests of simple_jax.linear_power: the linear P(k) and growth rate f(k)
+that simple-jax makes from the cosmology when a config gives no
+input_pk_filename or f_growth_filename. The module started as a port of
+lognormal_galaxies' eisensteinhubaonu/compute_pk (branch intensity-mapping,
+bb7334c) and differs from it on purpose in the points that its docstring
+lists (the pivot of A_s, Om0 with the massive neutrinos, N_nu, EH99 Eq. 15,
+T_CMB, c/H0 and pi).
 
 References (compute_pk prints 8 significant digits, so a table is rounded by
 up to 5e-8 relative, and f by up to 5e-9 absolute):
 
-* f(k): inputs/example_fnu.txt, compute_pk's _fnu.txt for config 1
-  (Planck18 from inputs/example_cosmology.ecsv, z = 2.2245, n_s = 0.9645,
-  ln(10^10 A_s) = 3.094, m_nu = 0.06 eV), made with the arguments SIMPLE
-  passes (configs/generator_only.yaml). The port is within 5.0e-9.
-* P(k): inputs/compute_pk_mnu0.2_z1.3.txt, lognormal_galaxies'
+* f(k) of compute_pk: inputs/example_fnu.txt, compute_pk's _fnu.txt for
+  config 1 (Planck18 from inputs/example_cosmology.ecsv, z = 2.2245,
+  n_s = 0.9645, ln(10^10 A_s) = 3.094, m_nu = 0.06 eV), made with the
+  arguments SIMPLE passes (configs/generator_only.yaml): astropy's Om0
+  without the neutrinos, and compute_pk's N_nu = 3.046 and T_CMB = 2.726 K.
+  With these arguments lp.compute_pk is within 5.0e-9. (f does not depend
+  on alpha_nu, c/H0 or pi.)
+* P(k) of compute_pk: inputs/compute_pk_mnu0.2_z1.3.txt, lognormal_galaxies'
   eisensteinhubaonu/wavenumber_pk_mnu0.2_z1.3.txt copied unchanged: the P(k)
   of compute_pk at its first commit (e33c53f, 2016) for the cosmology then
   written in compute_pk.f90 (Om0 = 0.272, Ode0 = 0.728, Ob0 = 0.0456,
   h = 0.704, w = -1, n_s = 0.963, A_s = 2.46e-9 (0.809/0.8140756)^2,
   m_nu = 0.2 eV) at z = 1.3, the redshift in the file name. The P(k)
   calculation of e33c53f and bb7334c is the same line for line (bb7334c
-  only adds the f(k) outputs and a branch for m_nu = 0). compute_pk takes
-  A_s at k0 = 0.002/Mpc, the port at 0.05/Mpc, so the test moves A_s there,
-  A_s(0.05/Mpc) = A_s(0.002/Mpc) (0.05 / 0.002)^(n_s - 1). The port is within
-  5.8e-7: the Fortran writes many constants in single precision (e.g.
-  0.0746, exp(1.)), which the port does not copy; with them in single
-  precision the port is within 1.2e-7 (checked outside the tests).
+  only adds the f(k) outputs and a branch for m_nu = 0). The test undoes
+  the intended differences: A_s moved to the pivot 0.05/Mpc, N_nu = 3.046
+  and T_CMB = 2.726 K as arguments, alpha_nu with N_nu = 1 and T_nw with
+  2.725 K (both replaced in the test), and P times (2998 / 2997.92458)^4
+  (3.14159 / pi)^2. What is left is within 5.8e-7: the Fortran writes many
+  constants in single precision (e.g. 0.0746, exp(1.)), which the port
+  does not copy; with them in single precision the port is within 1.2e-7
+  (checked outside the tests, simple-jax #66). This checks every coefficient
+  of the transfer functions and of the growth with massive neutrinos, but
+  not the intended differences, which have the tests below.
   No P(k) table of bb7334c for config 1 is stored (no Fortran compiler here).
+* CAMB (test_against_camb, runs only where the package camb is installed:
+  pip install camb; it is not a dependency): Planck18 of astropy (one
+  0.06 eV neutrino, T_CMB = 2.7255 K), n_s = 0.9665, ln(10^10 A_s) = 3.047
+  at 0.05/Mpc, linear P(k) at 61 k from 1e-3 to 1 h/Mpc. Measured with
+  CAMB 2.0.5 and this module at the commit that added the test:
+  P / P_CAMB - 1 at k = 1e-3 h/Mpc is -0.06 % at z = 0 and -0.02 % at
+  z = 2.2245 (before: +1.13 % and +1.52 %), and f / f_CAMB - 1 at
+  z = 2.2245 is between -0.04 % and +0.05 % (before: -0.17 % to -0.04 %),
+  where f_CAMB = -dln P / (2 dln(1 + z)) from CAMB's P at z (1 +- 0.01).
+  Near k = 0.1 h/Mpc the fitting formulae are up to 6.7 % above CAMB
+  (before: 5.7 %), and 2.0 % below near k = 0.02 h/Mpc: this is the limit of
+  the fitting formulae, so the test only bounds it by 8 %.
 * sigma_8 at z = 0 for Planck18 against Planck 2018 VI (A&A 641, A6),
   Table 2, TT,TE,EE+lowE+lensing+BAO: sigma_8 = 0.8102, from
   ln(10^10 A_s) = 3.047 and n_s = 0.9665, with A_s at k = 0.05/Mpc (Sec.
-  2.1), the pivot the port uses. The port gives 0.8121 (+0.23 %); the tolerance, 1 %, leaves room for the
-  fitting formulae (EH98, EH99), whose accuracy is not checked here. It
-  checks the amplitude and the arguments SIMPLE passes (compute_pk_simple),
-  which no stored P(k) table of compute_pk covers.
+  2.1), the pivot the module uses. The module gives 0.8176 (+0.92 %; CAMB
+  2.0.5 gives 0.8100 for these inputs); the tolerance, 1 %, checks the
+  amplitude and the arguments taken from the cosmology
+  (compute_pk_simple), not the shape, where the fitting formulae are up
+  to 6.7 % off (see CAMB above).
 * The growth g(z) = D(z)(1 + z) without neutrinos against Heath's (1977,
   MNRAS 179, 351) integral for w = -1, D(a) = 5/2 Om0 E(a) int_0^a da' /
   (a' E(a'))^3, with E = H/H0, as a check that does not come from
@@ -54,12 +77,15 @@ pytestmark = pytest.mark.fast
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 Z1, N_S, LN_AS = 2.224537598696936, 0.9645, 3.094  # config 1 (configs/realspace_unsmoothed.yaml)
+COMPUTE_PK = dict(n_nu=3.046, T_cmb=2.726)  # N_nu and T_CMB as lognormal_galaxies' compute_pk has them
 
 
 def test_f_matches_compute_pk_for_config1():
-    """f(k) and the k grid of compute_pk for config 1, with SIMPLE's arguments (compute_pk_simple)."""
+    """f(k) and the k grid of compute_pk for config 1, with the arguments SIMPLE gives compute_pk
+    (astropy's Om0 without the neutrinos) and compute_pk's N_nu and T_CMB."""
     cosmo = Cosmology.read(os.path.join(HERE, "inputs", "example_cosmology.ecsv"))
-    k, P, f = lp.compute_pk_simple(cosmo, N_S, LN_AS, Z1)
+    k, P, f = lp.compute_pk(cosmo.Om0, cosmo.Ode0, cosmo.Ob0, cosmo.h, -1.0, N_S, np.exp(LN_AS) * 1e-10,
+                            0.06, Z1, **COMPUTE_PK)
     k_ref, f_ref = np.loadtxt(os.path.join(HERE, "inputs", "example_fnu.txt"), unpack=True)
     assert np.allclose(k, k_ref, rtol=1e-7, atol=0)  # 8 printed digits: 5e-8
     assert np.allclose(f, f_ref, rtol=0, atol=1e-8)  # 8 printed digits: 5e-9; the port is within 5.0e-9
@@ -97,13 +123,115 @@ def test_w_changing_with_redshift_needs_tables():
     assert results["N_galaxies"] > 0
 
 
-def test_pk_matches_compute_pk_sample():
-    """P(k) of compute_pk for its sample cosmology with m_nu = 0.2 eV at z = 1.3 (see the module docstring)."""
+def test_pk_matches_compute_pk_sample(monkeypatch):
+    """P(k) of compute_pk for its sample cosmology with m_nu = 0.2 eV at z = 1.3, with the intended
+    differences from compute_pk undone (see the module docstring)."""
     k_ref, P_ref = np.loadtxt(os.path.join(HERE, "inputs", "compute_pk_mnu0.2_z1.3.txt"), unpack=True)
     As = 2.46e-9 * (0.809 / 0.8140756)**2 * (0.05 / 0.002)**(0.963 - 1)  # moved from 0.002/Mpc to 0.05/Mpc
-    k, P, f = lp.compute_pk(0.272, 0.728, 0.0456, 0.704, -1.0, 0.963, As, 0.2, 1.3)
+    alpha_nu, transfer_nowiggle = lp.alpha_nu, lp.transfer_nowiggle
+    # power.f's alpha_nu has no N_nu (EH99 Eq. 15 with N_nu = 1), and eisensteinhu.f90 has T_CMB = 2.725 K
+    monkeypatch.setattr(lp, "alpha_nu", lambda fnu, fb, y_d, n_nu: alpha_nu(fnu, fb, y_d, 1))
+    monkeypatch.setattr(lp, "transfer_nowiggle", lambda k, omhh, fb, T_cmb: transfer_nowiggle(k, omhh, fb, 2.725))
+    k, P, f = lp.compute_pk(0.272, 0.728, 0.0456, 0.704, -1.0, 0.963, As, 0.2, 1.3, **COMPUTE_PK)
+    P = P * (2998.0 / lp.C_OVER_H0)**4 * (3.14159 / np.pi)**2  # compute_pk's c/H0 and pi
     assert np.allclose(k, k_ref, rtol=1e-7, atol=0)
-    assert np.allclose(P, P_ref, rtol=1e-6, atol=0)  # the port is within 5.8e-7, see above
+    assert np.allclose(P, P_ref, rtol=1e-6, atol=0)  # within 5.8e-7, see above
+
+
+def test_alpha_nu_as_published():
+    """EH99 Eq. 15 as published has N_nu in its denominator, 1 - 0.193 sqrt(f_nu N_nu) + 0.169 f_nu
+    N_nu^0.2 (power.f, and simple-jax up to 40e4496: no N_nu). So for the same f_nu, f_b and y_d,
+    alpha_nu(N_nu) / alpha_nu(1) is the ratio of the two denominators; and for one species, one value
+    worked out by hand from the equation as printed in astro-ph/9710252."""
+    fnu, fb, y_d = 0.02, 0.15, 3.0
+    for n_nu in [2, 3]:
+        ratio = (1 - 0.193 * np.sqrt(fnu) + 0.169 * fnu) / (1 - 0.193 * np.sqrt(fnu * n_nu) + 0.169 * fnu * n_nu**0.2)
+        np.testing.assert_allclose(lp.alpha_nu(fnu, fb, y_d, n_nu) / lp.alpha_nu(fnu, fb, y_d, 1), ratio, rtol=1e-14)
+    # Eq. 15 by hand for f_nu = 0.02, f_b = 0.15, y_d = 3, N_nu = 1: f_c = 0.83, f_cb = 0.98, f_nub = 0.17,
+    # p_c = [5 - sqrt(1 + 24 f_c)] / 4 = 0.1065403 and p_cb = 0.0120582 (Eq. 11), and the six factors are
+    #   f_c / f_cb                                              = 0.8469388
+    #   [5 - 2 (p_c + p_cb)] / (5 - 4 p_cb)                     = 0.9618390
+    #   1 - 0.553 f_nub + 0.126 f_nub^3                         = 0.9066090
+    #   1 - 0.193 sqrt(f_nu N_nu) + 0.169 f_nu N_nu^0.2         = 0.9760857  (divides)
+    #   (1 + y_d)^(p_cb - p_c)                                  = 0.8772352
+    #   1 + (p_c - p_cb) / 2 [1 + 1 / ((3 - 4 p_c)(7 - 4 p_cb))] / (1 + y_d) = 1.0124703
+    by_hand = 0.8469388 * 0.9618390 * 0.9066090 / 0.9760857 * 0.8772352 * 1.0124703  # 0.6720241
+    np.testing.assert_allclose(lp.alpha_nu(fnu, fb, y_d, 1), by_hand, rtol=1e-6)
+
+
+def test_arguments_from_the_cosmology():
+    """compute_pk_simple gives compute_pk Om0 with the massive neutrinos (astropy's Om0 leaves them out),
+    the number of massive species as N_nu and the cosmology's T_CMB (up to 40e4496: astropy's Om0,
+    3.046 and 2.726 K, whatever the cosmology)."""
+    k = np.geomspace(1e-3, 1.0, 31)
+    A_s = np.exp(LN_AS) * 1e-10
+    parameters = dict(H0=67.66, Om0=0.31, Ob0=0.049)
+    for m_nu, Tcmb0, n_nu in [([0.0, 0.0, 0.06], 2.7255, 1), ([0.1, 0.1, 0.1], 2.5, 3), ([0.0, 0.0, 0.0], 2.7255, 0)]:
+        cosmo = FlatwCDM(w0=-0.9, Tcmb0=Tcmb0, m_nu=m_nu * u.eV, **parameters)
+        om0 = 0.31 + sum(m_nu) / 93.1 / 0.6766**2  # Omega_m with the massive neutrinos
+        expected = lp.compute_pk(om0, cosmo.Ode0, 0.049, 0.6766, -0.9, N_S, A_s, sum(m_nu), Z1, k,
+                                 n_nu=n_nu, T_cmb=Tcmb0)
+        for value, value_expected in zip(lp.compute_pk_simple(cosmo, N_S, LN_AS, Z1, k), expected):
+            np.testing.assert_allclose(value, value_expected, rtol=1e-13)
+    # each of the three matters: P changes by more than 1e-4 somewhere if one of them is as before
+    cosmo = FlatwCDM(w0=-0.9, Tcmb0=2.5, m_nu=[0.1, 0.1, 0.1] * u.eV, **parameters)
+    P = lp.compute_pk_simple(cosmo, N_S, LN_AS, Z1, k)[1]
+    new = dict(om0=0.31 + 0.3 / 93.1 / 0.6766**2, n_nu=3, T_cmb=2.5)
+    for change in [dict(om0=0.31), dict(n_nu=3.046), dict(T_cmb=2.726)]:
+        a = dict(new, **change)
+        P_old = lp.compute_pk(a["om0"], cosmo.Ode0, 0.049, 0.6766, -0.9, N_S, A_s, 0.3, Z1, k,
+                              n_nu=a["n_nu"], T_cmb=a["T_cmb"])[1]
+        assert np.max(np.abs(P_old / P - 1)) > 1e-4, change
+
+
+def test_normalisation_at_low_k():
+    """At k = 1e-5 h/Mpc, where T = 1 - 7e-7, and without massive neutrinos (D = g / (1 + z)), P is the
+    closed form A_s [2 k^2 (c/H0)^2 / (5 Om0)]^2 [g / (1 + z)]^2 (k h / k0)^(n_s - 1) 2 pi^2 / k^3 with the
+    exact c/H0 = 2997.92458 Mpc/h and pi (the module is 1.4e-6 below it; with compute_pk's 2998 and
+    3.14159, which the module had up to 40e4496, P would be 9.9e-5 above)."""
+    om0, h, n_s, A_s, z, k = 0.3, 0.7, 0.96, 2e-9, 1.0, np.array([1e-5])
+    g = lp.growth(z, om0, 0.7, -1.0)[0]
+    P = lp.compute_pk(om0, 0.7, 0.05, h, -1.0, n_s, A_s, 0.0, z, k, n_nu=0, T_cmb=2.7255)[1]
+    c_over_H0 = 299792.458 / 100  # Mpc/h: c in km/s over 100 km/s/Mpc
+    closed = A_s * (2 * k**2 * c_over_H0**2 / (5 * om0))**2 * (g / (1 + z))**2 * (k * h / 0.05)**(n_s - 1) \
+        * 2 * np.pi**2 / k**3
+    np.testing.assert_allclose(P, closed, rtol=1e-5)
+
+
+def camb_power(cosmo, n_s, lnAs, redshifts, k):
+    """CAMB's linear matter P(k) in (Mpc/h)^3 at k (h/Mpc, within 1e-3 to 1) for each of the redshifts,
+    for the astropy cosmology cosmo (flat LambdaCDM with one massive neutrino) and A_s at 0.05/Mpc."""
+    import camb
+    h = cosmo.h
+    m_nu = cosmo.m_nu.to_value(u.eV)
+    params = camb.CAMBparams()
+    # astropy's Om0 is baryons plus cold dark matter; CAMB adds the neutrinos itself
+    params.set_cosmology(H0=100 * h, ombh2=cosmo.Ob0 * h**2, omch2=(cosmo.Om0 - cosmo.Ob0) * h**2,
+                         mnu=float(m_nu.sum()), num_massive_neutrinos=int(np.sum(m_nu > 0)), nnu=cosmo.Neff,
+                         TCMB=cosmo.Tcmb0.to_value(u.K))
+    params.InitPower.set_params(As=np.exp(lnAs) * 1e-10, ns=n_s, pivot_scalar=0.05)
+    params.set_matter_power(redshifts=list(redshifts), kmax=5.0)
+    params.NonLinear = camb.model.NonLinear_none
+    k_camb, z_camb, P_camb = camb.get_results(params).get_matter_power_spectrum(minkh=1e-3, maxkh=1.0, npoints=400)
+    # CAMB sorts the redshifts; interpolate in log k and log P to the k asked for
+    rows = [int(np.argmin(np.abs(np.asarray(z_camb) - z))) for z in redshifts]
+    return [np.exp(np.interp(np.log(k), np.log(k_camb), np.log(P_camb[row]))) for row in rows]
+
+
+def test_against_camb():
+    """P(k) and f(k) of compute_pk_simple against CAMB for Planck18 (see the module docstring for the
+    setup and the measured numbers; the bounds leave about a factor of two)."""
+    pytest.importorskip("camb")  # not a dependency: the test runs only where camb is installed
+    n_s, lnAs, k = 0.9665, 3.047, np.logspace(-3, 0, 61)
+    z_f = 2.2245
+    P_camb_0, P_camb_z, P_above, P_below = camb_power(Planck18, n_s, lnAs, [0.0, z_f, 1.01 * z_f, 0.99 * z_f], k)
+    for z, P_camb in [(0.0, P_camb_0), (z_f, P_camb_z)]:
+        _, P, f = lp.compute_pk_simple(Planck18, n_s, lnAs, z, k)
+        assert abs(P[0] / P_camb[0] - 1) < 1.5e-3  # the amplitude, at k = 1e-3 h/Mpc: -6e-4 and -2e-4
+        assert np.max(np.abs(P / P_camb - 1)) < 0.08  # the shape: the fitting formulae, +6.7 % to -2.0 %
+    # CAMB's growth rate f = -dln D / dln(1 + z) = -dln P / (2 dln(1 + z)), from P at z (1 +- 0.01)
+    f_camb = -0.5 * np.log(P_above / P_below) / np.log((1 + 1.01 * z_f) / (1 + 0.99 * z_f))
+    assert np.max(np.abs(f / f_camb - 1)) < 1e-3  # -4.4e-4 to +5.2e-4
 
 
 def test_sigma8_planck18():
@@ -171,8 +299,9 @@ def test_growth_matches_growth_of_D(om0, ode0, w):
 
 def test_bad_input_raises():
     """No baryons, no cold dark matter, or z beyond the start of the growth raise instead of giving NaN."""
-    good = dict(om0=0.3, ode0=0.7, ob0=0.05, h0=0.7, w=-1.0, ns=0.96, As=2e-9, mnu=0.06, z=1.0)
-    for bad in [dict(ob0=0.0), dict(ob0=0.3), dict(mnu=-0.1), dict(z=200.0)]:
+    good = dict(om0=0.3, ode0=0.7, ob0=0.05, h0=0.7, w=-1.0, ns=0.96, As=2e-9, mnu=0.06, z=1.0, n_nu=1, T_cmb=2.7255)
+    lp.compute_pk(**good)
+    for bad in [dict(ob0=0.0), dict(ob0=0.3), dict(mnu=-0.1), dict(z=200.0), dict(T_cmb=0.0), dict(n_nu=0)]:
         with pytest.raises(ValueError):
             lp.compute_pk(**{**good, **bad})
 
@@ -181,8 +310,8 @@ def test_massless_neutrino_limit():
     """m_nu = 0 takes its own branch (B(k) = 1, D = D1, f = 1 + g'/g); it is the limit of the general
     formulae. The difference goes as sqrt(f_nu) (alpha_nu), 1.05e-5 in P at m_nu = 1e-8 eV."""
     args = (0.30966, 0.6888463055445441, 0.04897, 0.6766, -1.0, N_S, np.exp(LN_AS) * 1e-10)
-    k, P0, f0 = lp.compute_pk(*args, 0.0, Z1)
-    k, P, f = lp.compute_pk(*args, 1e-8, Z1)
+    k, P0, f0 = lp.compute_pk(*args, 0.0, Z1, n_nu=0, T_cmb=2.7255)
+    k, P, f = lp.compute_pk(*args, 1e-8, Z1, n_nu=1, T_cmb=2.7255)
     assert np.allclose(P, P0, rtol=3e-5, atol=0)
     assert np.allclose(f, f0, rtol=0, atol=1e-9)  # 4.4e-10
 
@@ -190,7 +319,7 @@ def test_massless_neutrino_limit():
 def test_save_tables(tmp_path):
     """The HDF5 file has one dataset per quantity with an astropy unit string, as SIMPLE's files
     (h as astropy's littleh, which astropy parses with astropy.cosmology.units enabled)."""
-    k, P, f = lp.compute_pk(0.272, 0.728, 0.0456, 0.704, -1.0, 0.963, 2.4e-9, 0.2, 1.3)
+    k, P, f = lp.compute_pk(0.272, 0.728, 0.0456, 0.704, -1.0, 0.963, 2.4e-9, 0.2, 1.3, n_nu=1, T_cmb=2.7255)
     name = str(tmp_path / "tables.h5")
     lp.save_tables(name, k, P, f, redshift=1.3)
     with h5py.File(name, "r") as ff:
