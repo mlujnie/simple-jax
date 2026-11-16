@@ -319,6 +319,36 @@ re-opened for this page.
   project files `jax-save-load/simple_drops_selection_function.py`
   (+ `_out.txt`).
 
+### 11. aH given to the generator
+
+* **What.** The generator turns its displacements (Mpc/h) into velocities
+  (km/s) with the factor aH f(k). simple-jax gives it
+  aH = H(z_mid) / h / (1 + z_mid) of the mock's astropy cosmology, in km/s
+  per Mpc/h (`simple_jax/mock.py`, `generator_inputs`). SIMPLE 25add5b gives
+  lognormal_galaxies 100 √(Om0 (1+z)³ + Ode0)/(1+z) (`simple/simple.py`,
+  `run_lognormal_simulation_cpp`), which is a H(z) / h only for flat ΛCDM
+  without radiation and massive neutrinos.
+* **Why.** Both codes then move each galaxy along the line of sight by
+  v_x (1 + z) / H(z) with astropy's H(z). With SIMPLE's aH the displacement
+  is the generator's times aH(SIMPLE) / aH(cosmology), so the redshift-space
+  distortions belong to a growth rate f that is wrong by this factor (found
+  by the pre-publication audit of simple-jax c48cfd5, finding W5).
+* **Size.** aH(SIMPLE) / aH(cosmology) − 1 at z = 2.2245: −0.25 % for
+  config 1's cosmology (103.187 against 103.448 km/s/(Mpc/h)) and for
+  astropy's Planck18; for H0 = 67.66 km/s/Mpc, Om0 = 0.31 and no radiation:
+  −3.0 % for flat wCDM with w = −0.8, +1.6 % with w = −1.2, −2.3 % for
+  ΛCDM with Ω_k = +0.05 (Ode0 = 0.64) and +2.4 % with Ω_k = −0.05
+  (Ode0 = 0.74) (astropy 8.0.2; the cosmologies of
+  `validation/tests/test_cosmology.py::test_aH`). The galaxy velocities and
+  the RSD displacements change by the inverse factor; real-space mocks do
+  not change. The change of P(k) in redshift space was not measured. The
+  stored reference ensemble `validation/references/rsd_full.h5` was made
+  with SIMPLE and so with SIMPLE's aH (0.25 % smaller); the statistical
+  test that compares with it (`validation/tests/test_rsd.py`) detects a
+  displacement scaled by 1.05 only in part (see its docstring).
+* **Source.** `validation/tests/test_cosmology.py::test_aH`; a pull request
+  with the same fix is open in SIMPLE.
+
 ## Not translated yet
 
 Nothing since steps P13 and P14b: simple-jax reads every input form and
@@ -398,8 +428,6 @@ the same results. Most are on the project's list of items to check later
   move P by up to 1.0 % and 1.7 % for config 1 (reviewer of simple-jax
   #66, project files `linear-power/review/om0_nu.py`, `nnu.py`). Kept for now, to be fixed
   later (Maja, 2026-11-02).
-* **aH given to the generator.** 100 √(Om0 (1+z)³ + Ode0)/(1+z), 0.25 %
-  below a H(z) for config 1 (`validation/backends.py`, `lognormal_aH`).
 * **RSD at the box ends** (catalog-stage plan, finding B). A galaxy that RSD
   moves across a line-of-sight end is painted at the other end with the z
   and flux of its own position: at most 1.25 % of P0 in `rsd_full` (simple-jax
@@ -450,8 +478,6 @@ model class; they are listed so that those steps decide them.
   caller, and since P14b the mock's `sigma_noise` holds σ(z) of each slice
   in every cell (the expected σ, which the drawn standard deviation
   estimates).
-* **aH** (above): the JAX pipeline could use a H(z) of the cosmology it
-  uses for the displacement.
 
 ## Interface differences
 

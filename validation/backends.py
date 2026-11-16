@@ -158,8 +158,13 @@ def run_reference_jax_generator(config, seed):
     run_reference, but SIMPLE's call of lognormal_galaxies
     (run_lognormal_simulation_cpp) is replaced by a call of jax_catalog in
     the Python SIMPLE_JAX_PYTHON, with the inputs SIMPLE would give the C++
-    code. The JAX generator writes the catalog and its P_G table where the
-    C++ code would, and SIMPLE goes on as usual."""
+    code, except aH: the JAX generator gets a H(z) of the cosmology, as in
+    the JAX pipeline (simple_jax.mock.IntensityMock.generator_inputs), while
+    SIMPLE 25add5b gives the C++ code 100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z),
+    which is 0.25 % smaller for the validation cosmology at z = 2.2245 (see
+    docs/differences_from_simple.md, "aH given to the generator"). The JAX
+    generator writes the catalog and its P_G table where the C++ code would,
+    and SIMPLE goes on as usual."""
     from simple.simple import LognormalIntensityMock
 
     if "SIMPLE_JAX_PYTHON" not in os.environ:
@@ -176,7 +181,8 @@ def run_reference_jax_generator(config, seed):
             "seed": lim.seed_lognormal,  # as the JAX key; SIMPLE draws no seeds from it here
             # the velocities need a growth rate table f(k); real space uses no velocities
             "f_file": lim.f_growth_filename if lim.RSD else None,
-            "aH": lognormal_aH(cosmo, z),
+            # a H(z) in km/s/(Mpc/h): astropy's H in km/s/Mpc, divided by h
+            "aH": cosmo.H(z).to_value("km / (s Mpc)") / cosmo.h / (1 + z),
             "catalog_file": lim.lognormal_bin_filename,
             "pkG_file": os.path.join(lim.out_dir, "inputs", lim.outfile_prefix + "_pkG.dat"),
         }
@@ -189,15 +195,6 @@ def run_reference_jax_generator(config, seed):
 
     with mock.patch.object(LognormalIntensityMock, "run_lognormal_simulation_cpp", jax_generator):
         return run_reference(config, seed)
-
-
-def lognormal_aH(cosmo, z):
-    """aH in km/s/(Mpc/h) at redshift z for the astropy cosmology cosmo, as
-    SIMPLE sets it for lognormal_galaxies. This is not a H(z) / h of the
-    cosmology, which is 0.25% larger for config 1 (Om0 + Ode0 leaves out the
-    radiation and the massive neutrinos); kept, so that both generators get
-    the same inputs."""
-    return 100 * np.sqrt(cosmo.Om0 * (1 + z)**3 + cosmo.Ode0) / (1 + z)
 
 
 def run_jax(config, seed, generator):
