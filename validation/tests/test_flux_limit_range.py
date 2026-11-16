@@ -120,11 +120,19 @@ def test_number_and_mesh_agree(min_flux, selection):
 
 
 def test_galaxy_power_with_limit_below_Lmin():
-    """Mocks with a flux limit below the flux of Lmin: the galaxy map of the
-    detected galaxies and its P0 are those of the mock without a flux limit
+    """Mocks with a flux limit below the flux of Lmin: the P0 of the galaxy
+    map of the detected galaxies is that of the mock without a flux limit
     (same seed), and the mean P0 of 16 mocks (seeds 1 to 16, run_batch)
     agrees with the model. Before the fix the map was divided by a n_bar
     that was 38 times too large, and P0 was about 1500 (38^2) times too small.
+    The n_gal map itself (a density, not divided by n_bar) is compared as a
+    control: it was the same as without a flux limit before the fix too, so
+    that only n_bar differed.
+
+    The model's intensity P0 for the detected galaxies with this limit also
+    equals that of all galaxies without a limit (its Poisson noise holds the
+    integral of L^2 phi from L_lim; no noise, so P0 is signal plus Poisson
+    noise). Before the fix its first bin was 2058.0 instead of 2198.4 (Mpc/h)^3.
 
     The model is simple_jax.model.Power_Spectrum_Model with lognormal_P=True
     (b^2 times the grid-lognormal spectrum of the built-in P(k), plus 1/n_bar).
@@ -135,11 +143,16 @@ def test_galaxy_power_with_limit_below_Lmin():
     limit = {"min_flux": 1e-19 * FLUX}
     mock, mock_all = make_mock(**limit), make_mock(galaxy_selection=both("all"))
     one, one_all = mock.simulate(1), mock_all.simulate(1)
-    assert np.array_equal(one["n_gal_mesh"], one_all["n_gal_mesh"])
+    assert np.array_equal(one["n_gal_mesh"], one_all["n_gal_mesh"])  # a control: true before the fix too
     np.testing.assert_allclose(one["n_gal_P0"], one_all["n_gal_P0"], rtol=2e-5)  # n_bar differs by 2.5e-6, P0 by 4.9e-6
     P0_mocks = np.mean(np.asarray(mock.run_batch(SEEDS)["n_gal_P0"]), axis=0)
     P0_model = model.Power_Spectrum_Model(config(**limit), lognormal_P=True).get_model("n_gal")[1]
     np.testing.assert_allclose(P0_mocks, P0_model, rtol=0.1)
+    # the model's intensity P0: detected with this limit against all without a limit
+    intensity = {"run_pk": {"intensity": True, "n_gal": False, "cross": False}}
+    P0_I, P0_I_all = [model.Power_Spectrum_Model(config(**change, **intensity), lognormal_P=True).get_model("intensity")[1]
+                      for change in (dict(limit, galaxy_selection=both("detected")), {"galaxy_selection": both("all")})]
+    np.testing.assert_allclose(P0_I, P0_I_all, rtol=1e-10)
 
 
 def test_limit_crossing_Lmin_inside_the_box():

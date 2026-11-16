@@ -265,8 +265,11 @@ every galaxy is detected.
   entry 11). If the intensity map's selection then has no galaxies in the
   whole box (e.g. `undetected` with S_lim below the flux of `Lmin`
   everywhere), `mean_intensity` is 0 and the map's power spectra are NaN
-  (0/0). In the galaxy map, a slice with n̄ = 0 is set to δ = 0, as in
-  SIMPLE.
+  (0/0). In the galaxy map of the mock, a slice with n̄ = 0 is set to
+  δ = 0, as in SIMPLE (`simple/simple.py`, `Pk_multipoles`), so its power
+  spectra stay finite. The model (`Power_Spectrum_Model`) does not describe
+  such a map: it divides by n̄ of each slice, and returns `inf` for the
+  n_gal power spectrum and NaN for the cross power spectrum.
 * **`min_flux` as a function of z** takes one redshift and returns a flux
   quantity. simple-jax calls it at 1000 redshifts across the box (and a
   margin) and interpolates linearly; for S_lim ∝ 1/D_L(z)² in a 512 Mpc/h
