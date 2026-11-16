@@ -413,26 +413,18 @@ the same results. Most are on the project's list of items to check later
   off by 1.2 % rms and 4.0 % at most per 8 Mpc/h slice (64³, 512 Mpc/h);
   `realspace_paper_small_*` use a smooth table instead (project files
   `paper-small/slice_average_check.py`).
-* **The sky-subtracted pixel noise of the model, for a sigma mesh and,
-  with `do_model_shot_noise`, for a mask.** The
-  default model of the sky-subtracted intensity convolves (1 - D_sky)^2
-  with the window W a, a^2 = (sigma / <I>)^2 V_cell, which is exact only if
-  sigma is the same in every cell of a slice. For config 3's sigma mesh,
-  which changes from cell to cell (rms / mean 0.71), 200 Monte Carlo
-  realizations of the pixel noise through the estimator give a P0 of 0.45
-  of the model on average without the mask (exact there: S_bar V
-  (1 - D_sky)^2, the `do_model_shot_noise` form) and 1.03 to 2.08 times it
-  with the mask (setup `sky_subtracted_tophat`; found in step P13, project
-  files `model-class/sky-pixel-noise/`). With a mask, the
-  `do_model_shot_noise` form is far off at low k even for a constant sigma:
-  it adds S_bar V (1 - D_sky)^2 after the window, and (1 - D_sky)^2 is
-  about 0 at low k_perp, while the masked map leaks power there (measured /
-  model 8100 in the lowest bin, 31 in bin 5, 1.5 in bin 18; setup
-  `sky_subtracted_tophat` with the mask, 200 realizations; independent
-  review of P13, project files `model-class/review/pixel_noise_controls*`).
-  Its Poisson term P_shot D^2 (1 - D_sky)^2, also added after the window,
-  is affected in the same way (inferred, not measured). Not fixed yet
-  (to be decided).
+* **The noise of the sky-subtracted model with `do_model_shot_noise`, for a
+  mask.** This form adds the pixel noise S_bar V (1 - D_sky)^2 after the
+  window. Without a mask that is the exact pixel noise for any sigma (see
+  "The power spectrum model" below). With a mask it is far off at low k even
+  for a constant sigma: (1 - D_sky)^2 is about 0 at low k_perp, while the
+  masked map leaks power there (measured / model 8100 in the lowest bin, 31
+  in bin 5, 1.5 in bin 18; setup `sky_subtracted_tophat` with the mask, 200
+  realizations; independent review of P13, project files
+  `model-class/review/pixel_noise_controls*`). Its Poisson term
+  P_shot D^2 (1 - D_sky)^2, also added after the window, is affected in the
+  same way (inferred, not measured). Not fixed yet (to be decided). The
+  default model (`do_model_shot_noise=False`) does not have this problem.
 * Smaller ones: `selection_function` ignored unless `min_flux` is a mesh;
   L_lim not clipped to [Lmin, Lmax]; 'undetected' without a flux limit; in
   the model (`simple_jax.pk_model`), the cross noise c(z) on the intensity
@@ -709,8 +701,93 @@ convolutions (P16); on the stored setups of
 three selections, top-hat smoothing with the sky-subtracted tracers, a
 min_flux mesh with a detection probability, and RSD) its monopole and
 quadrupole are SIMPLE's to at most 7e-7 of |signal P0| + |noise P0|, which
-is SIMPLE's float32 rounding (signal 3.7e-7 after P16, 7.0e-7 before). It differs from SIMPLE a064a48's class in
+is SIMPLE's float32 rounding (signal 3.7e-7 after P16, 7.0e-7 before), except for the pixel noise of the
+sky-subtracted intensity (first entry below). It differs from SIMPLE a064a48's class in
 these ways:
+
+* **The pixel noise of the sky-subtracted intensity.** For a pixel noise
+  σ(x) that changes within a slice along the line of sight (a `sigma_noise`
+  mesh), SIMPLE's model of the `sky_subtracted_intensity` noise is wrong,
+  and simple-jax computes the exact expectation instead
+  (`simple_jax.pk_model.sky_subtracted_white_noise`; the same fix is
+  proposed for SIMPLE).
+
+  *The exact sum.* Sums run over the N_c cells of the mesh, and
+  d̃(k) = Σ_x d(x) e^{-ik·x}. The pixel noise in units of the mean intensity
+  is n(y) = σ(y) e(y) with ⟨e(y) e(y′)⟩ = 1 for y = y′ and 0 otherwise. The
+  estimator subtracts the sky average T[n], T[n](x) = Σ_y T(x − y) n(y)
+  with T(r) the inverse Fourier transform of D_sky(k_perp), and then
+  multiplies by the mask W ([Outputs](outputs.md), "What P0 and P2 are"; the
+  subtraction of the slice mean in between changes
+  nothing here, since D_sky(0) = 1 and so n − T[n] has mean 0 in every
+  slice). So the map is
+
+      d(x) = W(x) Σ_y F(x − y) n(y),   F(r) = [r = 0] − T(r),
+
+  and with the estimator's P(k) = V |d̃(k)|² / N_c² and
+  a²(y) = σ²(y) V_cell, V_cell = V / N_c,
+
+      ⟨|d̃(k)|²⟩ = Σ_y σ²(y) |Σ_x W(x) F(x − y) e^{-ik·x}|²,
+      N(k) = V ⟨|d̃(k)|²⟩ / N_c² = (1 / N_c) Σ_y a²(y) |Σ_x W(x) F(x − y) e^{-ik·x}|².
+
+  The first line uses only ⟨n(y) n(y′)⟩ = σ²(y) [y = y′]. D_sky depends on
+  k_perp only, so F(r) = 0 unless r lies within one slice; the inner sum
+  then runs over the slice of y, and its absolute value is that of the 2D
+  Fourier transform of W(x) F(x − y) in that slice. N(k) therefore depends
+  on k_perp only.
+
+  *Two limits.* Without a mask the inner sum is (1 − D_sky(k_perp)) e^{-ik·y}
+  and N(k) = mean(a²) (1 − D_sky)², which is S_bar V (1 − D_sky)², the
+  `do_model_shot_noise` form.
+  For the same a² in all cells, N(k) = a² times (1 − D_sky)² convolved with
+  the window W, the power of W times a field of power a² (1 − D_sky)².
+
+  *What SIMPLE computes.* (1 − D_sky)² convolved with the window W a (SIMPLE
+  commit 629ad19; simple-jax up to c48cfd5). That is the power of
+  W a (e − T[e]): σ is applied after the sky average instead of before it.
+  The two agree only if σ is the same in all cells of a slice (then
+  T[σ e] = σ T[e], since T averages within a slice).
+
+  *Size.* (i) Setup `sky_subtracted_tophat` of
+  `validation/tests/test_model_regression.py` (config 3 with top-hat
+  spectral smoothing: 64³ cells, 512 Mpc/h box, z = 2.2245, detected
+  galaxies in the intensity map, its mask with weights 0 to 0.28, mean 0.17,
+  the same in every slice, its σ mesh with rms / mean 0.71, sky radius
+  9.96 Mpc/h; SIMPLE's model as stored from SIMPLE a064a48, the exact sum
+  from `validation/expectation.py` at this PR): the exact pixel noise P0 is
+  2.05, 1.69 and 1.03 times SIMPLE's term at k = 0.016, 0.098 and
+  0.385 h/Mpc; the whole noise model of the tracer (Poisson plus pixel)
+  rises by 56, 37 and 2 %, and signal plus noise (signal b² P_lin from the
+  config's input P(k) table) by 21, 12 and 1.4 %. (ii) The audit's pure-noise
+  case (`validation/tests/test_sky_pixel_noise.py`: 32³ cells, 256 Mpc/h,
+  sky radius 20.9 Mpc/h, σ ∝ 1/√N_IFU with N_IFU = 1 to 4 per sky pixel,
+  eight bins from k = 0 to 0.39 h/Mpc): without a mask SIMPLE's term is 30,
+  2.2, 1.2 and 1.05 times the exact sum in the first four bins; with a mask
+  of 35 % of the sky pixels it is 14, 12, 7 and 2.5 % too high.
+
+  *Checked by.* `test_sky_pixel_noise.py`: the numpy sum of
+  `validation/expectation.py` against the two limits and against the mean
+  power of 2000 noise maps through `simple_jax.prepare` (within 1.8 standard
+  errors of 0.04 to 0.7 %), and the model against that sum (6e-7 of the white
+  level). No simpler formula is used, because none that was tried holds on
+  setup (i): with the first two terms of the expansion of |…|² exact and the
+  third approximated, the model was 80 % too high in the first bin; with
+  (1 − D_sky)² convolved with W, times mean(W² a²) / mean(W²) (the audit's
+  suggestion, within 2 % on case (ii)), 33 % too low.
+
+  *Time.* One 2D FFT of the mesh for each of the n_y n_z cells of a slice.
+  If the mask and σ² are each a profile along the line of sight times a
+  pattern on the sky, every slice gives the same sum up to a factor and one
+  slice is computed; so too without a mask, or with one that is the same in
+  all cells of each slice, for any σ (then only the mean of σ² over each
+  slice enters). Config 3 has this form, and so has the HETDEX-like mock
+  of the SIMPLE paper: a mask that is constant along the line of sight and
+  σ = a level that changes with wavelength / √N_IFU(sky position)
+  (arXiv:2307.08475, Sect. 4, the equation for σ_Iλ(x); read in the arXiv
+  source). One slice takes 0.2 s
+  for 64³ and 70 s for 311³ cells. Otherwise all slices are: 3.7 s for 64³,
+  and for 311³ about 4 hours (extrapolated from three of the 96,721 steps).
+  Times on 4 cores of an Intel Xeon at 2.3 GHz, JAX 0.12.0.1, CPU.
 
 * **`limit_ngal`.** The model uses the flux limit that `limit_ngal` gives,
   the one the mock selects with. SIMPLE's model ignores `limit_ngal` and

@@ -37,7 +37,24 @@ redshifts, which SIMPLE finds with astropy's z_at_value to about 1e-8
 SIMPLE's class on top of it (simple_jax.model.Power_Spectrum_Model) is
 compared to the same references with the same tolerances, from what its
 get_models() writes to its output file.
+
+One part of the JAX model differs from the stored SIMPLE model on purpose:
+the pixel noise of the sky-subtracted intensity, for a sigma that changes
+within a slice (setup sky_subtracted_tophat, with config 3's sigma mesh).
+SIMPLE a064a48, which made the references, convolves (1 - D_sky)^2 with the
+window W sigma; simple_jax.pk_model computes the exact sum over the cells
+(sky_subtracted_white_noise; tested in test_sky_pixel_noise.py). For this
+tracer the JAX tests compare with the stored noise plus the difference
+"exact sum minus SIMPLE's term" (sky_pixel_noise_change), both computed here
+with numpy from validation/expectation.py, with the same tolerance. So the
+stored file still pins the Poisson noise of this tracer, and the exact sum
+is checked a second time on a 64^3 mesh with a fractional mask. The change
+is large: in this setup the exact pixel noise P0 is 2.05 times SIMPLE's term
+in the first bin (k = 0.016 h/Mpc), 1.69 times at k = 0.098 h/Mpc and 1.03
+times in the last bin (k = 0.385 h/Mpc).
 """
+import functools
+
 import astropy.units as u
 import h5py
 import numpy as np
@@ -45,6 +62,7 @@ import pytest
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
+from validation import expectation
 from validation.backends import I_UNIT
 from validation.intensity import evaluate, min_flux_is_mesh
 from validation.make_model_reference import (SETUPS, model_config, model_reference_file,
@@ -174,7 +192,35 @@ def jax_inputs(config):
                 P_lin=pk_model.interpolate(k, k_table, P_table), s_par=s_par, s_perp=s_perp,
                 s_perp_sky=s_perp_sky, z=z, I_over_mean=I / I_mean,
                 W_I=mask * (I / I_mean)[:, None, None], W_g=mask, mask=mask,
-                P_shot_I=P_shot_I, c=c, n_bar=n_bar / h**3, a2_pixel=a2_pixel)
+                P_shot_I=P_shot_I, c=c, n_bar=n_bar / h**3, a2_pixel=a2_pixel, box_size=box_size)
+
+
+# the (setup, tracer) whose JAX noise differs from the stored SIMPLE model on
+# purpose (see the module docstring)
+SKY_PIXEL_NOISE_CHANGED = [("sky_subtracted_tophat", "sky_subtracted_intensity")]
+
+
+@functools.lru_cache(maxsize=None)
+def sky_pixel_noise_change(setup, tracer):
+    """{"P0", "P2"}: the monopole and quadrupole of the exact pixel noise of
+    the sky-subtracted intensity minus SIMPLE a064a48's term for it,
+    (1 - D_sky)^2 without the k_perp = 0 modes convolved with the window
+    W a, a^2 = (sigma / <I>)^2 V_cell, in the setup's bins; zeros for every
+    other (setup, tracer). Computed with numpy (validation/expectation.py)
+    from the mask, a^2 and sky radius of jax_inputs; 9 s, so kept for the
+    second test that needs it."""
+    config = model_config(setup)
+    if (setup, tracer) not in SKY_PIXEL_NOISE_CHANGED:
+        return {"P0": np.zeros(config["nkbin"]), "P2": np.zeros(config["nkbin"])}
+    i = jax_inputs(config)
+    n, box = config["N_mesh"][0], float(i["box_size"][0])  # a cubic mesh
+    W, a2 = np.asarray(i["mask"], dtype=float), np.asarray(i["a2_pixel"], dtype=float)
+    D_sky = expectation.sky_tophat(box, n, float(i["s_perp_sky"]))
+    k, mu, k_perp = expectation.k_grid(box, n)
+    exact = expectation.sky_subtracted_white_noise(W, a2, D_sky)
+    simple = expectation.convolve_window(np.where(k_perp == 0, 0.0, (1 - D_sky)**2), W * np.sqrt(a2), W * np.sqrt(a2))
+    _, P0, P2 = expectation.bin_multipoles(exact - simple, k, mu, config["kmin"], config["kmax"], config["nkbin"])
+    return {"P0": P0, "P2": P2}
 
 
 def jax_signal(config, inputs):
@@ -289,9 +335,10 @@ def test_jax_noise_matches_reference(setup):
         for key in ["P_shot", "S_bar"]:
             np.testing.assert_allclose(results[tracer][key], expected[key], rtol=JAX_RTOL, atol=0,
                                        err_msg=f"{tracer} {key}")
+        change = sky_pixel_noise_change(setup, tracer)
         for key in ["noise_P0", "noise_P2"]:
-            assert np.all(np.abs(results[tracer][key] - expected[key]) <= MULTIPOLE_RTOL * scale), \
-                f"{tracer} {key}"
+            assert np.all(np.abs(results[tracer][key] - expected[key] - change[key[-2:]])
+                          <= MULTIPOLE_RTOL * scale), f"{tracer} {key}"
 
 
 @pytest.mark.parametrize("setup", SETUPS)
@@ -318,7 +365,7 @@ def test_model_class_matches_reference(setup, tmp_path):
             np.testing.assert_allclose(result[key], expected[key], rtol=JAX_RTOL, atol=0,
                                        err_msg=f"{tracer} {key}")
         for written_key, ell in [("monopole", "P0"), ("quadrupole", "P2")]:
-            total = expected["signal_" + ell] + expected["noise_" + ell]
+            total = expected["signal_" + ell] + expected["noise_" + ell] + sky_pixel_noise_change(setup, tracer)[ell]
             assert np.all(np.abs(result[written_key] - total) <= MULTIPOLE_RTOL * scale), \
                 f"{tracer} {written_key}"
 

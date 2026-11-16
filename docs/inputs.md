@@ -346,6 +346,12 @@ lengths are computed at z_mid and used for the whole box.
   noise over a disc of comoving radius D(z_mid) × `footprint_radius` across
   the LOS, and is subtracted from the intensity map
   (`simple_jax.prepare`).
+* The model of `sky_subtracted_intensity` with a `sigma_noise` mesh sums over
+  the cells of the mesh for its pixel noise. This is fast without a mask,
+  and if the mask and σ² are each a profile along the LOS times a pattern on
+  the sky (about a minute for 311³ cells on a CPU), and slow otherwise
+  (hours for 311³ cells): see [Differences from SIMPLE](differences_from_simple.md), "The
+  power spectrum model".
 
 ## Power spectra
 
