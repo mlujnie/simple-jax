@@ -287,15 +287,25 @@ def check_cosmology(cosmo):
     """Raise an error if P(k) and f(k) cannot be computed from the astropy
     cosmology `cosmo`: growth() solves the growth equation for a constant
     dark-energy equation of state w, so a w that changes with redshift (e.g.
-    w0waCDM with wa != 0) is refused."""
+    w0waCDM with wa != 0) is refused; and the transfer functions need the
+    baryon density Ob0 and the CMB temperature Tcmb0, which astropy leaves
+    at None or 0 when they are not given (e.g. FlatLambdaCDM(H0=70, Om0=0.3))."""
+    tables = ("give P(k) and f(k) as tables, with the input keys input_pk_filename and "
+              "f_growth_filename (for example from CAMB or CLASS).")
+    # Ob0 is None (astropy 5) or 0 (astropy 8) when it was not given; Tcmb0 is then 0 K
+    missing = [name for name, value in [("Ob0", cosmo.Ob0), ("Tcmb0", cosmo.Tcmb0.value)] if not value]
+    if missing:
+        raise ValueError(
+            f"this cosmology has no {' and no '.join(missing)}, which simple-jax needs to compute the "
+            f"linear P(k) and the growth rate f(k). Add {' and '.join(missing)} to the cosmology (and "
+            "m_nu, if the neutrinos have mass), or " + tables)
     # w at z = 0 and at 30 redshifts up to z = 147, where the growth starts
     w = cosmo.w(np.append(0.0, np.geomspace(0.01, np.expm1(5), 30)))
     if np.ptp(w) > 1e-10:
         raise ValueError(
             "the dark-energy equation of state w of this cosmology changes with redshift "
             f"(w = {w[0]:.8g} at z = 0 and {w[-1]:.8g} at z = 147), and simple-jax computes the linear "
-            "P(k) and the growth rate f(k) only for a constant w. Give both as tables, with the input "
-            "keys input_pk_filename and f_growth_filename (for example from CAMB or CLASS).")
+            "P(k) and the growth rate f(k) only for a constant w: " + tables)
 
 
 def compute_pk_simple(cosmo, n_s, lnAs, z, k=K_TABLE):
