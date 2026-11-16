@@ -172,6 +172,27 @@ def test_copies_simple_tables(code):
     np.testing.assert_allclose(out["flux"], L / (4 * np.pi * D_L**2), rtol=1e-12)
 
 
+def test_redshift_does_not_depend_on_the_cells():
+    """A galaxy's redshift is the redshift at its comoving distance D_min + x, whatever the number of
+    cells along the line of sight: IntensityMock.redshifts for config 1's box (512 Mpc/h at z = 2.2245)
+    with 4 and with 64 cells along x gives the same z, and astropy's D(z) - D(z_mid - dz) is x to
+    1e-7 Mpc (1e-10 in z). (SIMPLE, and simple-jax up to 40e4496, interpolate z(D) linearly between
+    N_mesh[0] redshifts: off by up to 8.7e-6 in z for 64 cells, see the docstring above, and by more
+    for fewer cells; the audit's finding M21.)"""
+    mock = pytest.importorskip("simple_jax.mock")
+    cosmo = cosmology()
+    x = np.linspace(0, 512, 201).astype(np.float32)  # Mpc/h
+    position = np.stack([x, np.full(201, 4.0), np.full(201, 4.0)], axis=1)
+    z = {}
+    for n_x in [4, 64]:
+        lim = mock.IntensityMock(dict(CONFIG, N_mesh=[n_x, 64, 64]))
+        z[n_x] = np.asarray(lim.redshifts(position, None, False)["cosmo_redshift"])
+        D = cosmo.comoving_distance(z[n_x]).to_value(u.Mpc)
+        D_min = cosmo.comoving_distance(Z_MID - lim.delta_redshift).to_value(u.Mpc)
+        np.testing.assert_allclose(D - D_min, x / cosmo.h, rtol=0, atol=1e-7, err_msg=f"{n_x} cells")
+    np.testing.assert_array_equal(z[4], z[64])
+
+
 @pytest.mark.parametrize("code", CODES)
 @pytest.mark.parametrize("dtype", [np.float64, np.float32])
 def test_cell_indices(dtype, code):
