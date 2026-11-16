@@ -319,7 +319,43 @@ re-opened for this page.
   project files `jax-save-load/simple_drops_selection_function.py`
   (+ `_out.txt`).
 
-### 11. aH given to the generator
+### 11. The luminosity limit of a flux limit is clipped to [Lmin, Lmax]
+
+* **What.** For a flux limit that is a number or a function of z (also one
+  derived from `limit_ngal`), SIMPLE 25add5b integrates the luminosity
+  function from L_lim(z) = 4π D_L(z)² S_lim(z) to Lmax for the detected
+  galaxies, and from Lmin to L_lim(z) for the undetected ones, also where
+  L_lim lies below Lmin or above Lmax (`simple/simple.py`,
+  `mean_intensity_per_redshift`; `simple/pk_3d_model.py`,
+  `intensity_shot_noise_per_slice`). The mock has no galaxies there. With
+  L_lim below Lmin, the expected n̄ of the detected galaxies, which the
+  galaxy map is divided by, is then larger than the density of all
+  galaxies, and n̄ and the mean intensity of the undetected ones are
+  negative. simple-jax clips L_lim to [Lmin, Lmax]
+  (`simple_jax.mean_intensity.clip_limit`), as both codes do for a
+  `min_flux` mesh: a limit below Lmin detects all galaxies, one above Lmax
+  none. This is not a difference from a SIMPLE that includes
+  SIMPLE #26, which clips it in the same way.
+* **Size.** None where L_lim is inside [Lmin, Lmax] in every slice, as in
+  every validation config (their stored references did not change with the
+  clipping). Otherwise large. Measured with simple-jax 40e4496, which had
+  SIMPLE's integrals, and with the clipping (simple-jax #122): astropy's
+  Planck18, z = 2 in every slice (`single_redshift`), 128 Mpc/h box, 32³
+  cells, bias 1.5, no RSD, noise, mask or smoothing; Schechter luminosity
+  function (L* = 4.87e42 erg/s, φ* = 3.37e-4 Mpc⁻³, α = −1.8) from
+  Lmin = 2e41 erg/s, whose flux at z = 2 is 6.59e-18 erg/s/cm²; galaxy map
+  of the detected galaxies. For S_lim = 1e-18 and 1e-19 erg/s/cm², the
+  unclipped n̄ is 2.36e-2 and 1.67e-1 Mpc⁻³, against 4.37e-3 Mpc⁻³ of all
+  galaxies, which the mock has (5.4 and 38 times too large); the galaxy P0
+  is too small by the square of that, e.g. by 1460 in every bin for
+  S_lim = 1e-19 erg/s/cm² (seed 1, 7 bins from k = 0.05 to 0.75 h/Mpc).
+* **Source.** `simple_jax/mean_intensity.py` (module docstring,
+  `clip_limit`); `validation/tests/test_flux_limit_range.py`; simple-jax
+  #122; the pre-publication audit of simple-jax c48cfd5 (finding W3,
+  project files `simple-jax-audit-fable/repro/R1/t2_edge.py` and
+  `R4/llim.py`).
+
+### 12. aH given to the generator
 
 * **What.** The generator turns its displacements (Mpc/h) into velocities
   (km/s) with the factor aH f(k). simple-jax gives it
@@ -475,7 +511,7 @@ the same results. Most are on the project's list of items to check later
   is affected in the same way (inferred, not measured). Not fixed yet
   (to be decided).
 * Smaller ones: `selection_function` ignored unless `min_flux` is a mesh;
-  L_lim not clipped to [Lmin, Lmax]; 'undetected' without a flux limit; in
+  'undetected' without a flux limit; in
   the model (`simple_jax.pk_model`), the cross noise c(z) on the intensity
   window (the same as the exact form while the masks do not change along
   the line of sight, as in every config).
