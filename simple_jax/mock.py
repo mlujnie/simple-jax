@@ -257,12 +257,27 @@ class IntensityMock:
         # the box: z_mid, side lengths in Mpc/h (self.box as numbers, self.box_size as a
         # quantity, as in SIMPLE), cells, mask
         self.z_mid = self.redshift = float(d["redshift"])
+        if not self.z_mid > 0:
+            raise ValueError(f"redshift = {self.z_mid:g} must be above 0")
         # H(z), D(z) and D_L(z) as tables from astropy, for the JAX code
         self.cosmo = cosmology.from_astropy(astropy_cosmo, self.z_mid)
         self.single_redshift = bool(d.get("single_redshift"))
         self.RSD = bool(d.get("RSD"))  # redshift-space distortions along x
         self.box = tuple(float(b) for b in u.Quantity(d["box_size"]).to_value(Mpch))
         self.box_size = self.box * Mpch
+        # The box spans z_mid - dz to z_mid + dz along the line of sight, with
+        # D(z_mid + dz) - D(z_mid - dz) = L_x (catalog.redshift_along_los). The
+        # left side grows with dz, so the near end is at z > 0 (dz < z_mid) only
+        # if L_x < D(2 z_mid) - D(0) = D(2 z_mid). A longer box would reach
+        # z <= 0, and the distance tables end at 2 z_mid + 0.1. With
+        # single_redshift the whole box is at z_mid, so its length is not limited
+        D_max = float(cosmology.comoving_distance(2 * self.z_mid, self.cosmo)) * astropy_cosmo.h  # Mpc/h
+        if not self.single_redshift and self.box[0] >= D_max:
+            raise ValueError(
+                f"the box is {self.box[0]:.6g} Mpc/h long along the line of sight (the first axis), "
+                f"but a box around redshift {self.z_mid:g} lies at z > 0 only if it is shorter than the "
+                f"comoving distance to z = {2 * self.z_mid:g}, {D_max:.6g} Mpc/h. Use a shorter box or a "
+                f"higher redshift, or put the whole box at one redshift with single_redshift.")
         if d.get("N_mesh") is not None:
             N_mesh = d["N_mesh"]
         elif d.get("voxel_length") is not None:  # cells per side rounded down, as SIMPLE
@@ -291,6 +306,8 @@ class IntensityMock:
         self.Lmin = d["Lmin"]
         self.Lmax = u.Quantity(d.get("Lmax", np.inf * L_unit))
         Lmin, Lmax = self.Lmin.to_value(L_unit), self.Lmax.to_value(L_unit)
+        if not Lmin < Lmax:
+            raise ValueError(f"Lmin = {self.Lmin:.6g} must be below Lmax = {self.Lmax:.6g}")
         table = d["luminosity_function"]
         if isinstance(table, str):
             table = Table.read(table, format="csv")
@@ -418,6 +435,15 @@ class IntensityMock:
         defaults = {"kmin": 0.0, "kmax": np.pi * min(self.N_mesh) / max(self.box)}  # as SIMPLE
         self.kmin, self.kmax = [u.Quantity(d[key] if d.get(key) is not None else defaults[key],
                                            1 / Mpch).to_value(1 / Mpch) for key in ("kmin", "kmax")]
+        if not self.kmin < self.kmax:
+            raise ValueError(f"kmin = {self.kmin:.6g} h/Mpc must be below kmax = {self.kmax:.6g} h/Mpc")
+        # the Nyquist frequency pi / (cell size); the cells are cubic
+        k_N = np.pi * self.N_mesh[0] / self.box[0]
+        if self.kmax > k_N * (1 + 1e-9):  # 1e-9: a kmax given as k_N is not above it by round-off
+            warnings.warn(f"kmax = {self.kmax:.6g} h/Mpc is above the Nyquist frequency of the mesh, "
+                          f"k_N = {k_N:.6g} h/Mpc. The bins above k_N hold only the modes towards the "
+                          f"corners of the Fourier grid, and the bins above sqrt(3) k_N = "
+                          f"{np.sqrt(3) * k_N:.6g} h/Mpc are empty (NaN).")
         if d.get("nkbin") is not None:
             self.nkbin = int(d["nkbin"])
         elif d.get("dk") is not None:  # deprecated, as SIMPLE: the old number of bins

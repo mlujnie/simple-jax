@@ -185,8 +185,8 @@ What is taken from the cosmology:
 
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
-| `redshift` | number | required | the redshift z_mid of the box's centre |
-| `box_size` | 3 lengths (quantity array) | required | the side lengths, converted to Mpc/h |
+| `redshift` | number | required | the redshift z_mid of the box's centre, above 0 |
+| `box_size` | 3 lengths (quantity array) | required | the side lengths, converted to Mpc/h. The first one, along the line of sight, must be shorter than the comoving distance to 2 z_mid (see "Redshift along the LOS" below) |
 | `N_mesh` | 3 integers | see `voxel_length` | the number of cells along each axis. The cells must be cubic: `box_size / N_mesh` the same along the three axes (see "The grid" below) |
 | `voxel_length` | 3 lengths | none | used only without `N_mesh`: then N_mesh is box_size / voxel_length, rounded down (a ratio within 10⁻⁹ below a whole number, as a unit conversion can leave it, counts as that number). The cells are box_size / N_mesh, and must be cubic too |
 | `single_redshift` | bool | False | put the whole box at z_mid |
@@ -196,7 +196,14 @@ What is taken from the cosmology:
   Δz chosen so that the comoving distance between the two ends is the box
   length along the LOS. So z_mid is the middle in redshift, not in
   distance. Each galaxy gets the redshift of its distance from the observer.
-  With `single_redshift: True`, every galaxy and every slice is at z_mid.
+  The near end is at z > 0 only if the box is shorter along the LOS than
+  the comoving distance D(2 z_mid): the distance between the two ends,
+  D(z_mid + Δz) − D(z_mid − Δz), grows with Δz and reaches D(2 z_mid) at
+  Δz = z_mid, where the near end is at z = 0. A longer box raises an error
+  (for Planck18, D(2 z_mid) is 571 Mpc/h at z_mid = 0.1 and 60 Mpc/h at
+  z_mid = 0.01, from astropy 8).
+  With `single_redshift: True`, every galaxy and every slice is at z_mid,
+  and the length is not limited.
 * **RSD.** Each galaxy is moved along the LOS by v_x (1 + z) / H(z), with
   the velocity v_x from the lognormal generator, and painted in the cell
   it is moved to (wrapped into the periodic box). Its redshift and flux
@@ -235,7 +242,7 @@ Without either key, simple-jax raises a `KeyError` (SIMPLE a
 | --- | --- | --- | --- |
 | `luminosity_unit` | luminosity (quantity) | required | the unit of L in the luminosity function |
 | `luminosity_function` | CSV file name; a table or dict; a Python function | required | dn/dL, the number density of galaxies per unit luminosity |
-| `Lmin` | luminosity | required | the faintest galaxy that is drawn |
+| `Lmin` | luminosity | required | the faintest galaxy that is drawn; must be below `Lmax` |
 | `Lmax` | luminosity | infinity | the brightest galaxy that is drawn (infinity means 10¹⁰ Lmin, as in SIMPLE) |
 
 * **The table** (CSV file, astropy table or dict) has a column `L`, in
@@ -398,6 +405,10 @@ lengths are computed at z_mid and used for the whole box.
   galaxies), `sky_subtracted_intensity` and `sky_subtracted_cross`. For
   each tracer set to True, the monopole P0 and the quadrupole P2 are
   computed.
+* `kmin` must be below `kmax` (an error otherwise). A `kmax` above the
+  Nyquist frequency of the mesh, k_N = π / (cell size), gives a warning:
+  the bins above k_N hold only the modes towards the corners of the
+  Fourier grid, and the bins above √3 k_N are empty (NaN).
 * The default `kmax` is SIMPLE's. For a cubic box it is the Nyquist
   frequency k_N = π N / L. For a box that is not cubic, it can be below
   every axis's Nyquist frequency.
