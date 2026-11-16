@@ -308,9 +308,23 @@ re-opened for this page.
   once per mock, every 10⁻³ in z from −0.1 to 2 z_mid + 0.1, and interpolates
   them with cubic splines; SIMPLE calls astropy directly. The slice
   redshifts invert D(z) on a table of 10⁴ redshifts, where SIMPLE uses
-  astropy's `z_at_value`. The catalog stage copies SIMPLE's interpolation
-  tables (z(D) on N_mesh[0] nodes, D_L on 1000 nodes), so its coarse
-  interpolation is the same as SIMPLE's.
+  astropy's `z_at_value`. The catalog stage copies two of SIMPLE's
+  interpolation tables (the box's half width dz on 1000 nodes, D_L on 1000
+  nodes), so their coarse interpolation is the same as SIMPLE's. It does
+  not copy the third: SIMPLE interpolates z(D) linearly between only
+  N_mesh[0] redshifts from z_mid − dz − 0.1 to z_mid + dz + 0.1, so a
+  galaxy's redshift depends on the number of cells; simple-jax inverts the
+  D(z) spline (`simple_jax.cosmology.redshift_at_distance`: a linear first
+  guess between the spline's nodes and two Newton steps), to 2e-15 in z for
+  z_mid = 2.2245 (measured against the spline on 200001 redshifts,
+  Planck18). SIMPLE's z is off by up to 8.7e-6 for the 64 cells over
+  512 Mpc/h of config 1 at z_mid = 2.2245 (against astropy's `z_at_value`,
+  20,001 positions), and astropy's D(z) at SIMPLE's z is off by up to
+  5.7 Mpc for 4 cells over the same box
+  (`test_catalog.py::test_redshift_does_not_depend_on_the_cells` at the
+  commit before the change; audit finding M21). The fluxes follow the
+  redshifts: for config 1, 1.4e-5 relative at most (1000 test galaxies of
+  `test_catalog.py`).
 * **Why.** astropy cannot run inside `jax.jit`. A table keeps astropy as
   the only source of the cosmology, so that these tables can be made for
   every astropy cosmology (w0waCDM, curved universes, a user's own class;
@@ -352,9 +366,9 @@ re-opened for this page.
 ### 9. Fewer checks of bad input
 
 * **What.** Outside its tables `jnp.interp` returns the end value, where
-  SIMPLE's `interp1d` raises: a box longer than D(2 z_mid), or positions
-  beyond the 0.1 margin of the z(D) table, give wrong redshifts without an
-  error. NaN or infinite positions go into an arbitrary cell, where SIMPLE
+  SIMPLE's `interp1d` raises: a box longer than D(2 z_mid) gives wrong redshifts without an
+  error, and a position whose distance is outside the cosmology tables
+  (z < −0.1 or z > 2 z_mid + 0.1) gets the redshift NaN. NaN or infinite positions go into an arbitrary cell, where SIMPLE
   refuses them. Painting drops indices beyond the mesh and wraps negative
   ones without a check. In the other direction, the JAX generator raises an
   error where the C++ code would stop (|k| outside the P_G table) or take

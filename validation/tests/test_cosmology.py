@@ -59,20 +59,20 @@ def test_nan_outside_the_tables():
 
 @pytest.mark.parametrize("z_mid, L_x", [(0.05, 64.0), (0.3, 1000.0), (Z_MID, 512.0)])
 def test_redshift_along_los_at_low_z(z_mid, L_x):
-    # SIMPLE's z(D) table runs from z_mid - dz - 0.1, below 0 when dz > z_mid - 0.1
-    # (always for z_mid < 0.1): the redshifts along the line of sight of a box of
-    # L_x Mpc/h at z_mid, with 64 cells, are SIMPLE's recipe with astropy's D
+    # the redshifts along the line of sight of a box of L_x Mpc/h at z_mid, also at
+    # low z_mid (the tables start at z = -0.1): dz is SIMPLE's recipe with astropy's D,
+    # and z is the redshift at the distance D(z_mid - dz) + x, so that astropy's D(z)
+    # gives x back to 1e-7 Mpc
     catalog = pytest.importorskip("simple_jax.catalog")
     from simple_jax import cosmology
     astropy_cosmo = COSMOLOGIES["example"]()
     h, D = astropy_cosmo.h, lambda z: astropy_cosmo.comoving_distance(z).value
     x = np.linspace(0, L_x, 101)  # Mpc/h
-    z, dz = catalog.redshift_along_los(x, z_mid, L_x, 64, cosmology.from_astropy(astropy_cosmo, z_mid))
+    z, dz = catalog.redshift_along_los(x, z_mid, L_x, cosmology.from_astropy(astropy_cosmo, z_mid))
     dzs = np.linspace(0, z_mid, 1000)  # as catalog.redshift_along_los, with astropy's D
     expected_dz = np.interp(L_x / h, D(z_mid + dzs) - D(z_mid - dzs), dzs)
-    zs = np.linspace(z_mid - expected_dz - 0.1, z_mid + expected_dz + 0.1, 64)
     np.testing.assert_allclose(dz, expected_dz, rtol=1e-12)
-    np.testing.assert_allclose(z, np.interp(D(z_mid - expected_dz) + x / h, D(zs), zs), rtol=1e-12)
+    np.testing.assert_allclose(D(np.asarray(z)) - D(z_mid - expected_dz), x / h, rtol=0, atol=1e-7)
 
 
 def test_derivative_and_jit():
@@ -168,10 +168,9 @@ def test_mock_with_open_w0wa_cosmology():
     # (to SIMPLE's interpolation over 1000 dz, as test_catalog)
     dz, D = lim.delta_redshift, astropy_cosmo.comoving_distance
     np.testing.assert_allclose((D(z_mid + dz) - D(z_mid - dz)).value * h, 128.0, rtol=1e-6)
-    # z by SIMPLE's z(D) table of 16 redshifts, with astropy's D
-    zs = np.linspace(z_mid - dz - 0.1, z_mid + dz + 0.1, 16)
-    z = np.interp(D(z_mid - dz).value + x / h, D(zs).value, zs)
-    np.testing.assert_allclose(cat["cosmo_redshift"], z, rtol=1e-12)
+    # z is the redshift at the distance D(z_mid - dz) + x: astropy's D(z) gives x back to 1e-7 Mpc
+    np.testing.assert_allclose(D(np.asarray(cat["cosmo_redshift"])).value - D(z_mid - dz).value, x / h,
+                               rtol=0, atol=1e-7)
     D_L = astropy_cosmo.luminosity_distance(cat["cosmo_redshift"]).to_value(u.cm)
     np.testing.assert_allclose(cat["flux"], L / (4 * np.pi * D_L**2), rtol=1e-8)  # SIMPLE's D_L table, as test_catalog
     results = lim.simulate(1)

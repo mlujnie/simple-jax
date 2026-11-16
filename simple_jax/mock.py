@@ -484,8 +484,7 @@ class IntensityMock:
         if single:  # as SIMPLE's assign_single_redshift
             z = jnp.full(len(position), self.z_mid)
         else:
-            z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box[0],
-                                              self.N_mesh[0], self.cosmo)
+            z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box[0], self.cosmo)
         results = {"cosmo_redshift": z}
         if velocity is not None:  # move each galaxy along x by its velocity; z and flux stay
             x_RSD, z_RSD = catalog.rsd(position[:, 0], jnp.asarray(velocity, dtype=float)[:, 0],
@@ -804,7 +803,7 @@ class IntensityMock:
     def delta_redshift(self):
         """Half the redshift range dz of the box: D(z_mid + dz) - D(z_mid - dz)
         is the box length along the line of sight."""
-        return float(catalog.redshift_along_los(0.0, self.z_mid, self.box[0], self.N_mesh[0], self.cosmo)[1])
+        return float(catalog.redshift_along_los(0.0, self.z_mid, self.box[0], self.cosmo)[1])
 
     def generator_inputs(self):
         """The generator's inputs: the input P(k) table (k, P), the growth

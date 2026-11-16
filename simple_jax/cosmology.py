@@ -10,7 +10,7 @@ from_astropy evaluates astropy's H(z), D(z) (comoving distance along the
 line of sight) and D_L(z) (luminosity distance) once, on Z_STEP-spaced
 redshifts from z_min = -0.1 to z_max = 2 z_mid + 0.1 for a box around z_mid
 (SIMPLE's search for the box's half width dz in simple_jax.catalog keeps
-dz <= z_mid and so stays in [0, 2 z_mid], and its z(D) table spans
+dz <= z_mid and so stays in [0, 2 z_mid], and SIMPLE's z(D) table spans
 z_mid - dz - 0.1 >= -0.1 to z_mid + dz + 0.1 <= 2 z_mid + 0.1; astropy gives
 finite values for z < 0, e.g. D < 0, as SIMPLE uses them), and stores
 the cubic spline through each (scipy's CubicSpline, "not-a-knot" ends).
@@ -84,3 +84,19 @@ def comoving_distance(z, cosmo):
 def luminosity_distance(z, cosmo):
     """D_L(z) in Mpc."""
     return spline(z, cosmo["z"], cosmo["D_L"])
+
+
+def redshift_at_distance(D, cosmo):
+    """z at the comoving distance D (Mpc) along the line of sight: the
+    inverse of comoving_distance(z, cosmo), to 2e-15 in z for z_mid = 2.2245
+    and 1e-14 for z_mid = 6 (measured on 200001 redshifts over the tables,
+    Planck18). NaN for a D outside the tables."""
+    # first guess: z interpolated linearly between the tables' nodes, where
+    # D is known (off by 8e-8 in z at most, since the nodes are 1e-3 apart)
+    nodes = cosmo["z"]
+    z = jnp.interp(D, comoving_distance(nodes, cosmo), nodes)
+    # Newton steps for D(z) = D with dD/dz = c / H(z). One step brings the
+    # error from 8e-8 to 2e-15; the second is a safety margin and costs little.
+    for _ in range(2):
+        z = z - (comoving_distance(z, cosmo) - D) * hubble(z, cosmo) / C_KMS
+    return z
