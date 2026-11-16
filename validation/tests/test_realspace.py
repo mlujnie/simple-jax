@@ -110,8 +110,8 @@ def compute_expected(config_name, reference=None):
     config = load_config(config_name)
     if reference is None:
         reference = load_reference(config_name)
-    L = reference["box_size"][0][0]
-    n = config["N_mesh"][0]
+    # the box (L_x, L_y, L_z) and the mesh (n_x, n_y, n_z), with cubic cells
+    L, n = expectation.grid_of(reference["box_size"][0], config["N_mesh"])
     bins = (config["kmin"], config["kmax"], config["nkbin"])
     P_G = expectation.gaussian_power(reference["k_G"], reference["P_G"])
     line = intensity.line_weights(config)
@@ -130,7 +130,7 @@ def compute_expected(config_name, reference=None):
     D = expectation.gaussian_damping(L, n, s_par, s_perp)
 
     def E(P, removed, W1, W2=None):
-        return expectation.expected_multipoles(P, L, *bins, removed, W1, W2)
+        return expectation.expected_multipoles(P, L, *bins, removed, W1, W2, n)
 
     # n_gal is divided by the expected mean density of its slice, so its
     # signal loses only k = 0 and its noise nothing; intensity and cross lose
@@ -140,21 +140,21 @@ def compute_expected(config_name, reference=None):
     k, *n_gal = E(P_LN, k_grid == 0, W * r)
     _, *intensity_P = E(P_LN * D**2, k_perp == 0, W * I)
     _, *noise_intensity = E(D**2, k_perp == 0, W * np.sqrt(shot_I))
-    V_cell = (L / n) ** 3
+    V_cell = np.prod(L / n)
     pixel = expectation.slice_mean_white_noise(W, pixel_noise_variance(config) * V_cell, n)
-    noise_intensity = np.add(noise_intensity, expectation.bin_multipoles(pixel, k_grid, mu, *bins)[1:])
+    noise_intensity = np.add(noise_intensity, expectation.bin_multipoles(pixel, k_grid, mu, *bins, n)[1:])
     _, *cross = E(P_LN * D, k_perp == 0, W * I, W * r)
     _, *noise_cross = E(D, k_perp == 0, W * c, W)  # c has the 1 / n_bar_map
     # the mean of each slice after the smoothing along the line of sight
-    k_par = 2 * np.pi * np.fft.rfftfreq(n, d=L / n)
-    I_per_slice = np.fft.irfft(np.fft.rfft(line["I"]) * np.exp(-(k_par * s_par) ** 2 / 2), n=n)
+    k_par = 2 * np.pi * np.fft.rfftfreq(n[0], d=L[0] / n[0])
+    I_per_slice = np.fft.irfft(np.fft.rfft(line["I"]) * np.exp(-(k_par * s_par) ** 2 / 2), n=n[0])
     result = {"config": config_name, "I_mean": np.mean(I), "I_per_slice": I_per_slice,
               "n_bar": line["n_bar"], "n_bar_map": line["n_bar_map"], "P_LN": P_LN,
-              "low_k": k < np.pi * n / L / 2,
-              "noise_n_gal_weights": np.mean(np.broadcast_to(W, (n, n, n)) ** 2, axis=(1, 2)) / L**3}
+              "low_k": k < np.pi * n[0] / L[0] / 2,  # half the Nyquist frequency of the cubic cells
+              "noise_n_gal_weights": np.mean(np.broadcast_to(W, n) ** 2, axis=(1, 2)) / np.prod(L)}
     # the multipoles of a white noise of power 1 (on the grid its quadrupole is
     # not quite 0), and the expected n_gal noise, white with power mean(W^2 n_bar / n_bar_map^2)
-    result["white_P0"], result["white_P2"] = expectation.bin_multipoles(white, k_grid, mu, *bins)[1:]
+    result["white_P0"], result["white_P2"] = expectation.bin_multipoles(white, k_grid, mu, *bins, n)[1:]
     noise_n_gal = np.mean(W**2 * r / line["n_bar_map"][:, None, None])
     result["noise_n_gal_P0"], result["noise_n_gal_P2"] = noise_n_gal * result["white_P0"], noise_n_gal * result["white_P2"]
     for name, P in [("n_gal", n_gal), ("intensity", intensity_P), ("cross", cross),
@@ -449,10 +449,11 @@ def test_lognormal_P_default_and_refused():
     assert Power_Spectrum_Model(config).lognormal_P is False
     with pytest.raises(ValueError, match="real space"):
         Power_Spectrum_Model(dict(config, RSD=True), lognormal_P=True)
-    # P_LN is computed on the generator's grid, which is the mesh only for cubic cells
-    with pytest.raises(ValueError, match="generator's grid"):
-        Power_Spectrum_Model(dict(config, N_mesh=[64, 64, 32]), lognormal_P=True)
-    # the generator's number of cells, but not its cells: 0.49 L on 32 cells along z
+    # P_LN is computed on the mesh, which is the generator's grid. A mesh
+    # whose cells are not cubic is refused for every model, as for a mock
+    # (test_box_geometry.py): 16 Mpc/h cells along z, and 0.49 L on 32 cells
     box_size = Power_Spectrum_Model(config).box_size * np.array([1, 1, 0.49])
-    with pytest.raises(ValueError, match="generator's grid"):
-        Power_Spectrum_Model(dict(config, box_size=box_size, N_mesh=[64, 64, 32]), lognormal_P=True)
+    for changes in [dict(N_mesh=[64, 64, 32]), dict(box_size=box_size, N_mesh=[64, 64, 32])]:
+        for lognormal_P in [False, True]:
+            with pytest.raises(ValueError, match="cubic cells"):
+                Power_Spectrum_Model(dict(config, **changes), lognormal_P=lognormal_P)

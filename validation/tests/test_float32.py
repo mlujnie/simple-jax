@@ -44,7 +44,7 @@ def test_generator_dtypes():
     shape, box = lf.grid([128.0] * 3, 16)
     P = lf.power_on_grid(*tables[1][:2], shape, box)
     assert lf.gaussian_modes(1, shape, box, P, P)[0].dtype == jnp.complex64
-    _, x, v, grids = lognormal_catalog.from_tables(tables, [128.0] * 3, 16, 4000, 1,
+    _, x, v, grids = lognormal_catalog.from_tables(tables, shape, box, 4000, 1,
                                                    (k, 0.5 * np.ones_like(k)), 100.0)
     for array in [x, v, grids["matter"], grids["velocity"]]:
         assert array.dtype == np.float32

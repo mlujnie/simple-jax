@@ -7,6 +7,8 @@ intensity-mapping; Agrawal et al. 2017, JCAP
 
 grid    cubic cells of side D = max(L)/nmax, n_i = ceil(nmax L_i / max(L))
         cells along axis i, so the box is D n_i, which can be larger than L_i
+        (grid). A mock (simple_jax.mock) does not use this rule: its mesh has
+        cubic cells (cubic_cell), and the generator works on that mesh
 modes   on the rfft half grid, G~_g(k) a Gaussian random field with
         <|G~_g(k)|^2> = V P_G,g(|k|), V = the box volume, and G~(0) = 0; the
         matter modes from the same random numbers, G~_m = G~_g sqrt(P_G,m / P_G,g)
@@ -66,9 +68,34 @@ jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made
 import jax.numpy as jnp  # noqa: E402
 
 
+def cubic_cell(box, N_mesh):
+    """The side D of the cells of a mesh of N_mesh cells in a box of side
+    lengths `box`, if the cells are cubic: box_i / N_mesh_i the same along the
+    three axes, up to a relative 1e-9 (the round-off of a unit conversion is
+    1e-16). Raises a ValueError otherwise. The generator puts a galaxy at
+    (i + u) D in cell i (simple_jax.lognormal_catalog), which is its cell of
+    the mesh only if every cell has the side D."""
+    cells = np.asarray(box, dtype=float) / np.asarray(N_mesh)
+    if np.any(np.abs(cells - cells[0]) > 1e-9 * cells[0]):
+        def text(values):
+            return "(" + ", ".join(f"{value:.6g}" for value in values) + ")"
+        raise ValueError(
+            f"the mesh needs cubic cells: box_size = {text(box)} Mpc/h with N_mesh = {text(N_mesh)} "
+            f"has cells of {text(cells)} Mpc/h. Change box_size or N_mesh so that box_size / N_mesh "
+            f"is the same along the three axes: for cells of {cells[0]:.6g} Mpc/h, N_mesh = "
+            f"{text(np.asarray(box) / cells[0])} (whole numbers needed), or box_size = "
+            f"{text(cells[0] * np.asarray(N_mesh))} Mpc/h.")
+    return float(cells[0])
+
+
 def grid(lengths, nmax):
     """The C++ code's grid for box lengths (L_x, L_y, L_z) and nmax: the
-    number of cells along each axis, and the box lengths D n_i."""
+    number of cells along each axis, and the box lengths D n_i. Used by
+    lognormal_catalog.generate, which takes lognormal_galaxies' arguments,
+    and not by a mock. In floating point, nmax L_i / max(L) can come out just
+    above a whole number, and ceil then adds a cell: 51 cells for
+    L = (200.00000000000006,) * 3 and nmax = 50. The C++ lines (L115-131 of
+    bb7334c), compiled on their own with g++ on x86-64, give the same 51."""
     lengths = np.asarray(lengths, dtype=float)
     shape = tuple(int(np.ceil(nmax * L / lengths.max())) for L in lengths)
     return shape, lengths.max() / nmax * np.array(shape)
