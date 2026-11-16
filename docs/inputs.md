@@ -152,8 +152,8 @@ What is taken from the cosmology:
   `f_growth_filename` is missing, both tables are computed by
   `simple_jax.linear_power` at the box's `redshift`, from the cosmology,
   `n_s` and `lnAs`. **This P(k) is a fitting formula, not the result of a
-  Boltzmann code: for any result that depends on the shape of P(k), we
-  strongly recommend tables from CAMB or CLASS** (`input_pk_filename` and
+  Boltzmann code: we strongly recommend tables from CAMB or CLASS
+  instead** (`input_pk_filename` and
   `f_growth_filename`). The formulae are those of Eisenstein & Hu for the
   transfer function (Eisenstein & Hu 1998, ApJ 496, 605; with massive
   neutrinos, Eisenstein & Hu 1999, ApJ 511, 5) and for the growth with
@@ -163,7 +163,11 @@ What is taken from the cosmology:
   D.2.1); see the docstring of `simple_jax.linear_power`. From the
   cosmology they take H0, Om0 plus the massive neutrinos, Ode0, Ob0, the
   constant w, the summed mass and the number of the massive neutrino
-  species, and Tcmb0. One table from a file and one computed is allowed,
+  species, and Tcmb0. For species of unequal mass, the number of species
+  with a mass above zero is simple-jax's own choice, which is not checked
+  against a Boltzmann code (Eisenstein & Hu 1999 treat degenerate species
+  only); this is one more reason for tables from CAMB or CLASS when the
+  neutrinos have mass. One table from a file and one computed is allowed,
   but `n_s` and `lnAs` are then needed, even without RSD.
 * **The pivot of A_s.** simple-jax takes `lnAs` at k₀ = 0.05/Mpc, where
   Planck quotes it (Planck 2018 VI, A&A 641, A6, Sec. 2.1), so a Planck

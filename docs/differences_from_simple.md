@@ -210,18 +210,39 @@ re-opened for this page.
   0.0009 to 0.0019. One at a time at z = 2.2245: Om0 with the neutrinos
   −0.7 % to +1.0 % in P and +0.0009 in f; N_ν = 1 −1.8 % to +0.7 % and up
   to +0.0010; Tcmb0 up to +0.11 % and no change of f. The exact constants
-  lower P by 0.008 %. With compute_pk's N_ν = 3.046, the published Eq. 15
+  lower P by 0.010 % ((2997.92458/2998)⁴ (π/3.14159)² − 1 = −9.9e-5). With compute_pk's N_ν = 3.046, the published Eq. 15
   and the single T_CMB would raise P by up to 2.1 % (not used: N_ν is 1
   here).
-  Against CAMB 2.0.5 for the same inputs, P at k = 10⁻³ h/Mpc is now
-  0.06 % (z = 0) and 0.02 % (z = 2.2245) low, where it was 1.1 % and 1.5 %
-  high, and f at z = 2.2245 is within 0.05 % (was up to 0.17 % low; CAMB's
-  f from its P at z (1 ± 0.01)). The shape stays that of the fitting
-  formulae: up to 6.7 % above CAMB near k = 0.1 h/Mpc and 2.0 % below near
-  0.02 h/Mpc, and σ_8(z = 0) = 0.8176 against CAMB's 0.8100. For results
-  that depend on the shape, give tables from CAMB or CLASS
+  Against CAMB 2.0.5 for the same inputs (one massive species, N_ν = 1),
+  P at k = 10⁻³ h/Mpc is now 0.06 % (z = 0) and 0.02 % (z = 2.2245) low,
+  where it was 1.1 % and 1.5 % high, and f at z = 2.2245 is between 0.04 %
+  below and 0.05 % above (was up to 0.17 % low; CAMB's f from its P at
+  z (1 ± 0.01)). The shape stays that of the fitting formulae: up to 6.7 %
+  above CAMB near k = 0.1 h/Mpc and 2.0 % below near 0.02 h/Mpc, and
+  σ_8(z = 0) = 0.8176 against CAMB's 0.8100 (0.94 % high; 0.26 % before)
   (`validation/tests/test_linear_power.py`, module docstring and
   `test_against_camb`).
+
+  This comparison does not test Eq. 15, because for N_ν = 1 its published
+  form and power.f's are the same number. For two and three species of
+  equal mass the published form is not the closer one to CAMB (simple-jax
+  2a5cb5d against CAMB 2.0.5; flat ΛCDM with H0 = 67.66, Om0 = 0.30966,
+  Ob0 = 0.04897, Tcmb0 = 2.7255 K, Neff = 3.046, n_s = 0.9665,
+  ln(10¹⁰ A_s) = 3.047; 61 k from 10⁻³ to 1 h/Mpc, z = 2.2245; found by the
+  reviewer of simple-jax #127 and rerun by the author, script
+  `repro/pkg3/eq15_camb_checker.py` in the project files):
+
+  | m_ν [eV] | P / P_CAMB − 1 at k = 10⁻³ h/Mpc | published Eq. 15: largest, rms for k ≥ 0.05 h/Mpc | power.f's form: largest, rms for k ≥ 0.05 h/Mpc |
+  | --- | --- | --- | --- |
+  | 3 × 0.1 | −2.4 % | +6.3 %, 2.6 % | +3.5 %, 2.1 % |
+  | 2 × 0.15 | −1.5 % | +6.0 %, 2.2 % | +4.4 %, 1.8 % |
+  | 3 × 0.04 | −0.8 % | +7.1 %, 3.0 % | +5.3 %, 1.9 % |
+
+  The difference between the two forms is inside the error of the fitting
+  formulae themselves. Eq. 15 is kept as published (decision D4 of the fix
+  plan). The amplitude at low k is also up to 2.4 % from CAMB for these
+  cosmologies, so neither the shape nor the amplitude of this P(k) is that
+  of a Boltzmann code: we strongly recommend tables from CAMB or CLASS.
 * **A w that changes with redshift is refused.** compute_pk's growth
   equation has a constant dark-energy equation of state w, and SIMPLE gives
   it w(z) of the box (`simple/simple.py`, `run_lognormal_simulation_cpp`).

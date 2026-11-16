@@ -138,6 +138,51 @@ def test_pk_matches_compute_pk_sample(monkeypatch):
     assert np.allclose(P, P_ref, rtol=1e-6, atol=0)  # within 5.8e-7, see above
 
 
+def test_T_cmb_in_every_piece(monkeypatch):
+    """T_CMB reaches every piece (T_EH98, T_nw, T_EH99, z_eq and q of the growth): at T_CMB = 3 K,
+    far from 2.726 K, P(k) and f(k) of compute_pk's sample cosmology (m_nu = 0.2 eV, z = 1.3, as
+    test_pk_matches_compute_pk_sample) equal those of the module at simple-jax 40e4496 with its two
+    constants T_CMB and T_CMB_NW set to 3 K. That module had the temperature as a constant in each
+    piece and was the port tested against compute_pk; its values at six k are stored here (made by
+    importing simple_jax/linear_power.py of 40e4496 and setting the two constants). The other
+    intended differences are undone as in test_pk_matches_compute_pk_sample. (Between 2.726 K and
+    3 K in all pieces, P changes by 0.4 % at k = 1e-3 h/Mpc to 75 % at 1 h/Mpc. With 2.726 K, or
+    2.725 K in T_nw, written back into any one of the five places the test fails: the reviewer's
+    script pr-checks/simple-jax-pr127/mutate.py in the project files, run at this commit.)"""
+    k = np.array([1e-3, 0.01, 0.05, 0.1, 0.3, 1.0])
+    P_ref = np.array([1462.4897310445895, 6765.180774083738, 2649.2825539065107, 1001.9775155511634,
+                      130.61314908612087, 9.201270110793892])
+    f_ref = np.array([0.8967408009819027, 0.893614576487409, 0.8895717088794438, 0.8888574098148554,
+                      0.8884638864822035, 0.8883709205594337])
+    As = 2.46e-9 * (0.809 / 0.8140756)**2 * (0.05 / 0.002)**(0.963 - 1)
+    alpha_nu = lp.alpha_nu
+    monkeypatch.setattr(lp, "alpha_nu", lambda fnu, fb, y_d, n_nu: alpha_nu(fnu, fb, y_d, 1))
+    _, P, f = lp.compute_pk(0.272, 0.728, 0.0456, 0.704, -1.0, 0.963, As, 0.2, 1.3, k, n_nu=3.046, T_cmb=3.0)
+    P = P * (2998.0 / lp.C_OVER_H0)**4 * (3.14159 / np.pi)**2  # 40e4496's c/H0 and pi
+    np.testing.assert_allclose(P, P_ref, rtol=1e-12)
+    np.testing.assert_allclose(f, f_ref, rtol=1e-12)
+
+
+def test_n_nu_reaches_alpha_nu(monkeypatch):
+    """The N_nu given to compute_pk is the one in Eq. 15 inside T_EH99 (and not 1, power.f's form):
+    alpha_nu is called with it, and P(k) is the P(k) with alpha_nu(N_nu) put in by hand."""
+    calls = []
+    alpha_nu = lp.alpha_nu
+
+    def recorded(fnu, fb, y_d, n_nu):
+        calls.append(n_nu)
+        return alpha_nu(fnu, fb, y_d, n_nu)
+
+    monkeypatch.setattr(lp, "alpha_nu", recorded)
+    arguments = (0.272, 0.728, 0.0456, 0.704, -1.0, 0.963, 2.1e-9, 0.2, 1.3, np.array([0.01, 0.1, 1.0]))
+    _, P, _ = lp.compute_pk(*arguments, n_nu=3, T_cmb=2.7255)
+    assert calls == [3]
+    # and it matters: with N_nu = 1 in Eq. 15 alone, P differs by more than 1 % at k = 1 h/Mpc
+    monkeypatch.setattr(lp, "alpha_nu", lambda fnu, fb, y_d, n_nu: alpha_nu(fnu, fb, y_d, 1))
+    _, P_1, _ = lp.compute_pk(*arguments, n_nu=3, T_cmb=2.7255)
+    assert abs(P[-1] / P_1[-1] - 1) > 0.01
+
+
 def test_alpha_nu_as_published():
     """EH99 Eq. 15 as published has N_nu in its denominator, 1 - 0.193 sqrt(f_nu N_nu) + 0.169 f_nu
     N_nu^0.2 (power.f, and simple-jax up to 40e4496: no N_nu). So for the same f_nu, f_b and y_d,

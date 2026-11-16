@@ -1,9 +1,8 @@
 """The linear matter power spectrum P(k) and growth rate f(k) from the cosmology.
 
 P(k) here is a fitting formula (Eisenstein & Hu 1998, 1999), not the result
-of a Boltzmann code. For results that depend on the shape of P(k), give
-tables from CAMB or CLASS with the input keys input_pk_filename and
-f_growth_filename.
+of a Boltzmann code. We strongly recommend tables from CAMB or CLASS
+instead, with the input keys input_pk_filename and f_growth_filename.
 
 The module started as a port of lognormal_galaxies' eisensteinhubaonu/compute_pk
 (branch intensity-mapping; E. Komatsu 2015, f(k) added by A. Agrawal 2016;
@@ -22,15 +21,18 @@ with k0 = 0.05/Mpc and c/H0 = 2997.92458 Mpc/h: the linear P(k) of the
 comoving curvature perturbation R with dimensionless spectrum
 A_s (k / k0)^(n_s - 1), through the Poisson equation in the matter era,
 delta = -(2/5) k^2 (c/H0)^2 / Om0 R T(k) D (Komatsu et al. 2009, ApJS 180,
-330, Eq. 74, where k0 = 0.002/Mpc). No running of n_s. Om0 includes the
+330, Eq. 74, which has this form with the pivot k_WMAP = 0.02/Mpc). No
+running of n_s. Om0 includes the
 baryons and the massive neutrinos.
 
 k0 = 0.05/Mpc is the pivot at which Planck quotes A_s (Planck 2018 VI, A&A
 641, A6, Sec. 2.1), so that a Planck ln(10^10 A_s) can be given as it is.
-compute_pk, and so SIMPLE, take A_s at 0.002/Mpc: for the same A_s, P here
-= P of compute_pk x (0.002 / 0.05)^(n_s - 1), 12.1 % higher for n_s =
-0.9645. To reproduce SIMPLE, give A_s(0.05/Mpc) = A_s (0.05 /
-0.002)^(n_s - 1), where A_s is the amplitude given to SIMPLE.
+compute_pk, and so SIMPLE, take A_s at 0.002/Mpc (in its code; SIMPLE
+25add5b): for the same A_s, the pivot alone makes P here (0.002 /
+0.05)^(n_s - 1) times that of compute_pk, 12.1 % higher for n_s = 0.9645
+(the other differences are listed at the end). To give SIMPLE's amplitude,
+give A_s(0.05/Mpc) = A_s (0.05 / 0.002)^(n_s - 1), where A_s is the
+amplitude given to SIMPLE.
 
 The pieces (k_M = k h is the wavenumber in 1/Mpc, as the fitting formulae
 take it; omhh = Om0 h^2, f_b = Ob0 / Om0, f_nu = Omega_nu / Om0 with
@@ -86,8 +88,9 @@ equations:
 * T_EH99 takes the sound horizon of EH98 Eq. 6 (tf_fit_nu.f), where EH99
   Eq. 4 has the fit that T_nw uses (EH98 Eq. 26).
 
-Differences from compute_pk as SIMPLE runs it (each is tested in
-validation/tests/test_linear_power.py; the sizes are for Planck18 with
+Differences from compute_pk as SIMPLE runs it (each has a test in
+validation/tests/test_linear_power.py that fails when it is undone in any
+one place; the sizes are for Planck18 with
 m_nu = [0, 0, 0.06] eV, 1e-3 < k < 1 h/Mpc, and are in
 docs/differences_from_simple.md, entry 5):
 * the pivot k0 (above);
@@ -97,11 +100,20 @@ docs/differences_from_simple.md, entry 5):
   Omega_nu = m_nu / 93.1 eV / h^2;
 * N_nu is the number of massive neutrino species (EH99 Sec. 2: the species
   with "essentially equal masses"; 1 for Planck18), where compute_pk has
-  the effective number of all species, 3.046. Species of unequal mass are
-  treated as N_nu species that share the summed mass equally;
+  the effective number of all species, 3.046. For species of unequal mass
+  EH99 give no formula (they study only the case where "the most massive
+  species have essentially equal masses", and N_nu is the number of
+  these). compute_pk_simple then counts every species with a mass, as
+  N_nu species that share the summed mass equally. This is a choice of
+  simple-jax that was not checked against a Boltzmann code: for m_nu =
+  [0, 0.009, 0.05] eV it gives N_nu = 2 where EH99's sentence gives 1, and
+  the two differ by -0.4 % to +1.0 % in P (reviewer of simple-jax #127,
+  2a5cb5d, Planck18's other parameters, z = 2.2245, 1e-3 <= k <= 1 h/Mpc);
 * alpha_nu is EH99 Eq. 15 as published, with 1 - 0.193 sqrt(f_nu N_nu) +
   0.169 f_nu N_nu^0.2 in the denominator, where power.f has 1 - 0.193
-  sqrt(f_nu) + 0.169 f_nu. The two are the same for N_nu = 1;
+  sqrt(f_nu) + 0.169 f_nu. The two are the same for N_nu = 1. For N_nu = 2
+  and 3 the comparison with CAMB does not favour the published form (see
+  docs/differences_from_simple.md, entry 5);
 * T_CMB is the cosmology's (astropy's Tcmb0) in every piece, where
   compute_pk has 2.726 K, and 2.725 K in T_nw;
 * c/H0 = 2997.92458 Mpc/h and pi are exact, where compute_pk has 2998 and
