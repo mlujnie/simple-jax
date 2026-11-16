@@ -130,7 +130,8 @@ What is taken from the cosmology:
   there has a constant w). A cosmology whose w changes with redshift
   (w0waCDM with wa ≠ 0, wpwaCDM, w0wzCDM) raises an error when the mock is
   made, unless both `input_pk_filename` and `f_growth_filename` are given,
-  for example from CAMB or CLASS. SIMPLE computes them with w fixed at
+  for example from CAMB or CLASS. Both are asked for also without RSD,
+  where f(k) is not used: the check does not look at the other inputs. SIMPLE computes them with w fixed at
   w(z) of the box (simple/simple.py, `run_lognormal_simulation_cpp`), which
   is not the growth of that cosmology: for w0 = −0.9, wa = −0.5, f is 1.1,
   2.3 and 0.9 % too large at z = 0.3, 1 and 2.2245, and P 1.6 % too small,

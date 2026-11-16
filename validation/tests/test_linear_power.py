@@ -44,7 +44,7 @@ import h5py
 import numpy as np
 import pytest
 from astropy import units as u
-from astropy.cosmology import Cosmology, Flatw0waCDM, FlatwCDM, Planck18
+from astropy.cosmology import Cosmology, Flatw0waCDM, FlatwCDM, Planck18, w0wzCDM, wpwaCDM
 from astropy.cosmology import units as cu
 from scipy.integrate import quad, simpson, solve_ivp
 
@@ -74,8 +74,13 @@ def test_w_changing_with_redshift_needs_tables():
     names the two input keys; with both tables the mock runs, and a constant w is computed as before."""
     parameters = dict(H0=67.66, Om0=0.31, Ob0=0.049, Tcmb0=2.7255)
     w0wa = Flatw0waCDM(w0=-0.9, wa=-0.5, **parameters)
-    with pytest.raises(ValueError, match="input_pk_filename.*f_growth_filename"):
-        lp.compute_pk_simple(w0wa, N_S, LN_AS, Z1)
+    # astropy's other classes with a w(z): wpwaCDM (w = wp + wa (a_p - a)) and w0wzCDM (w = w0 + wz z),
+    # which have no attribute wa or another name for it, so the check must look at w(z) itself
+    changing = [w0wa, wpwaCDM(Ode0=0.69, wp=-0.9, wa=0.2, zp=0.5, **parameters),
+                w0wzCDM(Ode0=0.69, w0=-0.9, wz=0.1, **parameters)]
+    for cosmo in changing:
+        with pytest.raises(ValueError, match="input_pk_filename.*f_growth_filename"):
+            lp.compute_pk_simple(cosmo, N_S, LN_AS, Z1)
     k, P, f = lp.compute_pk_simple(FlatwCDM(w0=-0.9, **parameters), N_S, LN_AS, Z1)  # a constant w
     assert np.all(np.isfinite(P)) and np.all(np.isfinite(f))
 

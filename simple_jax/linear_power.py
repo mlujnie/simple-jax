@@ -259,7 +259,7 @@ def check_cosmology(cosmo):
     if np.ptp(w) > 1e-10:
         raise ValueError(
             "the dark-energy equation of state w of this cosmology changes with redshift "
-            f"(w = {w[0]:.4g} at z = 0 and {w[-1]:.4g} at z = 147), and simple-jax computes the linear "
+            f"(w = {w[0]:.8g} at z = 0 and {w[-1]:.8g} at z = 147), and simple-jax computes the linear "
             "P(k) and the growth rate f(k) only for a constant w. Give both as tables, with the input "
             "keys input_pk_filename and f_growth_filename (for example from CAMB or CLASS).")
 
