@@ -341,15 +341,26 @@ re-opened for this page.
   (Ode0 = 0.74) (astropy 8.0.2; the cosmologies of
   `validation/tests/test_cosmology.py::test_aH`). The galaxy velocities and
   the RSD displacements change by the inverse factor; real-space mocks do
-  not change. The change of P(k) in redshift space was not measured. The
+  not change. The change of P(k) in redshift space was not measured. An
+  estimate from linear Kaiser theory, not from a mock (no cell-size or
+  lognormal effect): the displacement scales with f, so with config 1's
+  bias 1.5 and f = 0.962 (the smallest value of the config's f(k) table,
+  which reaches 0.965; β = f/b = 0.641), a displacement 0.253 % larger
+  changes the galaxy P0 ∝ 1 + 2β/3 + β²/5 by +0.10 % and P2 ∝ 4β/3 + 4β²/7
+  by +0.31 %. The
   stored reference ensembles `validation/references/rsd_full.h5` and
   `generator_only.h5` were made with SIMPLE and so with SIMPLE's aH
-  (0.25 % smaller); they are to be remade once SIMPLE has the fix. The
+  (0.25 % smaller); they are to be remade once SIMPLE has the fix
+  (`validation/references/CHANGELOG.md`). The
   statistical test that compares with the first
   (`validation/tests/test_rsd.py`) detects a displacement scaled by 1.05
-  only in part (see its docstring).
-* **Source.** `validation/tests/test_cosmology.py::test_aH`; a pull request
-  with the same fix is open in SIMPLE.
+  only in part (see its docstring). The two mixed combinations of the
+  validation also carry both values until then: with `--pipeline reference
+  --generator jax` the JAX generator gets the cosmology's aH inside SIMPLE,
+  and with `--pipeline jax --generator cpp` the JAX pipeline gets
+  velocities made with SIMPLE's aH (`validation/backends.py`).
+* **Source.** `validation/tests/test_cosmology.py::test_aH`; the same fix
+  is proposed for SIMPLE in mlujnie/simple #24.
 
 ## Not translated yet
 

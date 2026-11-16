@@ -143,8 +143,9 @@ def test_run(tmp_path):
     P = lim.run(save_meshes=True)
     expected = backends.run(config, 1, "jax", "jax")
     assert len(lim.cat["Position"]) == expected["N_gal"] and lim.N_gal == int(expected["N_exp"])
-    # the class gives the generator SIMPLE's inputs: the same catalog as backends.jax_catalog
-    # with the config's files, the box, N_gal, the seed and aH
+    # the class gives the generator the inputs SIMPLE gives it (the config's files, the box,
+    # N_gal, the seed), except aH, which is H(z_mid) / h / (1 + z_mid) of the cosmology (SIMPLE
+    # 25add5b: 103.187, here 103.447 km/s/(Mpc/h)): the same catalog as backends.jax_catalog with them
     _, x, v, _ = backends.jax_catalog(config["input_pk_filename"], config["bias"], [512.0] * 3, 64,
                                       int(expected["N_exp"]), 1, config["f_growth_filename"],
                                       aH(lim.astropy_cosmo, lim.z_mid))

@@ -201,7 +201,11 @@ def run_jax(config, seed, generator):
     """SIMPLE-JAX: the lognormal catalog of the generator ("jax" in this
     Python, "cpp" in SIMPLE_PYTHON), then simple_jax.mock with the
     luminosities and the noise drawn with jax.random from `seed`. Returns
-    what run() returns. Needs JAX, so a recent Python."""
+    what run() returns. Needs JAX, so a recent Python. With generator "cpp"
+    the velocities are made with SIMPLE's aH (cpp_catalog), which for SIMPLE
+    25add5b is 0.25 % smaller than the aH of generator "jax" for the
+    validation cosmology (docs/differences_from_simple.md, "aH given to the
+    generator"); the compiled pipelines only have generator "jax"."""
     import jax
     from simple_jax import lognormal_catalog
     from simple_jax.simple_interface import LognormalIntensityMock
@@ -329,7 +333,8 @@ def run_compiled(config, seeds, pipeline, generator="jax"):
 def cpp_catalog(config, seed, out_dir):
     """SIMPLE's call of lognormal_galaxies for `config` and seed_lognormal =
     `seed`, with the files in out_dir: the catalog (out_dir/catalog.bin) and
-    the P_G table (out_dir/inputs/validation_pkG.dat). Needs SIMPLE, so Python 3.8."""
+    the P_G table (out_dir/inputs/validation_pkG.dat). Needs SIMPLE, so Python 3.8.
+    The velocities carry SIMPLE's aH (see run_jax)."""
     from simple.simple import LognormalIntensityMock
 
     lim = LognormalIntensityMock(dict(config, seed_lognormal=seed, out_dir=out_dir + "/",
