@@ -416,13 +416,16 @@ def jax_gaussian_power(config):
 
 
 @pytest.mark.fast
-@pytest.mark.parametrize("config_name", ["realspace_unsmoothed", "realspace_paper_small_all"])
+@pytest.mark.parametrize("config_name", ["realspace_unsmoothed", "realspace_paper_small_all",
+                                         "realspace_non_cubic"])
 def test_lognormal_P_model_matches_expectation(config_name):
     # Power_Spectrum_Model(..., lognormal_P=True) computes the grid-lognormal
     # P_LN itself, from the P_G table of simple-jax's generator, and uses it in
     # place of b^2 P_lin. Its multipoles (signal plus noise) must equal the
     # independent expectation of this module computed from the same table,
-    # with the tolerances of test_signal_matches_jax_model.
+    # with the tolerances of test_signal_matches_jax_model. realspace_non_cubic
+    # has three different box sides (384, 256, 320 Mpc/h), so a model that
+    # mixes up the axes of the box fails here.
     pytest.importorskip("jax")
     from simple_jax.model import Power_Spectrum_Model
 

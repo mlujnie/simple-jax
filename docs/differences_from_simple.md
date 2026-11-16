@@ -329,9 +329,20 @@ re-opened for this page.
   lengths and max(N_mesh), from which the C++ code makes its own grid of
   cubic cells of side D = max(L_i) / max(N_mesh) with
   n_i = ceil(max(N_mesh) L_i / max(L_i)) cells (gen_Poisson_mock_LogNormal.cpp
-  bb7334c, lines 115 to 131; ported in `simple_jax.lognormal_field.grid`,
-  which `lognormal_catalog.generate` still uses for lognormal_galaxies'
-  arguments).
+  bb7334c, lines 115 to 131). `simple_jax.lognormal_field.grid` keeps that
+  rule for `lognormal_catalog.generate`, which takes lognormal_galaxies'
+  arguments, with one change: a ratio max(N_mesh) L_i / max(L_i) that is
+  above a whole number by less than a relative 10⁻⁹ counts as that whole
+  number. `voxel_length`: N_mesh is `box_size / voxel_length` rounded
+  down, in both codes, but simple-jax first multiplies the ratio by
+  1 + 10⁻⁹, so that a ratio left just below a whole number by the unit
+  conversion gives that number of cells. SIMPLE (`astype(int)`,
+  simple/simple.py line 759 at 25add5b) gives one cell fewer there: for a
+  30 Mpc/h box and 0.5 Mpc/h voxels, both given in Mpc with Planck15's h,
+  the ratio is 59.99999999999999, and SIMPLE's rule gives 59 cells of
+  0.508 Mpc/h where simple-jax gives 60 (`test_voxel_length`; SIMPLE's
+  line was simple-jax's until 40e4496 and gave 59 there, SIMPLE itself was
+  not run).
 * **Why.** Up to simple-jax c48cfd5 the generator's grid was computed with
   that rule from `box_size` in Mpc/h. A box given in Mpc and converted to
   Mpc/h can be off in the last digit (200 Mpc/h given as
@@ -343,10 +354,19 @@ re-opened for this page.
   and the mesh differ, and the painted map is not the lognormal field of
   the generator's grid, so such a mesh is now an error (decision D1 of the
   pre-publication fix plan, November 2026).
-* **Size.** For the 200 Mpc/h box with 50³ cells at c48cfd5, the first
-  layer of cells along each axis held 1.85 to 1.99 times the expected
-  galaxy density and the other layers 0.92 to 0.99 times it (4 seeds;
-  project files `simple-jax-audit-fable/repro/R4/c6_density.py`). Whether
+* **Size.** For a 200 Mpc/h box (given as `200 * u.Mpc / Planck18.h`)
+  with 50³ cells at simple-jax 40e4496 (`simple_jax/` as at c48cfd5), the
+  generator's grid was 51³, and in the galaxy map (all galaxies, real
+  space) the first layer of cells along x, y and z held 1.99, 1.85 and
+  1.84 times the expected galaxy density and the other layers 0.90 to
+  1.06 times it. Setup: mean of 4 mocks (`IntensityMock.simulate`, seeds 1
+  to 4; JAX 0.12.0.1 on an x86-64 CPU), Planck18, n_s = 0.9665,
+  lnAs = 3.047, P(k) from the cosmology, redshift 2.8 with
+  `single_redshift`, bias 2, no mask, noise or smoothing, and the
+  luminosity function dn/dL = (φ*/L*) (L/L*)^α exp(−L/L*) with
+  L* = 2.1 × 10⁶ L_⊙, φ* = 2.8 × 10⁻³ Mpc⁻³, α = −1.87 and
+  Lmin = 10⁵ L_⊙ (947509 galaxies expected; the script is project file
+  `simple-jax-audit-fable/repro/R4/c6_density.py`). Whether
   SIMPLE with lognormal_galaxies shows the same for such a box was not
   measured; the C++ lines above, compiled on their own (g++ 13, x86-64),
   also give 51 cells for the lengths 200.00000000000006 and nmax = 50.
@@ -355,7 +375,8 @@ re-opened for this page.
   `realspace_paper_small_all` and `rsd_full` (`IntensityMock.simulate`,
   seed 3, JAX 0.12.0.1 on an x86-64 CPU) has every output array identical,
   bit for bit, at simple-jax 40e4496 and with this change.
-* **Source.** `simple_jax/lognormal_field.py` (`cubic_cell`),
+* **Source.** `simple_jax/lognormal_field.py` (`cubic_cell`, `grid`),
+  `simple_jax/mock.py` (`voxel_length`),
   `validation/tests/test_box_geometry.py`,
   `validation/tests/test_non_cubic.py`.
 

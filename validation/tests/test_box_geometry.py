@@ -19,7 +19,11 @@ and repro/R4/c6_density.py).
 * test_density_is_flat: the mean galaxy density of 8 mocks in each layer of
   cells, along each axis, is the expected one.
 * test_non_cubic_cells_raise: a mesh whose cells are not cubic raises an
-  error that names the box, the mesh and the cell sizes.
+  error that names the box, the mesh, the cell sizes and their relative
+  difference, with enough digits to show a difference just above the limit.
+* test_generate_grid: the grid of lognormal_catalog.generate
+  (lognormal_field.grid), which keeps the C++ code's rule for
+  lognormal_galaxies' arguments, does not get the extra cell either.
 * test_voxel_length: N_mesh from voxel_length is not one cell short when
   box_size / voxel_length is a whole number up to round-off.
 * test_lognormal_P_on_non_cubic_box: Power_Spectrum_Model(lognormal_P=True)
@@ -65,8 +69,9 @@ def test_generator_grid_is_the_mesh(box, N_mesh):
 def test_density_is_flat(box, N_mesh):
     # The mean over 8 mocks (seeds 1-8, run_batch) of the galaxy density in
     # each layer of cells, over the expected density. With the grid one cell too
-    # large, the first layer along the affected axes was at 1.9 to 2.0
-    # (c6_density.py). A layer of a correct mock scatters by the clustering and
+    # large, the first layer along the affected axes was at 1.84 to 1.99 for
+    # the 200 Mpc/h box in the setup of c6_density.py (entry 11 of
+    # docs/differences_from_simple.md). A layer of a correct mock scatters by the clustering and
     # the Poisson noise: over the layers of the two boxes the rms of
     # layer - 1 is 0.031 and 0.032 and the largest 0.071 and 0.088 (this
     # commit, JAX 0.12.0.1 on a CPU). The limit 0.25 is 8 times that rms
@@ -85,12 +90,39 @@ def test_non_cubic_cells_raise(box, N_mesh):
     with pytest.raises(ValueError, match="cubic cells") as error:
         mock(box, N_mesh)
     message = str(error.value)
-    # the box, the mesh and the three cell sizes, and what to change
-    for value in N_mesh + [f"{L:.6g}" for L in box] + [f"{L / n:.6g}" for L, n in zip(box, N_mesh)]:
+    # the box, the mesh and the three cell sizes (12 digits), and what to change
+    for value in N_mesh + [f"{L:.12g}" for L in box] + [f"{L / n:.12g}" for L, n in zip(box, N_mesh)]:
         assert str(value) in message, message
     assert "Change box_size or N_mesh" in message
+    # a difference just above the limit of 1e-9 shows in the numbers, and is named
+    with pytest.raises(ValueError, match="cubic cells") as error:
+        mock([200, 200, 200.000001], [50, 50, 50])
+    for text in ["(200, 200, 200.000001)", "(4, 4, 4.00000002)", "relative 5e-09 (the limit is 1e-9)"]:
+        assert text in str(error.value), str(error.value)
     # a relative difference of 1e-12 between the cell sizes is round-off, not an error
     assert mock([200, 200, 200 * (1 + 1e-12)], [50, 50, 50]).N_mesh == (50, 50, 50)
+
+
+def test_generate_grid():
+    # lognormal_catalog.generate takes lognormal_galaxies' arguments (the box
+    # lengths and nmax) and makes the C++ code's grid of n_i = ceil(nmax L_i /
+    # max(L)) cells. For the two boxes of this file as IntensityMock holds them,
+    # the ratio is one unit in the last place above 50 (first box), 30 (second
+    # box, y and z) or 32 (third box, y), and the grid must still be the mesh,
+    # not 51^3, 50 x 31 x 31 and 48 x 33 x 40 (the first two are also what the
+    # C++ lines give when compiled on their own)
+    from simple_jax import lognormal_field
+    for box, N_mesh in BOXES + [([384, 256, 320], [48, 32, 40])]:  # the last: realspace_non_cubic's
+        lengths = np.array(mock(box, N_mesh).box)  # in Mpc/h, with the round-off of the unit conversion
+        assert np.any(max(N_mesh) * lengths / lengths.max() > N_mesh)  # the case described above
+        shape, generator_box = lognormal_field.grid(lengths, max(N_mesh))
+        assert shape == tuple(N_mesh)
+        np.testing.assert_allclose(generator_box, box, rtol=1e-14)
+    # a ratio that is not whole is rounded up, as in the C++ code: the odd grid
+    # of test_lognormal_field.py (16 x 8.6 x 10.5 cells of 8.125 Mpc/h), and a
+    # ratio 1e-6 above 12
+    assert lognormal_field.grid([130.0, 70.0, 85.0], 16)[0] == (16, 9, 11)
+    assert lognormal_field.grid([32.0, 24.000002, 24.0], 16)[0] == (16, 13, 12)
 
 
 def test_voxel_length():

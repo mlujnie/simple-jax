@@ -7,7 +7,9 @@ intensity-mapping; Agrawal et al. 2017, JCAP
 
 grid    cubic cells of side D = max(L)/nmax, n_i = ceil(nmax L_i / max(L))
         cells along axis i, so the box is D n_i, which can be larger than L_i
-        (grid). A mock (simple_jax.mock) does not use this rule: its mesh has
+        (grid; a ratio within a relative 1e-9 above a whole number is taken
+        as that number, unlike in the C++ code, see grid). A mock
+        (simple_jax.mock) does not use this rule: its mesh has
         cubic cells (cubic_cell), and the generator works on that mesh
 modes   on the rfft half grid, G~_g(k) a Gaussian random field with
         <|G~_g(k)|^2> = V P_G,g(|k|), V = the box volume, and G~(0) = 0; the
@@ -76,28 +78,37 @@ def cubic_cell(box, N_mesh):
     (i + u) D in cell i (simple_jax.lognormal_catalog), which is its cell of
     the mesh only if every cell has the side D."""
     cells = np.asarray(box, dtype=float) / np.asarray(N_mesh)
-    if np.any(np.abs(cells - cells[0]) > 1e-9 * cells[0]):
-        def text(values):
-            return "(" + ", ".join(f"{value:.6g}" for value in values) + ")"
+    difference = np.max(np.abs(cells - cells[0])) / cells[0]
+    if difference > 1e-9:
+        def text(values):  # 12 digits, to show a difference of 1e-9
+            return "(" + ", ".join(f"{value:.12g}" for value in values) + ")"
         raise ValueError(
             f"the mesh needs cubic cells: box_size = {text(box)} Mpc/h with N_mesh = {text(N_mesh)} "
-            f"has cells of {text(cells)} Mpc/h. Change box_size or N_mesh so that box_size / N_mesh "
-            f"is the same along the three axes: for cells of {cells[0]:.6g} Mpc/h, N_mesh = "
+            f"has cells of {text(cells)} Mpc/h, which differ by a relative {difference:.3g} (the limit "
+            f"is 1e-9). Change box_size or N_mesh so that box_size / N_mesh is the same along the "
+            f"three axes: for cells of {cells[0]:.12g} Mpc/h, N_mesh = "
             f"{text(np.asarray(box) / cells[0])} (whole numbers needed), or box_size = "
             f"{text(cells[0] * np.asarray(N_mesh))} Mpc/h.")
     return float(cells[0])
 
 
 def grid(lengths, nmax):
-    """The C++ code's grid for box lengths (L_x, L_y, L_z) and nmax: the
-    number of cells along each axis, and the box lengths D n_i. Used by
-    lognormal_catalog.generate, which takes lognormal_galaxies' arguments,
-    and not by a mock. In floating point, nmax L_i / max(L) can come out just
-    above a whole number, and ceil then adds a cell: 51 cells for
-    L = (200.00000000000006,) * 3 and nmax = 50. The C++ lines (L115-131 of
-    bb7334c), compiled on their own with g++ on x86-64, give the same 51."""
+    """The C++ code's grid for box lengths (L_x, L_y, L_z) and nmax: cubic
+    cells of side D = max(L) / nmax, n_i = ceil(nmax L_i / max(L)) cells along
+    axis i, and the box lengths D n_i (gen_Poisson_mock_LogNormal.cpp bb7334c,
+    L115-131). Used by lognormal_catalog.generate, which takes
+    lognormal_galaxies' arguments, and not by a mock.
+
+    One difference from the C++ code: a ratio nmax L_i / max(L) that is above
+    a whole number by less than a relative 1e-9 counts as that whole number.
+    In floating point the ratio of a box that is a whole number of cells can
+    come out one unit in the last place too high, and ceil then adds a cell:
+    for L = (200.00000000000006,) * 3 and nmax = 50 the ratio is
+    50.00000000000001, and the C++ lines, compiled on their own with g++ on
+    x86-64, give 51 cells (a box of 204 Mpc/h). Here it gives 50."""
     lengths = np.asarray(lengths, dtype=float)
-    shape = tuple(int(np.ceil(nmax * L / lengths.max())) for L in lengths)
+    ratios = nmax * lengths / lengths.max()
+    shape = tuple(int(n) for n in np.ceil(ratios * (1 - 1e-9)))
     return shape, lengths.max() / nmax * np.array(shape)
 
 
