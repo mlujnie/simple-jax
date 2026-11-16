@@ -67,7 +67,7 @@ import h5py
 import numpy as np
 import pytest
 from astropy import units as u
-from astropy.cosmology import Cosmology, Flatw0waCDM, FlatwCDM, Planck18, w0wzCDM, wpwaCDM
+from astropy.cosmology import Cosmology, FlatLambdaCDM, Flatw0waCDM, FlatwCDM, Planck18, w0wzCDM, wpwaCDM
 from astropy.cosmology import units as cu
 from scipy.integrate import quad, simpson, solve_ivp
 
@@ -121,6 +121,32 @@ def test_w_changing_with_redshift_needs_tables():
     results = mock.IntensityMock(config).simulate(1)
     assert all(np.all(np.isfinite(value)) for key, value in results.items() if "_P" not in key)
     assert results["N_galaxies"] > 0
+
+
+def test_incomplete_cosmology_needs_Ob0_and_Tcmb0():
+    """A cosmology without the baryon density or the CMB temperature, e.g. FlatLambdaCDM(H0=70, Om0=0.3)
+    (astropy then has Ob0 = 0 or None and Tcmb0 = 0 K, which also means m_nu = None): P(k) and f(k)
+    cannot be computed from it. The error names what is missing and the two table keys, when the P(k)
+    is computed and when the mock is made (at 40e4496 an AttributeError at the first mock; the audit's
+    finding M13). With both tables the mock is made, since the cosmology then only gives distances."""
+    missing = {"Ob0.*Tcmb0": FlatLambdaCDM(H0=70, Om0=0.3),
+               "Ob0": FlatLambdaCDM(H0=70, Om0=0.3, Tcmb0=2.7255),
+               "Tcmb0": FlatLambdaCDM(H0=70, Om0=0.3, Ob0=0.049)}
+    for names, cosmo in missing.items():
+        with pytest.raises(ValueError, match=names + ".*input_pk_filename.*f_growth_filename") as error:
+            lp.compute_pk_simple(cosmo, N_S, LN_AS, Z1)
+        if names == "Ob0":  # the error does not name what the cosmology has
+            assert "Tcmb0" not in str(error.value)
+    k, P, f = lp.compute_pk_simple(FlatLambdaCDM(H0=70, Om0=0.3, Ob0=0.049, Tcmb0=2.7255), N_S, LN_AS, Z1)
+    assert np.all(np.isfinite(P)) and np.all(np.isfinite(f))
+
+    mock = pytest.importorskip("simple_jax.mock")  # skips the rest without JAX
+    from validation.tests.test_cosmology import open_w0wa_config
+    config = dict(open_w0wa_config(), cosmology=missing["Ob0.*Tcmb0"])
+    for key in ["input_pk_filename", "f_growth_filename"]:
+        with pytest.raises(ValueError, match="Ob0.*Tcmb0"):
+            mock.IntensityMock({name: value for name, value in config.items() if name != key})
+    mock.IntensityMock(config)  # with both tables: no error
 
 
 def test_pk_matches_compute_pk_sample(monkeypatch):
