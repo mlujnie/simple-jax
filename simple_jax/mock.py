@@ -338,6 +338,31 @@ class IntensityMock:
             if not np.isfinite(self.S_lim):  # NaN outside [0, n(>Lmin)]; SIMPLE raises above n(>Lmin)
                 raise ValueError(f"limit_ngal = {n_lim} Mpc^-3 is outside [0, n(>Lmin)]")
         self.galaxy_selection = dict(d["galaxy_selection"])  # a copy: a later change of the input is not seen
+        # checked here, not when the maps are painted. Without a flux limit every
+        # galaxy is detected, so a map of the undetected ones would be empty
+        no_limit = self.S_lim is None and self.S_lim_table is None and self.S_lim_mesh is None
+        for tracer in ("intensity", "n_gal"):
+            if tracer not in self.galaxy_selection:
+                raise ValueError(f"galaxy_selection needs the key '{tracer}'")
+            choice = self.galaxy_selection[tracer]
+            if choice not in ("all", "detected", "undetected"):
+                raise ValueError(f"galaxy_selection['{tracer}'] is {choice!r}; "
+                                 "it must be 'all', 'detected' or 'undetected'")
+            if choice == "undetected" and no_limit:
+                raise ValueError(f"galaxy_selection['{tracer}'] = 'undetected' needs a flux limit (min_flux or "
+                                 "limit_ngal): without one every galaxy is detected and the map would be empty")
+        # the intensity map is divided by the expected mean intensity of its
+        # galaxies, which is 0 if the flux limit leaves it none in the whole box
+        # (rho_L = 0 in every slice; with a mesh the mean is measured instead)
+        if self.S_lim_mesh is None:
+            z = self.slice_redshifts()
+            rho_L = mean_intensity.luminosity_density(z, self.galaxy_selection["intensity"], self.lf,
+                                                      self.cosmo, self.flux_limit(z))  # erg/s/Mpc^3
+            if not np.any(np.asarray(rho_L) > 0):
+                raise ValueError(f"galaxy_selection['intensity'] = '{self.galaxy_selection['intensity']}' has no "
+                                 "galaxies in the whole box with this flux limit, so the intensity map would "
+                                 "be empty: every galaxy is detected if the limit is below the flux of Lmin "
+                                 "in every slice, and none if it is above the flux of Lmax")
 
         # detection probability p(r) of a galaxy with flux r S_lim, used only
         # with a mesh (as in SIMPLE): the CSV table, sorted by r, and its

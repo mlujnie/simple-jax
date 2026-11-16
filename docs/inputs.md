@@ -248,10 +248,14 @@ every galaxy is detected.
 | `limit_ngal` | number density; ECSV file of z; function of z | none | a target number density of detected galaxies, from which S_lim is derived |
 | `selection_function` | CSV file name | none | a detection probability, used only when `min_flux` is a mesh |
 
-* **`galaxy_selection`** is not checked when the mock is made. A misspelled
-  value, such as `detect`, or a missing key raises a `KeyError` only when
-  the maps are painted. With `undetected` and no flux limit, the map is
-  empty, as in SIMPLE.
+* **`galaxy_selection`** is checked when the mock is made. Each of these
+  raises a `ValueError`: a value other than `all`, `detected` or
+  `undetected` (such as `detect`); a missing key; `undetected` for either
+  map without a flux limit (neither `min_flux` nor `limit_ngal`), since
+  every galaxy is then detected and the map would be empty; and a flux
+  limit that leaves the intensity map without galaxies in the whole box
+  (next but one item). SIMPLE raises for an unknown value when it paints
+  the map, and makes the empty maps without an error.
 * **`min_flux` as a flux** (e.g. `3e-17 * u.erg / u.s / u.cm**2`) is one
   S_lim for the whole box.
 * **A flux limit beyond the mock's luminosities.** The galaxies have
@@ -264,12 +268,15 @@ every galaxy is detected.
   function of z, see [Differences from SIMPLE](differences_from_simple.md),
   entry 11). If the intensity map's selection then has no galaxies in the
   whole box (e.g. `undetected` with S_lim below the flux of `Lmin`
-  everywhere), `mean_intensity` is 0 and the map's power spectra are NaN
-  (0/0). In the galaxy map of the mock, a slice with n̄ = 0 is set to
-  δ = 0, as in SIMPLE (`simple/simple.py`, `Pk_multipoles`), so its power
-  spectra stay finite. The model (`Power_Spectrum_Model`) does not describe
-  such a map: it divides by n̄ of each slice, and returns `inf` for the
-  n_gal power spectrum and NaN for the cross power spectrum.
+  everywhere), the mean intensity that the map is divided by would be 0,
+  and making the mock raises a `ValueError`. This is not checked for a
+  `min_flux` mesh, where the mean is measured from the map: there
+  `mean_intensity` is 0 and the map's power spectra are NaN (0/0). In the
+  galaxy map of the mock, a slice with n̄ = 0 is set to δ = 0, as in
+  SIMPLE (`simple/simple.py`, `Pk_multipoles`), so its power spectra stay
+  finite. The model (`Power_Spectrum_Model`) does not describe such a map,
+  since it divides by n̄ of each slice: its n_gal and cross power spectra
+  raise a `ValueError` that says so (the intensity model is not affected).
 * **`min_flux` as a function of z** takes one redshift and returns a flux
   quantity. simple-jax calls it at 1000 redshifts across the box (and a
   margin) and interpolates linearly; for S_lim ∝ 1/D_L(z)² in a 512 Mpc/h
@@ -420,6 +427,8 @@ All of these are listed above. In short:
   into a table once, when the mock is made. A function of z is called with
   one redshift at a time.
 * A `limit_ngal` below 0 raises an error.
+* `galaxy_selection` is checked when the mock is made, and a selection
+  that leaves a map without galaxies raises an error.
 * `cosmo` can be used in any string, and `out_dir` and `outfile_prefix`
   are never evaluated.
 * `verbose` prints nothing, and `calc_pk_lognormal` is ignored.
