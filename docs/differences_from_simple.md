@@ -342,10 +342,12 @@ re-opened for this page.
   `validation/tests/test_cosmology.py::test_aH`). The galaxy velocities and
   the RSD displacements change by the inverse factor; real-space mocks do
   not change. The change of P(k) in redshift space was not measured. The
-  stored reference ensemble `validation/references/rsd_full.h5` was made
-  with SIMPLE and so with SIMPLE's aH (0.25 % smaller); the statistical
-  test that compares with it (`validation/tests/test_rsd.py`) detects a
-  displacement scaled by 1.05 only in part (see its docstring).
+  stored reference ensembles `validation/references/rsd_full.h5` and
+  `generator_only.h5` were made with SIMPLE and so with SIMPLE's aH
+  (0.25 % smaller); they are to be remade once SIMPLE has the fix. The
+  statistical test that compares with the first
+  (`validation/tests/test_rsd.py`) detects a displacement scaled by 1.05
+  only in part (see its docstring).
 * **Source.** `validation/tests/test_cosmology.py::test_aH`; a pull request
   with the same fix is open in SIMPLE.
 
