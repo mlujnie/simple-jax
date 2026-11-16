@@ -289,16 +289,19 @@ def check_cosmology(cosmo):
     dark-energy equation of state w, so a w that changes with redshift (e.g.
     w0waCDM with wa != 0) is refused; and the transfer functions need the
     baryon density Ob0 and the CMB temperature Tcmb0, which astropy leaves
-    at None or 0 when they are not given (e.g. FlatLambdaCDM(H0=70, Om0=0.3))."""
+    at None or 0 when they are not given (e.g. FlatLambdaCDM(H0=70, Om0=0.3)).
+    Both checks need no neutrino masses, which astropy does not have without Tcmb0."""
     tables = ("give P(k) and f(k) as tables, with the input keys input_pk_filename and "
               "f_growth_filename (for example from CAMB or CLASS).")
-    # Ob0 is None (astropy 5) or 0 (astropy 8) when it was not given; Tcmb0 is then 0 K
-    missing = [name for name, value in [("Ob0", cosmo.Ob0), ("Tcmb0", cosmo.Tcmb0.value)] if not value]
+    # Ob0 is None (astropy 5) or 0 (astropy 8) when it was not given, and Tcmb0 is then 0 K;
+    # both must be positive (astropy accepts a negative Tcmb0)
+    missing = [name for name, value in [("Ob0", cosmo.Ob0), ("Tcmb0", cosmo.Tcmb0.value)]
+               if value is None or not value > 0]
     if missing:
         raise ValueError(
-            f"this cosmology has no {' and no '.join(missing)}, which simple-jax needs to compute the "
-            f"linear P(k) and the growth rate f(k). Add {' and '.join(missing)} to the cosmology (and "
-            "m_nu, if the neutrinos have mass), or " + tables)
+            f"this cosmology has no positive {' and no positive '.join(missing)}, which simple-jax needs "
+            f"to compute the linear P(k) and the growth rate f(k). Add {' and '.join(missing)} to the "
+            "cosmology (and m_nu, if the neutrinos have mass), or " + tables)
     # w at z = 0 and at 30 redshifts up to z = 147, where the growth starts
     w = cosmo.w(np.append(0.0, np.geomspace(0.01, np.expm1(5), 30)))
     if np.ptp(w) > 1e-10:
@@ -315,7 +318,9 @@ def compute_pk_simple(cosmo, n_s, lnAs, z, k=K_TABLE):
     neutrinos, Ode0, Ob0, h, the constant w (check_cosmology), the summed
     mass and the number of the massive neutrino species, and Tcmb0."""
     check_cosmology(cosmo)
-    m_nu = cosmo.m_nu.to_value("eV")  # the mass of each neutrino species
+    # the mass of each neutrino species; astropy has m_nu = None for a cosmology
+    # without neutrino species (Neff < 1), which has no massive neutrinos
+    m_nu = np.zeros(1) if cosmo.m_nu is None else cosmo.m_nu.to_value("eV")
     mnu, n_nu = float(np.sum(m_nu)), int(np.sum(m_nu > 0))
     # astropy's Om0 is the matter without the neutrinos; the formulae want them included
     om0 = cosmo.Om0 + mnu / EV_NU / cosmo.h**2

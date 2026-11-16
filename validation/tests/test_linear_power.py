@@ -142,13 +142,13 @@ def test_incomplete_cosmology_needs_Ob0_and_Tcmb0():
     complete = dict(H0=70, Om0=0.3, Ob0=0.049, Tcmb0=2.7255)
     k, P, f = lp.compute_pk_simple(FlatLambdaCDM(**complete), N_S, LN_AS, Z1)
     assert np.all(np.isfinite(P)) and np.all(np.isfinite(f))
-    # astropy's m_nu is None also with Tcmb0 > 0 when Neff < 1 (no neutrino species): no massive
-    # neutrinos, so the same P(k) and f(k) as with one massless species (Neff only enters astropy's
-    # radiation, which linear_power does not use)
+    # astropy's m_nu is None also with Tcmb0 > 0 when Neff < 1 (no neutrino species): that is no
+    # massive neutrinos, so compute_pk with m_nu = 0 and the cosmology's other parameters
     no_species = FlatLambdaCDM(Neff=0, **complete)
     assert no_species.m_nu is None
     k0, P0, f0 = lp.compute_pk_simple(no_species, N_S, LN_AS, Z1)
-    k1, P1, f1 = lp.compute_pk_simple(FlatLambdaCDM(Neff=1, m_nu=[0.0] * u.eV, **complete), N_S, LN_AS, Z1)
+    k1, P1, f1 = lp.compute_pk(0.3, no_species.Ode0, 0.049, 0.7, -1.0, N_S, np.exp(LN_AS) * 1e-10, 0.0, Z1,
+                               n_nu=0, T_cmb=2.7255)
     np.testing.assert_array_equal(P0, P1)
     np.testing.assert_array_equal(f0, f1)
 
