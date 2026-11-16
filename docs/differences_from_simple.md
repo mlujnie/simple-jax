@@ -339,7 +339,7 @@ re-opened for this page.
 * **Size.** None where L_lim is inside [Lmin, Lmax] in every slice, as in
   every validation config (their stored references did not change with the
   clipping). Otherwise large. Measured with simple-jax 40e4496, which had
-  SIMPLE's integrals, and with the clipping (simple-jax #JAX_PR): astropy's
+  SIMPLE's integrals, and with the clipping (simple-jax #122): astropy's
   Planck18, z = 2 in every slice (`single_redshift`), 128 Mpc/h box, 32³
   cells, bias 1.5, no RSD, noise, mask or smoothing; Schechter luminosity
   function (L* = 4.87e42 erg/s, φ* = 3.37e-4 Mpc⁻³, α = −1.8) from
@@ -351,7 +351,7 @@ re-opened for this page.
   S_lim = 1e-19 erg/s/cm² (seed 1, 7 bins from k = 0.05 to 0.75 h/Mpc).
 * **Source.** `simple_jax/mean_intensity.py` (module docstring,
   `clip_limit`); `validation/tests/test_flux_limit_range.py`; simple-jax
-  #JAX_PR; the pre-publication audit of simple-jax c48cfd5 (finding W3,
+  #122; the pre-publication audit of simple-jax c48cfd5 (finding W3,
   project files `simple-jax-audit-fable/repro/R1/t2_edge.py` and
   `R4/llim.py`).
 
