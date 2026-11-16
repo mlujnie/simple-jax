@@ -131,14 +131,26 @@ def test_incomplete_cosmology_needs_Ob0_and_Tcmb0():
     finding M13). With both tables the mock is made, since the cosmology then only gives distances."""
     missing = {"Ob0.*Tcmb0": FlatLambdaCDM(H0=70, Om0=0.3),
                "Ob0": FlatLambdaCDM(H0=70, Om0=0.3, Tcmb0=2.7255),
-               "Tcmb0": FlatLambdaCDM(H0=70, Om0=0.3, Ob0=0.049)}
+               "Tcmb0": FlatLambdaCDM(H0=70, Om0=0.3, Ob0=0.049),
+               "Tcmb0 ": FlatLambdaCDM(H0=70, Om0=0.3, Ob0=0.049, Tcmb0=-1.0)}  # astropy accepts it
     for names, cosmo in missing.items():
-        with pytest.raises(ValueError, match=names + ".*input_pk_filename.*f_growth_filename") as error:
+        with pytest.raises(ValueError, match=names.strip() + ".*input_pk_filename.*f_growth_filename") as error:
             lp.compute_pk_simple(cosmo, N_S, LN_AS, Z1)
-        if names == "Ob0":  # the error does not name what the cosmology has
-            assert "Tcmb0" not in str(error.value)
-    k, P, f = lp.compute_pk_simple(FlatLambdaCDM(H0=70, Om0=0.3, Ob0=0.049, Tcmb0=2.7255), N_S, LN_AS, Z1)
+        # the error names only what is missing
+        assert ("Ob0" in str(error.value)) == ("Ob0" in names)
+        assert ("Tcmb0" in str(error.value)) == ("Tcmb0" in names)
+    complete = dict(H0=70, Om0=0.3, Ob0=0.049, Tcmb0=2.7255)
+    k, P, f = lp.compute_pk_simple(FlatLambdaCDM(**complete), N_S, LN_AS, Z1)
     assert np.all(np.isfinite(P)) and np.all(np.isfinite(f))
+    # astropy's m_nu is None also with Tcmb0 > 0 when Neff < 1 (no neutrino species): no massive
+    # neutrinos, so the same P(k) and f(k) as with one massless species (Neff only enters astropy's
+    # radiation, which linear_power does not use)
+    no_species = FlatLambdaCDM(Neff=0, **complete)
+    assert no_species.m_nu is None
+    k0, P0, f0 = lp.compute_pk_simple(no_species, N_S, LN_AS, Z1)
+    k1, P1, f1 = lp.compute_pk_simple(FlatLambdaCDM(Neff=1, m_nu=[0.0] * u.eV, **complete), N_S, LN_AS, Z1)
+    np.testing.assert_array_equal(P0, P1)
+    np.testing.assert_array_equal(f0, f1)
 
     mock = pytest.importorskip("simple_jax.mock")  # skips the rest without JAX
     from validation.tests.test_cosmology import open_w0wa_config
