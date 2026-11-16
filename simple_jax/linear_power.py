@@ -290,7 +290,8 @@ def check_cosmology(cosmo):
     w0waCDM with wa != 0) is refused; and the transfer functions need the
     baryon density Ob0 and the CMB temperature Tcmb0, which astropy leaves
     at None or 0 when they are not given (e.g. FlatLambdaCDM(H0=70, Om0=0.3)).
-    Both checks need no neutrino masses, which astropy does not have without Tcmb0."""
+    Neither check reads the neutrino masses m_nu, which astropy sets to None
+    when Tcmb0 is 0."""
     tables = ("give P(k) and f(k) as tables, with the input keys input_pk_filename and "
               "f_growth_filename (for example from CAMB or CLASS).")
     # Ob0 is None (astropy 5) or 0 (astropy 8) when it was not given, and Tcmb0 is then 0 K;

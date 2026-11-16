@@ -150,7 +150,9 @@ What is taken from the cosmology:
   (`input_pk_filename` and `f_growth_filename`) are given. (SIMPLE fails
   with an `AttributeError` for a missing `Tcmb0`, `simple/simple.py:1508`.)
   So give `Tcmb0` and `Ob0` whenever P(k) is computed, and `m_nu` if it
-  matters.
+  matters. A cosmology with `Neff` < 1 has no neutrino species in astropy
+  (`m_nu` is `None`, also if you gave one), and P(k) is then computed
+  without massive neutrinos.
 * **P(k) and f(k) from the cosmology.** If `input_pk_filename` or
   `f_growth_filename` is missing, both tables are computed by
   `simple_jax.linear_power` at the box's `redshift`, from the cosmology,
