@@ -115,14 +115,29 @@ Without them, the mock is still made, but the first draw raises a
 | `input_pk_filename` | text file | computed | the linear matter P(k) |
 | `f_growth_filename` | text file | computed | the linear growth rate f(k), used for the velocities with RSD |
 
-Any astropy cosmology works, as in SIMPLE: flat or curved, w0waCDM,
-wpwaCDM, w0wzCDM or a class of your own. For the JAX code,
-`simple_jax.cosmology.from_astropy` evaluates astropy's H(z), D(z) and
-D_L(z) once per mock and interpolates them with cubic splines (see
-[Differences from SIMPLE](differences_from_simple.md), entry 7). Note that
-the input P(k) and f(k) computed from the cosmology hold w fixed at
-w(z_mid) and pass Om0 and Ode0 only, as SIMPLE does (simple/simple.py:1514),
-so for a w0wa cosmology they are an approximation.
+What is taken from the cosmology:
+
+* **Distances, H(z) and aH** (the factor that turns the generator's
+  displacements into velocities) come from astropy for any astropy
+  cosmology: flat or curved, w0waCDM, wpwaCDM, w0wzCDM or a class of your
+  own. For the JAX code, `simple_jax.cosmology.from_astropy` evaluates
+  astropy's H(z), D(z) and D_L(z) once per mock and interpolates them with
+  cubic splines (see [Differences from SIMPLE](differences_from_simple.md),
+  entry 7).
+* **The input P(k) and f(k)**, when no table is given, are computed for a
+  dark-energy equation of state w that does not change with redshift, in a
+  flat or curved universe (`simple_jax.linear_power`: the growth equation
+  there has a constant w). A cosmology whose w changes with redshift
+  (w0waCDM with wa ≠ 0, wpwaCDM, w0wzCDM) raises an error when the mock is
+  made, unless both `input_pk_filename` and `f_growth_filename` are given,
+  for example from CAMB or CLASS. SIMPLE computes them with w fixed at
+  w(z) of the box (simple/simple.py, `run_lognormal_simulation_cpp`), which
+  is not the growth of that cosmology: for w0 = −0.9, wa = −0.5, f is 1.1,
+  2.3 and 0.9 % too large at z = 0.3, 1 and 2.2245, and P 1.6 % too small,
+  1.1 % and 0.5 % too large (simple-jax 40e4496 against the growth equation
+  with astropy's E(z); flat w0waCDM with H0 = 67.66 km/s/Mpc, Om0 = 0.31,
+  no radiation; script `R1/t4_aH.py` of the pre-publication audit, finding
+  W6).
 
 * **A dict** is passed to astropy's `FlatwCDM`, with its defaults for
   missing parameters. In astropy 8.0.2 those include `Tcmb0 = 0 K`, which

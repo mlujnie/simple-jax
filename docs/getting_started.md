@@ -45,7 +45,8 @@ CPU, most of it compiling.
 **1. The inputs.** A mock is described by one dictionary, SIMPLE's input
 dictionary, or the YAML file of it. The quickstart's inputs are in groups:
 
-* the cosmology (`Planck18` here; any astropy cosmology works) and the
+* the cosmology (`Planck18` here; any astropy cosmology, but one whose dark-energy w
+  changes with redshift needs P(k) and f(k) tables, see [Inputs](inputs.md)) and the
   primordial power spectrum
   (`n_s`, `lnAs`), from which simple-jax computes the linear matter P(k)
   and growth rate f(k);

@@ -67,9 +67,10 @@ def test_f_matches_compute_pk_for_config1():
 
 def test_w_changing_with_redshift_needs_tables():
     """A cosmology whose dark-energy w changes with redshift (w0 = -0.9, wa = -0.5): P(k) and f(k) are
-    not computed from it (the growth equation here holds w fixed; at simple-jax 40e4496, with w fixed at
+    not computed from it (the growth equation here holds w fixed; at simple-jax c48cfd5, with w fixed at
     w(z_mid), f was 1.1, 2.3 and 0.9 % too large and P 1.6 % too small, 1.1 and 0.5 % too large at
-    z = 0.3, 1 and 2.2245 against the growth equation with astropy's E(z), audit finding W6). The error
+    z = 0.3, 1 and 2.2245 against the growth equation with astropy's E(z); the audit's finding W6 and
+    its script R1/t4_aH.py, which gives the same numbers at 40e4496). The error
     names the two input keys; with both tables the mock runs, and a constant w is computed as before."""
     parameters = dict(H0=67.66, Om0=0.31, Ob0=0.049, Tcmb0=2.7255)
     w0wa = Flatw0waCDM(w0=-0.9, wa=-0.5, **parameters)

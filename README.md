@@ -7,7 +7,8 @@ Line Emission ([code](https://github.com/mlujnie/simple), paper:
 [arXiv:2307.08475](https://arxiv.org/abs/2307.08475),
 [ApJ 958 4](https://iopscience.iop.org/article/10.3847/1538-4357/acfef4)).
 
-From a cosmology (any astropy cosmology), a luminosity function and a
+From a cosmology (an astropy cosmology; a dark-energy w that changes with
+redshift needs P(k) and f(k) tables), a luminosity function and a
 description of the survey, it draws a lognormal galaxy catalog in a box, gives each galaxy a line
 luminosity, and paints the galaxies into a line-intensity map (I_λ, I_ν or
 a brightness temperature T_b) and a galaxy map. It can apply a flux limit,
