@@ -7,7 +7,9 @@ At redshift z, with phi(L) = dn/dL, both compute
     n_bar(z) = int phi(L) dL,  I(z) = c / (4 pi sr lambda_0 H(z) (1 + z)^2) int phi(L) L dL
 
 over [Lmin, Lmax] (all galaxies), [L_lim, Lmax] (detected) or [Lmin, L_lim]
-(undetected), L_lim = 4 pi D_L(z)^2 min_flux(z), by the trapezoid rule on
+(undetected), L_lim = 4 pi D_L(z)^2 min_flux(z) clipped to [Lmin, Lmax] (not
+clipped in SIMPLE 25add5b, see test_matches_simple_algorithm; a limit
+outside [Lmin, Lmax] is tested in test_flux_limit_range.py), by the trapezoid rule on
 10^4 luminosities spaced evenly in log L (10^5 for n_bar of all galaxies),
 with phi the table interpolated linearly in log L and log phi. When min_flux
 is a 3D mesh, both return the mean of the painted mesh in each slice
@@ -49,7 +51,7 @@ TOY_PHI[[2, 7]] = [0.0, -1e-4]
 # each case: a config and what replaces its inputs. Config 1 has no flux
 # limit, so all three selections are all galaxies; config 3 has the
 # flux-limit table in z (the same in its three configs). min_flux = 1e-19 as
-# a number gives L_lim < Lmin, below the table, where SIMPLE does not clip it.
+# a number gives L_lim < Lmin, below the table, where L_lim is clipped to Lmin.
 CASES = {"config 1": ("realspace_unsmoothed", {}),
          "config 3": ("realspace_paper_small_detected", {}),
          "config 3, min_flux 1e-19": ("realspace_paper_small_detected", {"min_flux": 1e-19}),
@@ -81,8 +83,9 @@ def inputs(case):
     return config, unit, L_table, phi_table, Lmin, Lmax, cosmo, S_lim
 
 
-def numpy_copy(case, tracer, selection):
-    """SIMPLE's mean_intensity_per_redshift at Z, in Mpc^-3 or I_UNIT."""
+def numpy_copy(case, tracer, selection, clip=True):
+    """SIMPLE's mean_intensity_per_redshift at Z, in Mpc^-3 or I_UNIT, with
+    L_lim clipped to [Lmin, Lmax], or not (clip False, as SIMPLE 25add5b)."""
     config, unit, L_table, phi_table, Lmin, Lmax, cosmo, S_lim = inputs(case)
     keep = phi_table > 0  # interp1d sorts the table
     log_phi = interp1d(np.log10(L_table[keep]), np.log10(phi_table[keep]), fill_value="extrapolate")
@@ -98,6 +101,8 @@ def numpy_copy(case, tracer, selection):
         L_low, L_high = np.full(len(Z), Lmin), np.full(len(Z), Lmax)
     else:
         L_lim = 4 * np.pi * cosmo.luminosity_distance(Z).to_value(u.cm)**2 * S_lim / unit
+        if clip:  # the mock has galaxies from Lmin to Lmax only
+            L_lim = np.clip(L_lim, Lmin, Lmax)
         L_low = L_lim if selection == "detected" else np.full(len(Z), Lmin)
         L_high = np.full(len(Z), Lmax) if selection == "detected" else L_lim
     moment = 0 if tracer == "n_gal" else 1
@@ -142,8 +147,12 @@ def run(code, case, tracer, selection):
 @pytest.mark.parametrize("case", CASES)
 @pytest.mark.parametrize("code", CODES)
 def test_matches_simple_algorithm(code, case, tracer, selection):
-    np.testing.assert_allclose(run(code, case, tracer, selection),
-                               numpy_copy(case, tracer, selection), rtol=1e-10)
+    result, expected = run(code, case, tracer, selection), numpy_copy(case, tracer, selection)
+    if code == "simple" and np.allclose(result, numpy_copy(case, tracer, selection, clip=False), rtol=1e-10, atol=0) \
+            and not np.allclose(result, expected, rtol=1e-10, atol=0):
+        pytest.xfail("this SIMPLE does not clip L_lim to [Lmin, Lmax] (SIMPLE 25add5b and before)")
+    # atol 0: an empty selection (L_lim clipped to Lmin, undetected) must give exactly 0
+    np.testing.assert_allclose(result, expected, rtol=1e-10, atol=0)
 
 
 @pytest.mark.parametrize("code", CODES)
