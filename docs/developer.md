@@ -12,7 +12,7 @@ for changes.
       selection.py       flux-limit selection, as SIMPLE's apply_selection_function
       smoothing.py       Gaussian, top-hat and sky top-hat smoothing of a mesh, as SIMPLE's filters
       gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
-      linear_power.py    the linear P(k) and growth rate f(k) from the cosmology, as lognormal_galaxies' compute_pk
+      linear_power.py    the linear P(k) and growth rate f(k) from the cosmology (fitting formulae; started as a port of lognormal_galaxies' compute_pk)
       mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
       lognormal_field.py  the Gaussian modes, the lognormal density field and the velocities, as lognormal_galaxies
       lognormal_catalog.py  the galaxy catalog (Poisson counts per cell, positions within the cells), as lognormal_galaxies; generate() runs the whole generator, from_tables() also gives its matter and velocity grids
