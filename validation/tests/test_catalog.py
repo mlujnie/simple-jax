@@ -20,9 +20,14 @@ values with astropy and numpy.
 SIMPLE interpolates z(D) linearly between only N_mesh[0] redshifts. On the
 64-cell LOS of config 1 its z differs from astropy's z_at_value by at most
 8.7e-6 (measured on 20,001 positions), so the redshift test uses 2e-5. The
-JAX code copies SIMPLE's interpolation tables. SIMPLE needs Python 3.8 and JAX
-a recent Python, so the two never run together; test_copies_simple_tables
-compares both with a numpy copy of SIMPLE's tables instead, to 1e-12.
+JAX code inverts D(z) itself (simple_jax.cosmology.redshift_at_distance), so
+its z is the redshift at the galaxy's distance whatever the number of cells
+(test_redshift_does_not_depend_on_the_cells), and differs from SIMPLE's by
+SIMPLE's interpolation error. Its D_L table is a copy of SIMPLE's.
+test_copies_simple_tables compares SIMPLE with a numpy copy of SIMPLE's
+tables to 1e-12, and the JAX code with astropy's D(z) and a numpy copy of
+SIMPLE's D_L table. (SIMPLE needs Python 3.8 and JAX a recent Python, so the
+two never run together.)
 """
 import astropy.constants as const
 import astropy.units as u
@@ -96,7 +101,7 @@ def run_catalog(code, n_gal, single_redshift=False, L=None):
     if single_redshift:
         z, dz = np.full(n_gal, Z_MID), 0.0
     else:
-        z, dz = catalog.redshift_along_los(position[:, 0], Z_MID, 512.0, 64, params)
+        z, dz = catalog.redshift_along_los(position[:, 0], Z_MID, 512.0, params)
     rsd_x, rsd_redshift = catalog.rsd(position[:, 0], velocity[:, 0], z, params)
     out = {"z": np.asarray(z), "dz": float(dz), "rsd_redshift": np.asarray(rsd_redshift),
            "rsd": np.stack([np.asarray(rsd_x), position[:, 1], position[:, 2]], axis=1)}
@@ -152,9 +157,11 @@ def test_flux(single_redshift, code):
 
 @pytest.mark.parametrize("code", CODES)
 def test_copies_simple_tables(code):
-    # z and flux against a numpy copy of SIMPLE's interpolation tables
+    # SIMPLE: z and flux against a numpy copy of SIMPLE's interpolation tables
     # (simple.py, delta_redshift, assign_redshift_along_axis and assign_flux),
-    # with astropy's distances, to 1e-12
+    # with astropy's distances, to 1e-12. JAX: dz and the D_L table likewise;
+    # its z is not from SIMPLE's z(D) table but the redshift at the distance
+    # D_min + x, so that astropy's D(z) gives x back to 1e-7 Mpc
     L = np.random.default_rng(2).uniform(1e41, 1e44, size=1000)
     position, _, out = run_catalog(code, 1000, L=L)
     cosmo = cosmology()
@@ -164,11 +171,16 @@ def test_copies_simple_tables(code):
 
     dzs = np.linspace(0, Z_MID, 1000)
     dz = interp1d(D(Z_MID + dzs) - D(Z_MID - dzs), dzs)(512 / cosmo.h)
-    zs = np.linspace(Z_MID - dz - 0.1, Z_MID + dz + 0.1, 64)
-    z = interp1d(D(zs), zs)(D(Z_MID - dz) + position[:, 0] / cosmo.h)
+    np.testing.assert_allclose(out["dz"], dz, rtol=1e-12)
+    if code == "jax":
+        z = out["z"]
+        np.testing.assert_allclose(D(z) - D(Z_MID - dz), position[:, 0] / cosmo.h, rtol=0, atol=1e-7)
+    else:
+        zs = np.linspace(Z_MID - dz - 0.1, Z_MID + dz + 0.1, 64)
+        z = interp1d(D(zs), zs)(D(Z_MID - dz) + position[:, 0] / cosmo.h)
+        np.testing.assert_allclose(out["z"], z, rtol=0, atol=1e-12)
     zs = np.linspace(z.min(), z.max(), 1000)
     D_L = interp1d(zs, cosmo.luminosity_distance(zs).to_value(u.cm))(z)
-    np.testing.assert_allclose(out["z"], z, rtol=0, atol=1e-12)
     np.testing.assert_allclose(out["flux"], L / (4 * np.pi * D_L**2), rtol=1e-12)
 
 

@@ -4,17 +4,20 @@ luminosity, flux and cell.
 A copy of SIMPLE's assign_redshift_along_axis, the RSD lines of
 assign_redshift_along_axis and assign_single_redshift, assign_luminosity,
 assign_flux and get_galaxy_indices (simple/simple.py, simple/tools.pyx),
-including SIMPLE's interpolation tables, so that the results agree with
-SIMPLE's galaxy by galaxy. A single redshift means calling rsd and flux
+including SIMPLE's interpolation tables for dz and D_L, so that the results
+agree with SIMPLE's galaxy by galaxy up to the error of SIMPLE's z(D) table
+(see z below). A single redshift means calling rsd and flux
 with z = z_mid. x is the line of sight (LOS), as SIMPLE's LOS = [1, 0, 0];
 z_mid is the box's middle redshift and L_x its length along x:
 
     dz      the half width with D(z_mid + dz) - D(z_mid - dz) = L_x, interpolated
             linearly over 1000 values of dz from 0 to z_mid
-    z       z(D(z_mid - dz) + x), with z(D) interpolated linearly between n_x
-            redshifts spaced evenly from z_mid - dz - 0.1 to z_mid + dz + 0.1,
-            n_x = number of cells along x (the exact z differs by up to 8.7e-6
-            for 64 cells over 512 Mpc/h at z_mid = 2.2245)
+    z       the redshift at the distance D(z_mid - dz) + x, from the inverse
+            of the D(z) spline (cosmology.redshift_at_distance). Not SIMPLE's
+            table: SIMPLE interpolates z(D) linearly between n_x redshifts
+            spaced evenly from z_mid - dz - 0.1 to z_mid + dz + 0.1, n_x =
+            number of cells along x, which is off by up to 8.7e-6 for 64
+            cells over 512 Mpc/h at z_mid = 2.2245 and by more for fewer cells
     RSD     x + v_x (1 + z) / H(z) along x, and observed redshift (1 + z)(1 + v_x / c) - 1
     flux    L / (4 pi D_L(z)^2), with D_L interpolated linearly between 1000
             redshifts from the smallest to the largest z of the catalog
@@ -25,12 +28,13 @@ z_mid is the box's middle redshift and L_x its length along x:
             at its centre, then a uniform offset within the cell
 
 Unlike SIMPLE's interp1d, which raises an error outside its tables,
-jnp.interp clamps to the end values: a box longer than D(2 z_mid), or
-positions beyond the 0.1 margin of the z(D) table, give wrong redshifts
-without an error from the functions of this module. Such a box would reach
-z <= 0: IntensityMock.__init__ raises for it, unless single_redshift is
-set, and IntensityMock.redshifts raises for it when asked for the redshifts
-along the line of sight (IntensityMock.check_box_length). Likewise, SIMPLE
+jnp.interp clamps to the end values: a box longer than D(2 z_mid) gives
+wrong redshifts without an error from the functions of this module, and a
+distance outside the cosmology tables gives the redshift NaN. Such a box
+would reach z <= 0: IntensityMock.__init__ raises for it, unless
+single_redshift is set, and IntensityMock.redshifts raises for it when
+asked for the redshifts along the line of sight
+(IntensityMock.check_box_length). Likewise, SIMPLE
 refuses NaN or infinite positions, while cell_indices puts them in an
 arbitrary cell, so positions must be finite.
 
@@ -92,19 +96,19 @@ def padded_size(N):
     return -(-N // step) * step  # N rounded up to a multiple of step
 
 
-def redshift_along_los(x, z_mid, L_x, n_x, cosmo):
+def redshift_along_los(x, z_mid, L_x, cosmo):
     """Redshift z of galaxies at LOS positions x (Mpc/h) in a box of length
-    L_x (Mpc/h) and n_x cells along x around z_mid. Also returns dz."""
+    L_x (Mpc/h) around z_mid. Also returns dz."""
     h = cosmo["H0"] / 100
     # dz: invert D(z_mid + dz) - D(z_mid - dz) on a table of 1000 dz
     dzs = jnp.linspace(0.0, z_mid, 1000)
     D_width = (cosmology.comoving_distance(z_mid + dzs, cosmo)
                - cosmology.comoving_distance(z_mid - dzs, cosmo))
     dz = jnp.interp(L_x / h, D_width, dzs)
-    # z(D) on a table of n_x redshifts, at the distance D_min + x, in Mpc
-    zs = jnp.linspace(z_mid - dz - 0.1, z_mid + dz + 0.1, n_x)
+    # z at the distance D_min + x, in Mpc (SIMPLE interpolates z(D) linearly
+    # between N_mesh[0] redshifts instead; see docs/differences_from_simple.md)
     D_min = cosmology.comoving_distance(z_mid - dz, cosmo)
-    return jnp.interp(D_min + x / h, cosmology.comoving_distance(zs, cosmo), zs), dz
+    return cosmology.redshift_at_distance(D_min + x / h, cosmo), dz
 
 
 def rsd(x, v_x, z, cosmo):

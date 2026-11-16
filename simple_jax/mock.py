@@ -638,8 +638,7 @@ class IntensityMock:
             z = jnp.full(len(position), self.z_mid)
         else:
             self.check_box_length()  # a mock made with single_redshift can have a longer box
-            z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box[0],
-                                              self.N_mesh[0], self.cosmo)
+            z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box[0], self.cosmo)
         results = {"cosmo_redshift": z}
         if velocity is not None:  # move each galaxy along x by its velocity; z and flux stay
             x_RSD, z_RSD = catalog.rsd(position[:, 0], jnp.asarray(velocity, dtype=float)[:, 0],
@@ -1069,7 +1068,7 @@ class IntensityMock:
         is the box length along the line of sight. For a mock with
         single_redshift whose box is not shorter than D(2 z_mid)
         (check_box_length), it is z_mid, the largest value of the table."""
-        return float(catalog.redshift_along_los(0.0, self.z_mid, self.box[0], self.N_mesh[0], self.cosmo)[1])
+        return float(catalog.redshift_along_los(0.0, self.z_mid, self.box[0], self.cosmo)[1])
 
     def generator_inputs(self):
         """The generator's inputs: the input P(k) table (k, P), the growth
