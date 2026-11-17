@@ -12,7 +12,6 @@ realspace_limit_ngal a limit_ngal number and realspace_probabilistic a
 min_flux mesh, each with the undetected galaxies in the intensity map or
 the detected ones in the galaxy map.
 """
-import astropy.units as u
 import pytest
 
 from validation.configs import load_config
