@@ -21,6 +21,9 @@ JAX steps that can be jitted and run for many seeds at once.
 * Redshift space: why the mocks do not follow the Kaiser formula, the factor
   sinc(k_par Δ) in the model, and how far mocks and model agree:
   :doc:`rsd`.
+* Five conventions that are easy to read differently (what ``redshift`` and
+  ``mean_intensity`` mean, the Poisson noise in a light-cone box, the sign
+  of the bias, the mean intensity with a flux-limit mesh): :doc:`conventions`.
 * The main tutorial, full and partial runs with the jitted pipeline: the
   `simple-jax tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/simple-jax-tutorial.ipynb>`_.
 * SIMPLE's tutorial run with simple-jax's SIMPLE interface: the
@@ -53,6 +56,7 @@ JAX steps that can be jitted and run for many seeds at once.
    outputs
    units
    rsd
+   conventions
 
 .. toctree::
    :maxdepth: 1

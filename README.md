@@ -74,7 +74,7 @@ def luminosity_function(L):
 inputs = {
     "cosmology": Planck18,                    # distances, H(z), and the input P(k)
     "n_s": 0.9645, "lnAs": 3.094,             # primordial P(k): n_s and ln(10^10 A_s)
-    "redshift": 2.0,                          # redshift of the box centre
+    "redshift": 2.0,                          # middle of the box in redshift
     "box_size": np.array([256, 256, 256]) * u.Mpc / Planck18.h,  # 256 Mpc/h
     "N_mesh": [64, 64, 64],                   # cells; axis 0 is the line of sight
     "RSD": True,                              # redshift-space distortions

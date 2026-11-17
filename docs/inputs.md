@@ -87,7 +87,7 @@ These keys must always be given:
 | Key | What |
 | --- | --- |
 | `cosmology` | the cosmology |
-| `redshift` | the redshift of the box's centre |
+| `redshift` | the redshift z_mid, the middle of the box in redshift |
 | `box_size` | the box's three side lengths |
 | `N_mesh` or `voxel_length` | the grid |
 | `luminosity_function`, `luminosity_unit`, `Lmin` | the luminosity function |
@@ -111,7 +111,7 @@ Without them, the mock is still made, but the first draw raises a
 | `cosmology` | an astropy cosmology; the name of one in `astropy.cosmology` (e.g. `Planck18`); the name of an ECSV file written by astropy; a dict of `FlatwCDM`'s arguments | required | the background cosmology: distances, H(z), and the input P(k) and f(k) if they are not given as files |
 | `n_s` | number | none | the spectral index of the primordial power spectrum |
 | `lnAs` | number | none | ln(10¹⁰ A_s), with A_s at the pivot 0.05/Mpc (**not as in SIMPLE**, see below) |
-| `bias` | number | none | the linear galaxy bias b, constant in k and z |
+| `bias` | number | none | the linear galaxy bias b, constant in k and z. Only b² enters the mock, so give it positive ([Conventions](conventions.md)) |
 | `input_pk_filename` | text file | computed | the linear matter P(k) |
 | `f_growth_filename` | text file | computed | the linear growth rate f(k), used for the velocities with RSD |
 
@@ -185,7 +185,7 @@ What is taken from the cosmology:
 
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
-| `redshift` | number | required | the redshift z_mid of the box's centre |
+| `redshift` | number | required | the redshift z_mid, the middle of the box in redshift, not the redshift of its centre in distance ([Conventions](conventions.md)) |
 | `box_size` | 3 lengths (quantity array) | required | the side lengths, converted to Mpc/h |
 | `N_mesh` | 3 integers | see `voxel_length` | the number of cells along each axis. The cells must be cubic: `box_size / N_mesh` the same along the three axes (see "The grid" below) |
 | `voxel_length` | 3 lengths | none | used only without `N_mesh`: then N_mesh is box_size / voxel_length, rounded down (a ratio within 10⁻⁹ below a whole number, as a unit conversion can leave it, counts as that number). The cells are box_size / N_mesh, and must be cubic too |
