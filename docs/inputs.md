@@ -422,11 +422,15 @@ A seed gives a different mock than the same seed in SIMPLE, because the
 random numbers come from `jax.random`
 ([Differences from SIMPLE](differences_from_simple.md), section 1).
 
-`Power_Spectrum_Model` takes five more arguments, which are not part of the
+`Power_Spectrum_Model` takes six more arguments, which are not part of the
 input dictionary: `do_model_shot_noise`, `out_filename`, `galaxy_mask`,
-`intensity_mask` and `lognormal_P` (default False; True models the grid-lognormal
+`intensity_mask`, `lognormal_P` (default False; True models the grid-lognormal
 P_LN of the generator in place of b² P_lin, in real space only; see its docstring
-in `simple_jax/model.py`).
+in `simple_jax/model.py`) and `rsd_cell_factor` (default True: with `RSD` the
+velocity term f μ² of the Kaiser formula is multiplied by sinc(k_par Δ), Δ the
+cell size along the line of sight, as in the mocks of the built-in generator;
+False gives the Kaiser formula itself, as SIMPLE's model, e.g. for a catalog
+with its own velocities; see [Redshift space](rsd.md)).
 
 ## Where simple-jax reads the inputs differently from SIMPLE
 

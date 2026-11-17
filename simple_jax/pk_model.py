@@ -10,7 +10,10 @@ convolutions (FFTs) in float32, as SIMPLE's pmesh fields, and the binned
 sums in float64 (simple_jax.power_spectrum). For the fields divided
 by their mean (k in h/Mpc, lengths in Mpc/h, P in (Mpc/h)^3):
 
-    P_m(k, mu)  = b^2 P_lin(k), or (b + f(k) mu^2)^2 P_lin(k) with RSD (Kaiser),
+    P_m(k, mu)  = b^2 P_lin(k), or with RSD (b + f(k) mu^2 c)^2 P_lin(k), the
+                  Kaiser formula with c = sinc(k_par Delta) on the velocity
+                  term for the generator's catalogs (rsd_cell_factor; c = 1
+                  is the Kaiser formula itself, SIMPLE's kaiser_pkmu),
                   or in real space optionally P_LN(k) (grid_lognormal_power),
     P_X(k)      = P_m(k) T_X(k), 0 in the modes the estimator removes,
     model_X(k)  = P_X convolved with the windows W_1 and W_2 of the two fields,
@@ -67,12 +70,39 @@ def interpolate(x, x_table, y_table):
     return slope * (x - x_table[i - 1]) + y_table[i - 1]
 
 
-def matter_power(P_lin, mu, bias, f=None):
+def rsd_cell_factor(k_par, cell):
+    """c = sinc(k_par Delta), sinc(x) = sin(x) / x, which multiplies the
+    velocity term f mu^2 of the Kaiser formula for a catalog of the built-in
+    generator; Delta = cell is the cell size along the line of sight (Mpc/h),
+    k_par in h/Mpc.
+
+    The generator gives every galaxy of a cell the velocity of that cell,
+    and the galaxies are painted on the same grid in the nearest cell. A
+    cell's galaxies fill the cell uniformly, so a shift by s (|s| < Delta)
+    along the line of sight moves the fraction |s| / Delta of them into the
+    next cell. The part of the painted map that is linear in s is then a
+    centred difference of N s over two cells (N the cell's number of
+    galaxies), [(N s)_{j-1} - (N s)_{j+1}] / (2 Delta), where the continuum
+    has the derivative -d(N s)/dx. In Fourier space the derivative is a
+    factor -i k_par and the centred difference
+    -(e^{i k_par Delta} - e^{-i k_par Delta}) / (2 Delta)
+    = -i sin(k_par Delta) / Delta; their ratio is sinc(k_par Delta). The
+    steps, the part in |s| that this factor leaves out and the measured
+    difference between mocks and model are in docs/rsd.md.
+
+    It needs the generator's grid to be the mesh. It does not hold for a
+    catalog with its own velocities (run_from_catalog)."""
+    return jnp.sinc(k_par * cell / np.pi)  # jnp.sinc(x) is sin(pi x) / (pi x)
+
+
+def matter_power(P_lin, mu, bias, f=None, c=1.0):
     """P_m on the k grid from P_lin = P_lin(k): b^2 P_lin without RSD
-    (f None), and the Kaiser (b + f mu^2)^2 P_lin with the growth rate f = f(k)."""
+    (f None), and with the growth rate f = f(k) the Kaiser
+    (b + f mu^2)^2 P_lin (Kaiser 1987, MNRAS 227, 1), with the velocity term
+    f mu^2 times c (rsd_cell_factor; 1: the Kaiser formula itself)."""
     if f is None:
         return bias**2 * P_lin
-    return (bias + f * mu**2)**2 * P_lin
+    return (bias + f * mu**2 * c)**2 * P_lin
 
 
 def grid_lognormal_power(P_G, shape, box):

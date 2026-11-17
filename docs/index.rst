@@ -18,6 +18,9 @@ JAX steps that can be jitted and run for many seeds at once.
   power spectra and the files): :doc:`outputs`.
 * The units of the inputs and results, and why I_nu maps are in Jy/sr:
   :doc:`units`.
+* Redshift space: why the mocks do not follow the Kaiser formula, the factor
+  sinc(k_par Δ) in the model, and how far mocks and model agree:
+  :doc:`rsd`.
 * The main tutorial, full and partial runs with the jitted pipeline: the
   `simple-jax tutorial notebook <https://github.com/mlujnie/simple-jax/blob/main/examples/simple-jax-tutorial.ipynb>`_.
 * SIMPLE's tutorial run with simple-jax's SIMPLE interface: the
@@ -49,6 +52,7 @@ JAX steps that can be jitted and run for many seeds at once.
    inputs
    outputs
    units
+   rsd
 
 .. toctree::
    :maxdepth: 1
