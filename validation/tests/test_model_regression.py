@@ -393,6 +393,28 @@ def test_model_class_from_file_lognormal_P(tmp_path):
     np.testing.assert_array_equal(loaded.get_model("n_gal"), model.get_model("n_gal"))
 
 
+def test_model_class_from_file_rsd_cell_factor(tmp_path):
+    # from_file passes rsd_cell_factor on: with RSD the loaded model is the
+    # model made from the config, with the factor (the default) and without,
+    # and the two differ
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.simple_interface import LognormalIntensityMock
+    from simple_jax.model import Power_Spectrum_Model
+
+    config = model_config("rsd_full")
+    mock = LognormalIntensityMock(config)
+    mock.cat = {"Position": np.zeros((0, 3)) * mock.Mpch}  # no galaxies
+    mock.save_to_file(str(tmp_path / "mock.h5"))
+    quadrupoles = []
+    for kwargs in ({}, {"rsd_cell_factor": False}):
+        loaded = Power_Spectrum_Model.from_file(str(tmp_path / "mock.h5"), None, only_meshes=(), **kwargs)
+        assert loaded.rsd_cell_factor is kwargs.get("rsd_cell_factor", True)
+        loaded_model = loaded.get_model("n_gal")
+        np.testing.assert_array_equal(loaded_model, Power_Spectrum_Model(config, **kwargs).get_model("n_gal"))
+        quadrupoles.append(np.asarray(loaded_model[2]))
+    assert np.max(np.abs(quadrupoles[0] / quadrupoles[1] - 1)) > 0.1
+
+
 def test_model_class_masks():
     # galaxy_mask and intensity_mask: both equal to config 2's mask, without
     # obs_mask, give the model of config 2 (realspace_masked); the galaxy

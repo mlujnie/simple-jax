@@ -874,7 +874,7 @@ these ways:
   RSD the signal is (b + f μ² sinc(k_par Δ))² P_lin, Δ the cell size along
   the line of sight; SIMPLE's model has the Kaiser formula
   (b + f μ²)² P_lin, which `rsd_cell_factor=False` gives. The mocks of both
-  codes have the factor to first order in the galaxies' shifts, because
+  codes have the factor in the part that is linear in the galaxies' shifts, because
   every galaxy of a cell gets the cell's velocity and is painted in the
   nearest cell of the same grid (found by the pre-publication audit of
   simple-jax c48cfd5, finding W2). In the nearly Gaussian case of

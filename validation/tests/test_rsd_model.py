@@ -40,7 +40,10 @@ Measured at this commit (CPU, JAX 0.12.0.1, Python 3.12), in the 4 bins
 tested, as |mock - model| / tolerance: with the factor at most 0.38 (P0)
 and 0.37 (P2); with the Kaiser formula itself (rsd_cell_factor=False) up to
 2.6 (P0) and 3.9 (P2), so test_kaiser_formula_alone_fails shows that the
-test sees the factor.
+test sees the factor. The mocks do not tell sinc(k_par Delta) from
+sinc(k Delta) at this level (found by the independent check of simple-jax
+#130: test_linear_limit passes with that change); the argument of the sinc
+is tested by test_model_uses_the_cell_factor.
 
 Cost: 240 mocks of 32^3 cells, 14 s on a 4-core CPU.
 """

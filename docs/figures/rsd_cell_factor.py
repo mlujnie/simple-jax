@@ -18,9 +18,11 @@ run_batch). Three cases:
 
 It also prints a second table (not plotted): the same comparison in the
 same 8 bins from k_F / 2 to 0.39 h/Mpc for cells of 8, 4 and 2 Mpc/h (32^3,
-64^3 and 128^3 cells), input P_lin, with 240, 240 and 96 mocks (seeds from 1).
+64^3 and 128^3 cells), input P_lin, with 240, 240 and 96 mocks (seeds from 1),
+and for cells of 4 Mpc/h with the input 0.25 P_lin and 0.05 P_lin (240 mocks
+each).
 
-About 7 minutes on a 4-core CPU.
+About 8 minutes on a 4-core CPU.
 
 Run from the repository's root: python docs/figures/rsd_cell_factor.py
 """
@@ -117,11 +119,13 @@ axes[1, 0].legend(title="model", frameon=False, loc="upper left", fontsize=8)
 fig.tight_layout()
 fig.savefig("docs/rsd_cell_factor.png", dpi=150)
 
-# the same k bins for three cell sizes
-for n_cells, n_mocks, batch in ((32, 240, 16), (64, 240, 16), (128, 96, 4)):
+# the same k bins for three cell sizes, and for cells of 4 Mpc/h with a smaller input P(k)
+for n_cells, amplitude, n_mocks, batch in ((32, 1.0, 240, 16), (64, 1.0, 240, 16), (128, 1.0, 96, 4),
+                                           (64, 0.25, 240, 16), (64, 0.05, 240, 16)):
     with tempfile.TemporaryDirectory() as tmp_dir:
-        out = run(n_cells, 1.0, tmp_dir, np.arange(1, n_mocks + 1), batch, kmax=0.39, nkbin=8)
-    print(f"{n_cells}^3 cells, Delta = {BOX / n_cells:g} Mpc/h, {n_mocks} mocks, k [h/Mpc]", out["k"])
+        out = run(n_cells, amplitude, tmp_dir, np.arange(1, n_mocks + 1), batch, kmax=0.39, nkbin=8)
+    print(f"{n_cells}^3 cells, Delta = {BOX / n_cells:g} Mpc/h, {amplitude:g} P_lin, {n_mocks} mocks, "
+          "k [h/Mpc]", out["k"])
     for ell in ("P0", "P2"):
         for name in ("kaiser", "model"):
             print(f"{ell} mocks / {name:6s}", out[ell]["mean"] / out[ell][name])
