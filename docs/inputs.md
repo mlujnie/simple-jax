@@ -142,24 +142,38 @@ What is taken from the cosmology:
 
 * **A dict** is passed to astropy's `FlatwCDM`, with its defaults for
   missing parameters. In astropy 8.0.2 those include `Tcmb0 = 0 K`, which
-  means no radiation and no neutrino masses (`m_nu` is `None`). With
-  `Tcmb0` missing, computing P(k) from the cosmology fails with an
-  `AttributeError`, also in SIMPLE (`simple/simple.py:1508`), and without
-  `Ob0` (default 0) with a `ValueError` (`simple_jax.linear_power` needs
-  Ob0 > 0). So give `Tcmb0` and `Ob0` whenever P(k) is computed, and
-  `m_nu` if it matters.
+  means no radiation and no neutrino masses (`m_nu` is `None`), and
+  `Ob0 = 0` (`None` in astropy 5.2.2). Computing P(k) from the cosmology
+  needs both, so a cosmology without `Ob0` or `Tcmb0` (a dict or an astropy
+  object, e.g. `FlatLambdaCDM(H0=70, Om0=0.3)`) raises a `ValueError` that
+  names what is missing when the mock is made, unless both tables
+  (`input_pk_filename` and `f_growth_filename`) are given. (SIMPLE fails
+  with an `AttributeError` for a missing `Tcmb0`, `simple/simple.py:1508`.)
+  So give `Tcmb0` and `Ob0` whenever P(k) is computed, and `m_nu` if it
+  matters. A cosmology with `Neff` < 1 has no neutrino species in astropy
+  (`m_nu` is `None`, also if you gave one), and P(k) is then computed
+  without massive neutrinos.
 * **P(k) and f(k) from the cosmology.** If `input_pk_filename` or
   `f_growth_filename` is missing, both tables are computed by
   `simple_jax.linear_power` at the box's `redshift`, from the cosmology,
-  `n_s` and `lnAs`. This is a port of lognormal_galaxies' `compute_pk`,
-  which SIMPLE runs for the same purpose (Agrawal et al. 2017, JCAP 10,
-  003, arXiv:1706.09195, Sec. 3 and App. D.2.1). It uses the Eisenstein &
-  Hu fitting formulae for the transfer function (Eisenstein & Hu 1998, ApJ
-  496, 605; with massive neutrinos, Eisenstein & Hu 1999, ApJ 511, 5) and
-  the growth with massive neutrinos (Eisenstein & Hu 1999); see the
-  docstring of `simple_jax.linear_power`. One table from a file and one
-  computed is allowed, but `n_s`
-  and `lnAs` are then needed, even without RSD.
+  `n_s` and `lnAs`. **This P(k) is a fitting formula, not the result of a
+  Boltzmann code: we strongly recommend tables from CAMB or CLASS
+  instead** (`input_pk_filename` and
+  `f_growth_filename`). The formulae are those of Eisenstein & Hu for the
+  transfer function (Eisenstein & Hu 1998, ApJ 496, 605; with massive
+  neutrinos, Eisenstein & Hu 1999, ApJ 511, 5) and for the growth with
+  massive neutrinos (Eisenstein & Hu 1999), put together as in
+  lognormal_galaxies' `compute_pk`, which SIMPLE runs for the same purpose
+  (Agrawal et al. 2017, JCAP 10, 003, arXiv:1706.09195, Sec. 3 and App.
+  D.2.1); see the docstring of `simple_jax.linear_power`. From the
+  cosmology they take H0, Om0 plus the massive neutrinos, Ode0, Ob0, the
+  constant w, the summed mass and the number of the massive neutrino
+  species, and Tcmb0. For species of unequal mass, the number of species
+  with a mass above zero is simple-jax's own choice, which is not checked
+  against a Boltzmann code (Eisenstein & Hu 1999 treat degenerate species
+  only); this is one more reason for tables from CAMB or CLASS when the
+  neutrinos have mass. One table from a file and one computed is allowed,
+  but `n_s` and `lnAs` are then needed, even without RSD.
 * **The pivot of A_s.** simple-jax takes `lnAs` at k₀ = 0.05/Mpc, where
   Planck quotes it (Planck 2018 VI, A&A 641, A6, Sec. 2.1), so a Planck
   value can be used as it is. SIMPLE (through `compute_pk`) takes it at
