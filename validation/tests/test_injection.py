@@ -373,9 +373,10 @@ def test_jax_mesh_n_bar_shortcut():
     from simple_jax import mean_intensity
 
     def mesh_mock(S_lim_mesh):
-        """realspace_probabilistic on 3 x 4 x 5 cells with this flux-limit mesh (erg/s/cm^2)."""
+        """realspace_probabilistic on 3 x 4 x 5 cubic cells (128 Mpc/h) with this
+        flux-limit mesh (erg/s/cm^2)."""
         return mock.IntensityMock(dict(load_config("realspace_probabilistic"), N_mesh=[3, 4, 5],
-                                       obs_mask=None, sigma_noise=None, min_flux=S_lim_mesh * mock.FLUX_UNIT))
+                                       box_size="np.array([384, 512, 640]) * u.Mpc / cosmo.h", obs_mask=None, sigma_noise=None, min_flux=S_lim_mesh * mock.FLUX_UNIT))
 
     z = np.array([2.1, 2.2, 2.3])
     S_lim_mesh = np.array([3e-18, 5e-18, 8e-18])[:, None, None] * np.ones((3, 4, 5))

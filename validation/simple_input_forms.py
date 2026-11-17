@@ -20,8 +20,8 @@ checked here, the paper could not be opened), Lmin = 2e41 erg/s,
 Lmax = inf, Lyman alpha, both maps of the detected galaxies, no RSD, mask or
 smoothing, and no kmin, kmax or nkbin:
 
-* functions: voxel_length (6.5, 7, 9) Mpc, min_flux and sigma_noise as
-  functions of z;
+* functions: voxel_length 6.2 Mpc along each axis, which gives cells of
+  6.25 Mpc (see below), min_flux and sigma_noise as functions of z;
 * limit_ngal_function: limit_ngal as a function of z;
 * limit_ngal_table: limit_ngal and sigma_noise as ECSV tables of z (31
   redshifts from 1.6 to 2.4);
@@ -29,6 +29,13 @@ smoothing, and no kmin, kmax or nkbin:
   -0.9), N_mesh (32, 24, 16) next to voxel_length (N_mesh wins), kmin in
   1/Mpc and the deprecated dk in 1/Mpc (SIMPLE stops on a plain number
   for dk when kmax is its default).
+
+simple-jax needs cubic cells (simple_jax.lognormal_field.cubic_cell), so
+every mesh here has them: 400 / 6.2 = 64.5, 300 / 6.2 = 48.4 and
+200 / 6.2 = 32.3 are rounded down to (64, 48, 32) cells, of 6.25 Mpc along
+each axis; (32, 24, 16) cells are 12.5 Mpc along each axis. (Until the
+generator's grid became the mesh, voxel_length was (6.5, 7, 9) Mpc, which
+gave (61, 42, 22) cells of 6.56, 7.14 and 9.09 Mpc.)
 """
 import os
 import sys
@@ -67,7 +74,7 @@ def configs(out_dir):
     Table({"redshift": z, "limit_ngal": limit_ngal(z)}).write(tables["limit_ngal"], overwrite=True)
     Table({"redshift": z, "sigma_noise": sigma_noise(z)}).write(tables["sigma_noise"], overwrite=True)
     base = {"bias": 1.5, "redshift": 2.0, "single_redshift": False, "RSD": False,
-            "box_size": np.array([400, 300, 200]) * u.Mpc, "voxel_length": np.array([6.5, 7, 9]) * u.Mpc,
+            "box_size": np.array([400, 300, 200]) * u.Mpc, "voxel_length": np.array([6.2, 6.2, 6.2]) * u.Mpc,
             "luminosity_unit": 1e42 * u.erg / u.s, "Lmin": 2e41 * u.erg / u.s, "Lmax": np.inf * u.erg / u.s,
             "galaxy_selection": {"intensity": "detected", "n_gal": "detected"},
             "lambda_restframe": 1215.67 * u.AA, "luminosity_function": luminosity_function,

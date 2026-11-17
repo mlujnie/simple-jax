@@ -214,7 +214,7 @@ def run_jax(config, seed, generator):
     # the expected number of galaxies n_bar V, as SIMPLE's n_bar_gal (on 10^5
     # luminosities) and N_gal (rounded down), which the generator is given
     N_exp = (lim.n_bar_gal * lim.box_volume).to_value(1)
-    if generator == "jax":  # the class's generator (simple_jax.lognormal_catalog.generate)
+    if generator == "jax":  # the class's generator (simple_jax.lognormal_catalog.from_tables on the mesh)
         # the validation gives the generator the configs' P(k) table: without it the class
         # would compute P(k) from the cosmology instead, which no config means. f(k) for
         # the velocities comes from f_growth_filename, or else from the cosmology

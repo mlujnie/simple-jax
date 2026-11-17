@@ -413,7 +413,68 @@ re-opened for this page.
 * **Source.** `validation/tests/test_cosmology.py::test_aH`; the same fix
   is proposed for SIMPLE in mlujnie/simple #24.
 
-### 13. `galaxy_selection` is checked when the mock is made
+### 13. The mesh must have cubic cells, and the generator works on it
+
+* **What.** simple-jax raises an error unless the three cell sizes
+  `box_size / N_mesh` agree to a relative 10⁻⁹, and its generator draws the
+  density field and the galaxies on that mesh (`N_mesh` cells in
+  `box_size`). A non-cubic box with cubic cells is allowed. SIMPLE accepts
+  any `box_size` and `N_mesh` and gives lognormal_galaxies the three box
+  lengths and max(N_mesh), from which the C++ code makes its own grid of
+  cubic cells of side D = max(L_i) / max(N_mesh) with
+  n_i = ceil(max(N_mesh) L_i / max(L_i)) cells (gen_Poisson_mock_LogNormal.cpp
+  bb7334c, lines 115 to 131). `simple_jax.lognormal_field.grid` keeps that
+  rule for `lognormal_catalog.generate`, which takes lognormal_galaxies'
+  arguments, with one change: a ratio max(N_mesh) L_i / max(L_i) that is
+  above a whole number by less than a relative 10⁻⁹ counts as that whole
+  number. `voxel_length`: N_mesh is `box_size / voxel_length` rounded
+  down, in both codes, but simple-jax first multiplies the ratio by
+  1 + 10⁻⁹, so that a ratio left just below a whole number by the unit
+  conversion gives that number of cells. SIMPLE (`astype(int)`,
+  simple/simple.py line 759 at 25add5b) gives one cell fewer there: for a
+  30 Mpc/h box and 0.5 Mpc/h voxels, both given in Mpc with Planck15's h,
+  the ratio is 59.99999999999999, and SIMPLE's rule gives 59 cells of
+  0.508 Mpc/h where simple-jax gives 60 (`test_voxel_length`; SIMPLE's
+  line was simple-jax's until 40e4496 and gave 59 there, SIMPLE itself was
+  not run).
+* **Why.** Up to simple-jax c48cfd5 the generator's grid was computed with
+  that rule from `box_size` in Mpc/h. A box given in Mpc and converted to
+  Mpc/h can be off in the last digit (200 Mpc/h given as
+  `200 * u.Mpc / Planck18.h` is 200.00000000000006), and the ceil of
+  50 × 200.00000000000006 / 200.00000000000006 = 50.00000000000001 is 51:
+  the galaxies were drawn in a box of 204 Mpc/h, and those beyond 200 Mpc/h
+  were wrapped into the first layer of cells. The same happened whenever a
+  side was not a multiple of D. With non-cubic cells the generator's grid
+  and the mesh differ, and the painted map is not the lognormal field of
+  the generator's grid, so such a mesh is now an error (decision D1 of the
+  pre-publication fix plan, November 2026).
+* **Size.** For a 200 Mpc/h box (given as `200 * u.Mpc / Planck18.h`)
+  with 50³ cells at simple-jax 40e4496 (`simple_jax/` as at c48cfd5), the
+  generator's grid was 51³, and in the galaxy map (all galaxies, real
+  space) the first layer of cells along x, y and z held 1.99, 1.85 and
+  1.84 times the expected galaxy density and the other layers 0.90 to
+  1.06 times it. Setup: mean of 4 mocks (`IntensityMock.simulate`, seeds 1
+  to 4; JAX 0.12.0.1 on an x86-64 CPU), Planck18, n_s = 0.9665,
+  lnAs = 3.047, P(k) from the cosmology, redshift 2.8 with
+  `single_redshift`, bias 2, no mask, noise or smoothing, and the
+  luminosity function dn/dL = (φ*/L*) (L/L*)^α exp(−L/L*) with
+  L* = 2.1 × 10⁶ L_⊙, φ* = 2.8 × 10⁻³ Mpc⁻³, α = −1.87 and
+  Lmin = 10⁵ L_⊙ (947509 galaxies expected; the script is project file
+  `simple-jax-audit-fable/repro/R4/c6_density.py`). Whether
+  SIMPLE with lognormal_galaxies shows the same for such a box was not
+  measured; the C++ lines above, compiled on their own (g++ 13, x86-64),
+  also give 51 cells for the lengths 200.00000000000006 and nmax = 50.
+  For the validation configs (512 Mpc/h boxes with 64³ cells) nothing
+  changes: one mock each of `realspace_unsmoothed`,
+  `realspace_paper_small_all` and `rsd_full` (`IntensityMock.simulate`,
+  seed 3, JAX 0.12.0.1 on an x86-64 CPU) has every output array identical,
+  bit for bit, at simple-jax 40e4496 and with this change.
+* **Source.** `simple_jax/lognormal_field.py` (`cubic_cell`, `grid`),
+  `simple_jax/mock.py` (`voxel_length`),
+  `validation/tests/test_box_geometry.py`,
+  `validation/tests/test_non_cubic.py`.
+
+### 14. `galaxy_selection` is checked when the mock is made
 
 * **What.** simple-jax raises a `ValueError` when the mock is made
   (`simple_jax/mock.py`, `IntensityMock.__init__`, and so in
@@ -459,6 +520,7 @@ re-opened for this page.
 * **Source.** `validation/tests/test_galaxy_selection_input.py`; the
   pre-publication audit of simple-jax c48cfd5 (finding M23, project files
   `simple-jax-audit-fable/repro/R1/t2_edge.py`).
+
 
 ## Not translated yet
 
@@ -657,11 +719,8 @@ by step). It differs from SIMPLE a064a48's class in these ways:
   and binary grids (three float64 lengths, three int cell numbers, then one
   or three float64 values per cell; gen_Poisson_mock_LogNormal.cpp bb7334c
   L537-565 and L645-680), which SIMPLE does not read back. Its lengths are
-  the input box lengths L_i (L125, L546-548); `L_box` here is the box of the
-  grid, D n_i with D = max(L_i) / max(N_mesh) and n_i = ceil(max(N_mesh) L_i /
-  max(L_i)) (`simple_jax.lognormal_field.grid`), which is larger than L_i
-  when max(N_mesh) L_i / max(L_i) is not an integer, and equal to it for
-  cubic cells, as in every validation config. The two grids are
+  the input box lengths L_i (L125, L546-548); `L_box` here is `box_size` in
+  Mpc/h, since the generator's grid is the mesh (entry 13). The two grids are
   also kept in `matter_mesh` and `velocity_mesh` (None unless asked for).
   The catalog is not written by the generator: SIMPLE turns
   lognormal_galaxies' binary catalog into `lognormal/<prefix>_lognormal_rlz0.h5`
@@ -867,8 +926,8 @@ these ways:
   mocks agree with the P_LN model in every tracer (Hotelling p 0.22–0.95
   below k_N/2); against the b² P_lin model the n_gal and cross monopoles
   fail (p 1.5e-4 to 3.4e-4), while the intensity monopole, whose errors
-  are larger, does not (p = 0.16) (project files `highk-offset/`). Real space only (ValueError with RSD), and only if
-  the generator's grid is the mesh (cubic cells). Checked against the
+  are larger, does not (p = 0.16) (project files `highk-offset/`). Real space only (ValueError with RSD). The
+  generator's grid is the mesh (entry 13), also in a non-cubic box. Checked against the
   independent expectation of `validation/expectation.py` from the same P_G
   table (`test_lognormal_P_model_matches_expectation`).
 * **Means.** As in SIMPLE's model, `mean_intensity_per_redshift` gives the

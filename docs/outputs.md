@@ -228,9 +228,8 @@ tracer. The files are HDF5, in SIMPLE's layout under `out_dir`, named with
 | `lognormal/<prefix>_density_lognormal_rlz0.h5` | `run_lognormal_simulation(output_matter=True)` | `L_box` and `matter_mesh` |
 | `lognormal/<prefix>_velocity_lognormal_rlz0.h5` | `run_lognormal_simulation(output_velocity=True)` | `L_box` and `velocity_mesh` (km/s) |
 
-The two grids are on the generator's grid: cubic cells, with max(N_mesh)
-cells along the longest side, so (n_0, n_1, n_2) can differ from N_mesh,
-and `L_box` is that grid's box, which can be larger than `box_size`.
+The two grids are on the mesh, which is the generator's grid: N_mesh
+cubic cells, and `L_box` is `box_size` in Mpc/h.
 
 In the P(k) file, the `unit` attribute of each monopole and quadrupole is,
 as in SIMPLE, (Mpc/h)³ times Ī² (intensity), Ī (cross) or 1 (n_gal),
