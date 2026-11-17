@@ -67,7 +67,7 @@ import h5py
 import numpy as np
 import pytest
 from astropy import units as u
-from astropy.cosmology import Cosmology, Flatw0waCDM, FlatwCDM, Planck18, w0wzCDM, wpwaCDM
+from astropy.cosmology import Cosmology, FlatLambdaCDM, Flatw0waCDM, FlatwCDM, Planck18, w0wzCDM, wpwaCDM
 from astropy.cosmology import units as cu
 from scipy.integrate import quad, simpson, solve_ivp
 
@@ -121,6 +121,44 @@ def test_w_changing_with_redshift_needs_tables():
     results = mock.IntensityMock(config).simulate(1)
     assert all(np.all(np.isfinite(value)) for key, value in results.items() if "_P" not in key)
     assert results["N_galaxies"] > 0
+
+
+def test_incomplete_cosmology_needs_Ob0_and_Tcmb0():
+    """A cosmology without the baryon density or the CMB temperature, e.g. FlatLambdaCDM(H0=70, Om0=0.3)
+    (astropy then has Ob0 = 0 or None and Tcmb0 = 0 K, which also means m_nu = None): P(k) and f(k)
+    cannot be computed from it. The error names what is missing and the two table keys, when the P(k)
+    is computed and when the mock is made (at 40e4496 an AttributeError at the first mock; the audit's
+    finding M13). With both tables the mock is made, since the cosmology then only gives distances."""
+    missing = {"Ob0.*Tcmb0": FlatLambdaCDM(H0=70, Om0=0.3),
+               "Ob0": FlatLambdaCDM(H0=70, Om0=0.3, Tcmb0=2.7255),
+               "Tcmb0": FlatLambdaCDM(H0=70, Om0=0.3, Ob0=0.049),
+               "Tcmb0 ": FlatLambdaCDM(H0=70, Om0=0.3, Ob0=0.049, Tcmb0=-1.0)}  # astropy accepts it
+    for names, cosmo in missing.items():
+        with pytest.raises(ValueError, match=names.strip() + ".*input_pk_filename.*f_growth_filename") as error:
+            lp.compute_pk_simple(cosmo, N_S, LN_AS, Z1)
+        # the error names only what is missing
+        assert ("Ob0" in str(error.value)) == ("Ob0" in names)
+        assert ("Tcmb0" in str(error.value)) == ("Tcmb0" in names)
+    complete = dict(H0=70, Om0=0.3, Ob0=0.049, Tcmb0=2.7255)
+    k, P, f = lp.compute_pk_simple(FlatLambdaCDM(**complete), N_S, LN_AS, Z1)
+    assert np.all(np.isfinite(P)) and np.all(np.isfinite(f))
+    # astropy's m_nu is None also with Tcmb0 > 0 when Neff < 1 (no neutrino species): that is no
+    # massive neutrinos, so compute_pk with m_nu = 0 and the cosmology's other parameters
+    no_species = FlatLambdaCDM(Neff=0, **complete)
+    assert no_species.m_nu is None
+    k0, P0, f0 = lp.compute_pk_simple(no_species, N_S, LN_AS, Z1)
+    k1, P1, f1 = lp.compute_pk(0.3, no_species.Ode0, 0.049, 0.7, -1.0, N_S, np.exp(LN_AS) * 1e-10, 0.0, Z1,
+                               n_nu=0, T_cmb=2.7255)
+    np.testing.assert_array_equal(P0, P1)
+    np.testing.assert_array_equal(f0, f1)
+
+    mock = pytest.importorskip("simple_jax.mock")  # skips the rest without JAX
+    from validation.tests.test_cosmology import open_w0wa_config
+    config = dict(open_w0wa_config(), cosmology=missing["Ob0.*Tcmb0"])
+    for key in ["input_pk_filename", "f_growth_filename"]:
+        with pytest.raises(ValueError, match="Ob0.*Tcmb0"):
+            mock.IntensityMock({name: value for name, value in config.items() if name != key})
+    mock.IntensityMock(config)  # with both tables: no error
 
 
 def test_pk_matches_compute_pk_sample(monkeypatch):

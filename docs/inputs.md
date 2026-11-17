@@ -142,12 +142,17 @@ What is taken from the cosmology:
 
 * **A dict** is passed to astropy's `FlatwCDM`, with its defaults for
   missing parameters. In astropy 8.0.2 those include `Tcmb0 = 0 K`, which
-  means no radiation and no neutrino masses (`m_nu` is `None`). With
-  `Tcmb0` missing, computing P(k) from the cosmology fails with an
-  `AttributeError`, also in SIMPLE (`simple/simple.py:1508`), and without
-  `Ob0` (default 0) with a `ValueError` (`simple_jax.linear_power` needs
-  Ob0 > 0). So give `Tcmb0` and `Ob0` whenever P(k) is computed, and
-  `m_nu` if it matters.
+  means no radiation and no neutrino masses (`m_nu` is `None`), and
+  `Ob0 = 0` (`None` in astropy 5.2.2). Computing P(k) from the cosmology
+  needs both, so a cosmology without `Ob0` or `Tcmb0` (a dict or an astropy
+  object, e.g. `FlatLambdaCDM(H0=70, Om0=0.3)`) raises a `ValueError` that
+  names what is missing when the mock is made, unless both tables
+  (`input_pk_filename` and `f_growth_filename`) are given. (SIMPLE fails
+  with an `AttributeError` for a missing `Tcmb0`, `simple/simple.py:1508`.)
+  So give `Tcmb0` and `Ob0` whenever P(k) is computed, and `m_nu` if it
+  matters. A cosmology with `Neff` < 1 has no neutrino species in astropy
+  (`m_nu` is `None`, also if you gave one), and P(k) is then computed
+  without massive neutrinos.
 * **P(k) and f(k) from the cosmology.** If `input_pk_filename` or
   `f_growth_filename` is missing, both tables are computed by
   `simple_jax.linear_power` at the box's `redshift`, from the cosmology,
