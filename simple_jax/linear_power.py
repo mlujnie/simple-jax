@@ -1,119 +1,142 @@
 """The linear matter power spectrum P(k) and growth rate f(k) from the cosmology.
 
-A port of lognormal_galaxies' eisensteinhubaonu/compute_pk (branch
-intensity-mapping; E. Komatsu 2015, f(k) added by A. Agrawal 2016;
+P(k) here is a fitting formula (Eisenstein & Hu 1998, 1999), not the result
+of a Boltzmann code. We strongly recommend tables from CAMB or CLASS
+instead, with the input keys input_pk_filename and f_growth_filename.
+
+The module started as a port of lognormal_galaxies' eisensteinhubaonu/compute_pk
+(branch intensity-mapping; E. Komatsu 2015, f(k) added by A. Agrawal 2016;
 Agrawal et al. 2017, JCAP 10, 003, arXiv:1706.09195, Sec. 3 and App. D.2.1),
 which SIMPLE runs when a config gives no input_pk_filename or
-f_growth_filename (simple/run_lognormal_galaxies.py, gen_inputs). SIMPLE
-reads its two tables, P(k) (the _pk.txt file) and f(k) (the _fnu.txt file).
-The other two files it writes (_gnu.txt, _dgnudlna.txt) are not used.
+f_growth_filename (simple/run_lognormal_galaxies.py, gen_inputs). It
+differs from compute_pk where compute_pk or the arguments SIMPLE gives it
+differ from the papers; these differences are listed at the end.
 
-With k in h/Mpc and P in (Mpc/h)^3, compute_pk evaluates
+With k in h/Mpc and P in (Mpc/h)^3,
 
     P(k, z) = A_s [2 k^2 (c/H0)^2 / (5 Om0)]^2 D(k, z)^2 T(k)^2
               (k h / k0)^(n_s - 1) 2 pi^2 / k^3,
 
-with k0 = 0.002/Mpc: the linear P(k) of the comoving curvature perturbation R with dimensionless
-spectrum A_s (k / k0)^(n_s - 1), through the Poisson equation in the matter
-era, delta = -(2/5) k^2 (c/H0)^2 / Om0 R T(k) D. compute_pk cites Komatsu et
-al. 2009 (ApJS 180, 330), Eq. 74 for it (not checked here: the paper was
-not readable from this environment). Running of n_s is ignored: compute_pk
-sets run = 0 after reading its arguments, and SIMPLE passes 0 anyway.
+with k0 = 0.05/Mpc and c/H0 = 2997.92458 Mpc/h: the linear P(k) of the
+comoving curvature perturbation R with dimensionless spectrum
+A_s (k / k0)^(n_s - 1), through the Poisson equation in the matter era,
+delta = -(2/5) k^2 (c/H0)^2 / Om0 R T(k) D (Komatsu et al. 2009, ApJS 180,
+330, Eq. 74, which has this form with the pivot k_WMAP = 0.02/Mpc). No
+running of n_s. Om0 includes the
+baryons and the massive neutrinos.
 
-This module uses k0 = 0.05/Mpc instead, the pivot at which Planck quotes
-A_s (Planck 2018 VI, A&A 641, A6, Sec. 2.1), so that a Planck
-ln(10^10 A_s) can be given as it is. This is
-the one intended difference from compute_pk: for the same A_s, P here =
-P of compute_pk x (0.002 / 0.05)^(n_s - 1), 12.1 % higher for n_s =
-0.9645. To reproduce SIMPLE, give A_s(0.05/Mpc) = A_s (0.05 /
-0.002)^(n_s - 1), where A_s is the amplitude given to SIMPLE.
+k0 = 0.05/Mpc is the pivot at which Planck quotes A_s (Planck 2018 VI, A&A
+641, A6, Sec. 2.1), so that a Planck ln(10^10 A_s) can be given as it is.
+compute_pk, and so SIMPLE, take A_s at 0.002/Mpc (in its code; SIMPLE
+25add5b): for the same A_s, the pivot alone makes P here (0.002 /
+0.05)^(n_s - 1) times that of compute_pk, 12.1 % higher for n_s = 0.9645
+(the other differences are listed at the end). To give SIMPLE's amplitude,
+give A_s(0.05/Mpc) = A_s (0.05 / 0.002)^(n_s - 1), where A_s is the
+amplitude given to SIMPLE.
 
 The pieces (k_M = k h is the wavenumber in 1/Mpc, as the fitting formulae
-take it; omhh = Om0 h^2, f_b = Ob0 / Om0):
+take it; omhh = Om0 h^2, f_b = Ob0 / Om0, f_nu = Omega_nu / Om0 with
+Omega_nu h^2 = m_nu / 93.1 eV for the summed mass m_nu of the massive
+neutrinos, N_nu the number of massive neutrino species, T_CMB the
+temperature of the CMB today):
 
 * T(k) = [T_EH98(k_M) - T_nw(k_M)] + T_EH99(k_M): the BAO wiggles of the
   massless-neutrino transfer function, T_EH98 - T_nw, added to the smooth
-  transfer function with massive neutrinos, T_EH99.
+  transfer function with massive neutrinos, T_EH99 (compute_pk's choice).
   - T_EH98: Eisenstein & Hu 1998 (ApJ 496, 605), Eqs. 2-24, as in their
     code tf_fit.f (TFset_parameters, TFtransfer_function).
   - T_nw: the same paper's zero-baryon shape with Gamma_eff, Eqs. 26 and
     28-31 (eisensteinhu.f90).
   - T_EH99: Eisenstein & Hu 1999 (ApJ 511, 5), Eqs. 15-24 (master function
-    times B(k)), as in Wayne Hu's power.f (tf_fit_nu.f, TF_master), with
-    the same z_eq, z_d and sound horizon as EH98.
+    times B(k)), as in Wayne Hu's power.f (tf_fit_nu.f, TF_master) except
+    Eq. 15, which is the published one (see the end).
 * D(k, z) = D_cbnu / (1 + z_eq): the growth of cold matter plus massive
   neutrinos, Eisenstein & Hu 1999 Eqs. 11-14,
       D_cbnu = [f_cb^(0.7/p_cb) + (D1 / (1 + y_fs))^0.7]^(p_cb/0.7) D1^(1 - p_cb),
       y_fs = 17.2 f_nu (1 + 0.488 f_nu^(-7/6)) (N_nu q / f_nu)^2,
       p_cb = [5 - sqrt(1 + 24 f_cb)] / 4,  f_cb = 1 - f_nu,
-  with q = k / (Om0 h) (2.726/2.7)^2 (k in h/Mpc), f_nu = Omega_nu / Om0 and
-  Omega_nu h^2 = m_nu / 93.1 eV. D1 = g(z) (1 + z_eq) / (1 + z) is the
-  growth factor without neutrinos, normalised to 1 + z_eq in the matter era.
+  with q = k / (Om0 h) (T_CMB / 2.7 K)^2 (k in h/Mpc). D1 = g(z) (1 + z_eq) /
+  (1 + z) is the growth factor without neutrinos, normalised to 1 + z_eq
+  in the matter era.
 * g(z) = (1 + z) D(z) solves, with x = ln a and ' = d/dx,
       g'' + [5/2 + (Omega_k(a) - 3 w Omega_de(a)) / 2] g'
           + [2 Omega_k(a) + 3/2 (1 - w) Omega_de(a)] g = 0,
-  g = 1, g' = 0 at x = -5 (z = 147), radiation ignored (growth.f90, citing
-  Komatsu et al. 2009, Eq. 76, not checked here). This follows from
-  D'' + (2 + dln H/dln a) D' = 3/2 Omega_m(a) D with D = a g and
-  Omega_m(a) = 1 - Omega_k(a) - Omega_de(a), Omega_k0 = 1 - Om0 - Ode0.
+  g = 1, g' = 0 at x = -5 (z = 147), radiation ignored (growth.f90; Komatsu
+  et al. 2009, Eq. 76, with a constant w in place of their w_eff(a)). This
+  is D'' + (2 + dln H/dln a) D' = 3/2 Omega_m(a) D for D = a g, with
+  Omega_m(a) = 1 - Omega_k(a) - Omega_de(a) and Omega_k0 = 1 - Om0 - Ode0
+  (validation/tests/test_linear_power.py compares the two numerically).
 * f(k) = dln D_cbnu / dln a. With dln D1/dln a = 1 + g'/g and y_fs
-  independent of time,
+  independent of time, the derivative of D_cbnu above is
       f = (1 - p_cb)(1 + g'/g) + p_cb X (1 + g'/g) / [f_cb^(0.7/p_cb) + X],
       X = (D1 / (1 + y_fs))^0.7,
   which is compute_pk's growth_nu (1 + dgnudlna / gnu).
 
-Copied as compute_pk has them, although they differ from the exact values:
-c/H0 = 2998 Mpc/h (2997.92458 Mpc/h would make P 1.0e-4 lower), pi =
-3.14159 in 2 pi^2 (np.pi: P 1.7e-6 higher), T_CMB = 2.726 K (2.725 K in
-T_nw), N_nu = 3.046 and Omega_nu h^2 = m_nu / 93.1 eV.
+The equations were compared with the papers' arXiv sources (EH98:
+astro-ph/9709112; EH99: astro-ph/9710252; Komatsu et al. 2009:
+arXiv:0803.0547, whose equation numbers are used here), and EH99 Eqs. 15,
+20 and 22 with the journal version, by the pre-publication audit of
+simple-jax (2026-11-13) and again for the pull request that wrote this
+paragraph. EH99 Eqs. 20 and 22 as published (exponent 1.11, coefficient
+1.2) are what power.f has; the arXiv version has 1.08 and 1.24.
 
-Neutrinos, as in compute_pk and SIMPLE (three simplifications, each
-moving P by 1-2 % for config 1: Planck18 with m_nu = [0, 0, 0.06] eV,
-z = 2.2245; unconfirmed numbers, see docs/port_notes.md):
-* compute_pk wants Om0 including massive neutrinos, but compute_pk_simple
-  passes astropy's Om0, as SIMPLE does, which leaves them out (astropy keeps
-  Onu0 = 1.44e-3 apart). So Omega_k0 = 1 - Om0 - Ode0 = 1.49e-3 in the
-  growth (the missing Omega_nu plus photons), and omhh and f_nu are computed
-  from a too small Om0. Adding m_nu / 93.1 eV / h^2 to Om0 moves P by
-  -0.7 % to +1.0 % (1e-3 < k < 1 h/Mpc) and f by 9e-4.
-* N_nu in EH99 is the number of degenerate massive species (EH99 Sec. 2);
-  compute_pk uses the effective number 3.046. N_nu = 1 (one massive
-  species) moves P by -1.7 % to +0.7 % and f by 1.0e-3.
-* alpha_nu: see below; with N_nu = 1 power.f and the printed EH99 Eq. 15
-  agree.
-Not copied: the single-precision Fortran constants of tf_fit.f and
-tf_fit_nu.f (e.g. 0.0746, exp(1.) and 2./3. in single precision; they move
-P by up to 5e-7, see the tests), dverk with tolerance 1e-8 and the spline
-through g on a grid in ln a (here scipy's DOP853 to 1e-12 at z itself), and
-the k grid summed step by step. compute_pk prints 8 digits; the tables here
-are full float64.
+Where the code follows Eisenstein & Hu's programs instead of the printed
+equations:
+* z_eq - 1 in tf_fit.f and tf_fit_nu.f, where EH98 Eq. 2 and EH99 Eq. 1
+  have z_eq = 2.5e4 omhh (T_CMB / 2.7 K)^-4; and 1 + z in the baryon-to-
+  photon ratio R, where EH98 Eq. 5 has z.
+* T_EH99 takes the sound horizon of EH98 Eq. 6 (tf_fit_nu.f), where EH99
+  Eq. 4 has the fit that T_nw uses (EH98 Eq. 26).
 
-The equations were checked against the published papers (EH98, EH99) as
-far as their text could be read here (text extraction of the PDFs). Where
-the codes differ from the printed equations, the codes are followed:
-tf_fit.f has z_eq - 1 and 1 + z in R (EH98 Eqs. 2, 5), and power.f's
-alpha_nu divides by 1 - 0.193 sqrt(f_nu) + 0.169 f_nu, where EH99 Eq. 15
-has 1 - 0.193 sqrt(f_nu N_nu) + 0.169 f_nu N_nu^0.2 (arXiv version; the
-published one read from garbled text). The two agree for N_nu = 1; with
-compute_pk's N_nu = 3.046 the printed form would change P by up to 1.9 %
-for config 1. EH99 Eqs. 20 and 22
-as published (exponent 1.11, coefficient 1.2) agree with power.f; the arXiv
-version has 1.08 and 1.24.
+Differences from compute_pk as SIMPLE runs it (each has a test in
+validation/tests/test_linear_power.py that fails when it is undone in any
+one place; the sizes are for Planck18 with
+m_nu = [0, 0, 0.06] eV, 1e-3 < k < 1 h/Mpc, and are in
+docs/differences_from_simple.md, entry 5):
+* the pivot k0 (above);
+* Om0 includes the massive neutrinos, as compute_pk asks for
+  ("Omega_m [incl. baryons and neutrinos]"). astropy's Om0 leaves them out,
+  and SIMPLE passes astropy's Om0; compute_pk_simple adds
+  Omega_nu = m_nu / 93.1 eV / h^2;
+* N_nu is the number of massive neutrino species (EH99 Sec. 2: the species
+  with "essentially equal masses"; 1 for Planck18), where compute_pk has
+  the effective number of all species, 3.046. For species of unequal mass
+  EH99 give no formula (they study only the case where "the most massive
+  species have essentially equal masses", and N_nu is the number of
+  these). compute_pk_simple then counts every species with a mass, as
+  N_nu species that share the summed mass equally. This is a choice of
+  simple-jax that was not checked against a Boltzmann code: for m_nu =
+  [0, 0.009, 0.05] eV it gives N_nu = 2 where EH99's sentence gives 1, and
+  the two differ by -0.4 % to +1.0 % in P (reviewer of simple-jax #127,
+  2a5cb5d, Planck18's other parameters, z = 2.2245, 1e-3 <= k <= 1 h/Mpc);
+* alpha_nu is EH99 Eq. 15 as published, with 1 - 0.193 sqrt(f_nu N_nu) +
+  0.169 f_nu N_nu^0.2 in the denominator, where power.f has 1 - 0.193
+  sqrt(f_nu) + 0.169 f_nu. The two are the same for N_nu = 1. For N_nu = 2
+  and 3 the comparison with CAMB does not favour the published form (see
+  docs/differences_from_simple.md, entry 5);
+* T_CMB is the cosmology's (astropy's Tcmb0) in every piece, where
+  compute_pk has 2.726 K, and 2.725 K in T_nw;
+* c/H0 = 2997.92458 Mpc/h and pi are exact, where compute_pk has 2998 and
+  3.14159 (P 1.0e-4 lower and 1.7e-6 higher);
+* not copied either: the single-precision Fortran constants of tf_fit.f and
+  tf_fit_nu.f (e.g. 0.0746, exp(1.) and 2./3. in single precision; they
+  move P by up to 5e-7, see the tests), dverk with tolerance 1e-8 and the
+  spline through g on a grid in ln a (here scipy's DOP853 to 1e-12 at z
+  itself), and the k grid summed step by step. compute_pk prints 8 digits;
+  the tables here are full float64.
+Kept from compute_pk: Omega_nu h^2 = m_nu / 93.1 eV (EH99 Sec. 2 has 91.5 eV).
 
 All numbers are float64 numpy: the tables are small and computed once per
 cosmology, outside the random loop.
 """
+import astropy.constants as const
 import h5py
 import numpy as np
 from scipy.integrate import solve_ivp
 
-C_OVER_H0 = 2998.0  # c/H0 in Mpc/h, as compute_pk
-PI = 3.14159  # compute_pk's pi in 2 pi^2
+C_OVER_H0 = const.c.to_value("km/s") / 100  # c/H0 in Mpc/h: c over 100 km/s/Mpc
 K0 = 0.05  # 1/Mpc, pivot of A_s and n_s, as Planck (compute_pk: 0.002/Mpc)
-T_CMB = 2.726  # K, in T_EH98, T_EH99 and q of the growth (compute_pk)
-T_CMB_NW = 2.725  # K, in T_nw (eisensteinhu.f90)
-N_NU = 3.046  # compute_pk's N_nu (EH99 means the number of degenerate massive species; see above)
-EV_NU = 93.1  # eV; Omega_nu h^2 = m_nu / EV_NU
+EV_NU = 93.1  # eV; Omega_nu h^2 = m_nu / EV_NU (compute_pk)
 K_TABLE = 1e-5 * np.exp(0.02 * np.arange(1037))  # h/Mpc; compute_pk's grid, 1e-5 to < 1e4
 
 
@@ -140,9 +163,9 @@ def pressureless(q, a, b):
     return L / (L + (14.2 / a + 386 / (1 + 69.9 * q**1.08)) * q**2)
 
 
-def transfer_eh98(k, omhh, fb):
-    """EH98 transfer function with BAO, Eqs. 2-24, line by line as tf_fit.f; k in 1/Mpc."""
-    obhh, theta = omhh * fb, T_CMB / 2.7
+def transfer_eh98(k, omhh, fb, T_cmb):
+    """EH98 transfer function with BAO, Eqs. 2-24, line by line as tf_fit.f; k in 1/Mpc, T_cmb in K."""
+    obhh, theta = omhh * fb, T_cmb / 2.7
     z_eq = 2.5e4 * omhh * theta**-4 - 1  # Eq. 2 (tf_fit.f subtracts 1)
     k_eq = 0.0746 * omhh * theta**-2  # Eq. 3, 1/Mpc
     b1 = 0.313 * omhh**-0.419 * (1 + 0.607 * omhh**0.674)
@@ -170,18 +193,31 @@ def transfer_eh98(k, omhh, fb):
     return fb * T_b + (1 - fb) * T_c  # Eq. 8
 
 
-def transfer_nowiggle(k, omhh, fb):
-    """EH98 zero-baryon shape with Gamma_eff, Eqs. 26, 28-31, as eisensteinhu.f90; k in 1/Mpc."""
+def transfer_nowiggle(k, omhh, fb, T_cmb):
+    """EH98 zero-baryon shape with Gamma_eff, Eqs. 26, 28-31, as eisensteinhu.f90; k in 1/Mpc, T_cmb in K."""
     alpha = 1 - 0.328 * np.log(431 * omhh) * fb + 0.38 * np.log(22.3 * omhh) * fb**2  # Eq. 31
     s = 44.5 * np.log(9.83 / omhh) / np.sqrt(1 + 10 * (fb * omhh)**0.75)  # Eq. 26, Mpc
-    q = k * (T_CMB_NW / 2.7)**2 / (omhh * (alpha + (1 - alpha) / (1 + (0.43 * k * s)**4)))  # Eqs. 28, 30
+    q = k * (T_cmb / 2.7)**2 / (omhh * (alpha + (1 - alpha) / (1 + (0.43 * k * s)**4)))  # Eqs. 28, 30
     L = np.log(2 * np.e + 1.8 * q)
     return L / (L + (14.2 + 731 / (1 + 62.5 * q)) * q**2)  # Eq. 29
 
 
-def transfer_eh99(k, omhh, fb, fnu):
-    """EH99 smooth transfer function with massive neutrinos, Eqs. 15-24, as power.f (TF_master); k in 1/Mpc."""
-    theta = T_CMB / 2.7
+def alpha_nu(fnu, fb, y_d, n_nu):
+    """EH99 Eq. 15: the small-scale suppression alpha_nu, for the neutrino and baryon fractions fnu and
+    fb of the matter, y_d = (1 + z_eq) / (1 + z_d) and n_nu massive neutrino species."""
+    f_c, f_cb, f_nub = 1 - fnu - fb, 1 - fnu, fnu + fb
+    p_c = (5 - np.sqrt(1 + 24 * f_c)) / 4  # Eq. 11
+    p_cb = (5 - np.sqrt(1 + 24 * f_cb)) / 4
+    return (f_c / f_cb * (5 - 2 * (p_c + p_cb)) / (5 - 4 * p_cb)
+            * (1 - 0.553 * f_nub + 0.126 * f_nub**3) / (1 - 0.193 * np.sqrt(fnu * n_nu) + 0.169 * fnu * n_nu**0.2)
+            * (1 + y_d)**(p_cb - p_c)
+            * (1 + (p_c - p_cb) / 2 * (1 + 1 / ((3 - 4 * p_c) * (7 - 4 * p_cb))) / (1 + y_d)))
+
+
+def transfer_eh99(k, omhh, fb, fnu, n_nu, T_cmb):
+    """EH99 smooth transfer function with massive neutrinos, Eqs. 15-24, as power.f (TF_master) with
+    Eq. 15 as published; k in 1/Mpc, n_nu massive neutrino species, T_cmb in K."""
+    theta = T_cmb / 2.7
     obhh = omhh * fb
     # z_eq, k_eq, z_d and the sound horizon as in EH98 (power.f TFset_parameters)
     z_eq = 2.5e4 * omhh * theta**-4 - 1
@@ -193,40 +229,37 @@ def transfer_eh99(k, omhh, fb, fnu):
     R_d = 31.5 * obhh * theta**-4 * 1000 / (1 + z_d)
     R_eq = 31.5 * obhh * theta**-4 * 1000 / (1 + z_eq)
     s = 2 / (3 * k_eq) * np.sqrt(6 / R_eq) * np.log((np.sqrt(1 + R_d) + np.sqrt(R_d + R_eq)) / (1 + np.sqrt(R_eq)))
-    f_c, f_cb, f_nub = 1 - fnu - fb, 1 - fnu, fnu + fb
-    p_c = -(5 - np.sqrt(1 + 24 * f_c)) / 4  # minus Eq. 11 (power.f's sign)
-    p_cb = -(5 - np.sqrt(1 + 24 * f_cb)) / 4
-    alpha_nu = (f_c / f_cb * (2 * (p_c + p_cb) + 5) / (4 * p_cb + 5)
-                * (1 - 0.553 * f_nub + 0.126 * f_nub**3) / (1 - 0.193 * np.sqrt(fnu) + 0.169 * fnu)
-                * (1 + y_d)**(p_c - p_cb)
-                * (1 + (p_cb - p_c) / 2 * (1 + 1 / ((4 * p_c + 3) * (4 * p_cb + 7))) / (1 + y_d)))  # Eq. 15
-    beta_c = 1 / (1 - 0.949 * f_nub)  # Eq. 21
+    a_nu = alpha_nu(fnu, fb, y_d, n_nu)  # Eq. 15
+    beta_c = 1 / (1 - 0.949 * (fnu + fb))  # Eq. 21
     q = k * theta**2 / omhh  # Eq. 5
-    gamma = np.sqrt(alpha_nu) + (1 - np.sqrt(alpha_nu)) / (1 + (0.43 * k * s)**4)  # Eq. 16 / omhh
+    gamma = np.sqrt(a_nu) + (1 - np.sqrt(a_nu)) / (1 + (0.43 * k * s)**4)  # Eq. 16 / omhh
     q_eff = q / gamma  # Eq. 17
-    L = np.log(np.e + 1.84 * beta_c * np.sqrt(alpha_nu) * q_eff)  # Eq. 19
+    L = np.log(np.e + 1.84 * beta_c * np.sqrt(a_nu) * q_eff)  # Eq. 19
     T_sup = L / (L + q_eff**2 * (14.4 + 325 / (1 + 60.5 * q_eff**1.11)))  # Eqs. 18, 20
     if fnu == 0:
         return T_sup  # B(k) = 1 without neutrinos
-    q_nu = 3.92 * q * np.sqrt(N_NU / fnu)  # Eq. 23
-    return T_sup * (1 + 1.2 * fnu**0.64 * N_NU**(0.3 + 0.6 * fnu) / (q_nu**-1.6 + q_nu**0.8))  # Eqs. 22, 24
+    q_nu = 3.92 * q * np.sqrt(n_nu / fnu)  # Eq. 23
+    return T_sup * (1 + 1.2 * fnu**0.64 * n_nu**(0.3 + 0.6 * fnu) / (q_nu**-1.6 + q_nu**0.8))  # Eqs. 22, 24
 
 
-def compute_pk(om0, ode0, ob0, h0, w, ns, As, mnu, z, k=K_TABLE):
-    """P(k) in (Mpc/h)^3 and f(k) at redshift z on k in h/Mpc, as compute_pk
-    (see the module docstring).
+def compute_pk(om0, ode0, ob0, h0, w, ns, As, mnu, z, k=K_TABLE, *, n_nu, T_cmb):
+    """P(k) in (Mpc/h)^3 and f(k) at redshift z on k in h/Mpc (see the module
+    docstring).
 
-    om0, ode0, ob0: Omega_m (incl. baryons and neutrinos), Omega_de, Omega_b
-    today; h0 = H0 / (100 km/s/Mpc); w: dark-energy equation of state; ns:
-    spectral index; As: amplitude of the curvature perturbation at
-    k0 = 0.05/Mpc (compute_pk: 0.002/Mpc); mnu: total neutrino mass in eV.
-    Returns (k, P, f).
+    om0, ode0, ob0: Omega_m (incl. baryons and massive neutrinos), Omega_de,
+    Omega_b today; h0 = H0 / (100 km/s/Mpc); w: dark-energy equation of state;
+    ns: spectral index; As: amplitude of the curvature perturbation at
+    k0 = 0.05/Mpc (compute_pk: 0.002/Mpc); mnu: summed mass of the massive
+    neutrinos in eV; n_nu: the number of massive neutrino species (not used
+    for mnu = 0); T_cmb: temperature of the CMB today in K. Returns (k, P, f).
     """
     omhh, fb = om0 * h0**2, ob0 / om0
     fnu = mnu / EV_NU / h0**2 / om0  # neutrino fraction of the matter
     if not (om0 > 0 and h0 > 0 and ob0 > 0 and mnu >= 0 and fb + fnu < 1):
         raise ValueError("need Om0 > 0, h > 0, Ob0 > 0, m_nu >= 0 and some cold dark matter (Ob0 + Omega_nu < Om0)")
-    z_eq = 2.5e4 * omhh * (2.7 / T_CMB)**4  # compute_pk's zeq (no -1 here)
+    if not (T_cmb > 0 and (mnu == 0 or n_nu >= 1)):
+        raise ValueError("need T_cmb > 0 and, with massive neutrinos, n_nu >= 1")
+    z_eq = 2.5e4 * omhh * (2.7 / T_cmb)**4  # EH99 Eq. 1 (no -1 here, as compute_pk)
     g, dlng = growth(z, om0, ode0, w)
     D1 = g * (1 + z_eq) / (1 + z)
 
@@ -235,8 +268,8 @@ def compute_pk(om0, ode0, ob0, h0, w, ns, As, mnu, z, k=K_TABLE):
         D, f = D1 * np.ones_like(k), (1 + dlng) * np.ones_like(k)
     else:
         p_cb = (5 - np.sqrt(25 - 24 * fnu)) / 4
-        q = k / (om0 * h0) * (T_CMB / 2.7)**2
-        y_fs = 17.2 * fnu * (1 + 0.488 / fnu**(7 / 6)) * (N_NU * q / fnu)**2
+        q = k / (om0 * h0) * (T_cmb / 2.7)**2
+        y_fs = 17.2 * fnu * (1 + 0.488 / fnu**(7 / 6)) * (n_nu * q / fnu)**2
         X = (D1 / (1 + y_fs))**0.7
         A = (1 - fnu)**(0.7 / p_cb) + X
         D = A**(p_cb / 0.7) * D1**(1 - p_cb)
@@ -244,8 +277,9 @@ def compute_pk(om0, ode0, ob0, h0, w, ns, As, mnu, z, k=K_TABLE):
     D = D / (1 + z_eq)
 
     kM = k * h0  # 1/Mpc
-    T = transfer_eh98(kM, omhh, fb) - transfer_nowiggle(kM, omhh, fb) + transfer_eh99(kM, omhh, fb, fnu)
-    P = As * (2 * k**2 * C_OVER_H0**2 / 5 / om0)**2 * D**2 * T**2 * (kM / K0)**(ns - 1) * 2 * PI**2 / k**3
+    T = (transfer_eh98(kM, omhh, fb, T_cmb) - transfer_nowiggle(kM, omhh, fb, T_cmb)
+         + transfer_eh99(kM, omhh, fb, fnu, n_nu, T_cmb))
+    P = As * (2 * k**2 * C_OVER_H0**2 / 5 / om0)**2 * D**2 * T**2 * (kM / K0)**(ns - 1) * 2 * np.pi**2 / k**3
     return k, P, f
 
 
@@ -265,16 +299,18 @@ def check_cosmology(cosmo):
 
 
 def compute_pk_simple(cosmo, n_s, lnAs, z, k=K_TABLE):
-    """compute_pk with the arguments SIMPLE passes (simple.py,
-    run_lognormal_simulation): an astropy cosmology, n_s, ln(10^10 A_s) and
-    the redshift. A_s is taken at 0.05/Mpc, unlike SIMPLE; Om0 is astropy's,
-    without massive neutrinos, as SIMPLE passes it (see the module docstring).
-    The dark-energy equation of state w of the cosmology must not change
-    with redshift (check_cosmology); SIMPLE passes w(z) then."""
+    """compute_pk for an astropy cosmology, n_s, ln(10^10 A_s) at 0.05/Mpc
+    and the redshift z (the arguments SIMPLE has, simple.py,
+    run_lognormal_simulation). From the cosmology: Om0 plus the massive
+    neutrinos, Ode0, Ob0, h, the constant w (check_cosmology), the summed
+    mass and the number of the massive neutrino species, and Tcmb0."""
     check_cosmology(cosmo)
-    mnu = float(np.sum(cosmo.m_nu.to_value("eV")))  # total neutrino mass
-    return compute_pk(cosmo.Om0, cosmo.Ode0, cosmo.Ob0, cosmo.h, float(cosmo.w(z)), n_s,
-                      np.exp(lnAs) * 1e-10, mnu, z, k)
+    m_nu = cosmo.m_nu.to_value("eV")  # the mass of each neutrino species
+    mnu, n_nu = float(np.sum(m_nu)), int(np.sum(m_nu > 0))
+    # astropy's Om0 is the matter without the neutrinos; the formulae want them included
+    om0 = cosmo.Om0 + mnu / EV_NU / cosmo.h**2
+    return compute_pk(om0, cosmo.Ode0, cosmo.Ob0, cosmo.h, float(cosmo.w(z)), n_s, np.exp(lnAs) * 1e-10,
+                      mnu, z, k, n_nu=n_nu, T_cmb=cosmo.Tcmb0.to_value("K"))
 
 
 def save_tables(filename, k, P, f, **attrs):
