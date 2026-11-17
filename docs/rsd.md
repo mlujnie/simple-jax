@@ -17,13 +17,17 @@ the same effect; its model has the Kaiser formula without the factor
 Short version for users:
 
 * The factor is exact for the part of the map that is linear in the
-  galaxies' shifts. It describes the mocks where the shifts are small
-  compared with a cell, or where k_par Δ is below about 1.
+  galaxies' shifts. It describes the mocks where the fields are linear
+  (a small input P(k)) and, in addition, the shifts are small compared with
+  a cell or k_par Δ is below about 1. Neither of the last two is enough on
+  its own at a realistic amplitude.
 * For a realistic amplitude, the quadrupole of the mocks differs by 10 % or
   more from the Kaiser formula and from the form with the factor from
   k ≈ 0.18 h/Mpc upwards, for cells of 8, 4 and 2 Mpc/h (z = 2, bias 1.5;
-  the tables below). Compare redshift-space mocks with a model only below
-  that, or with other mocks.
+  the tables below). This excess over the linear model shrinks with the
+  input P(k), so it is of second order in the fields and not an effect of
+  the cells. Compare redshift-space mocks with a model only below that k,
+  or with other mocks.
 * For a catalog with its own velocities (`run_from_catalog`) the factor
   does not apply; use `rsd_cell_factor=False`.
 
@@ -259,41 +263,125 @@ Cells of 8 Mpc/h, input 0.05 P_lin (k_N = 0.3927 h/Mpc):
 
 | k [h/Mpc] | k / k_N | P0: Kaiser | P0: with factor | P0 error | P2: Kaiser | P2: with factor | P2 error |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| h/Mpc | 0.089 | 0.981 | 0.983 | 0.013 | 0.88 | 0.887 | 0.056 |
+| 0.035 | 0.089 | 0.981 | 0.983 | 0.013 | 0.880 | 0.887 | 0.056 |
+| 0.064 | 0.162 | 0.984 | 0.992 | 0.007 | 0.923 | 0.960 | 0.032 |
+| 0.094 | 0.240 | 0.974 | 0.990 | 0.004 | 0.890 | 0.978 | 0.022 |
+| 0.125 | 0.317 | 0.973 | 0.998 | 0.003 | 0.845 | 1.007 | 0.019 |
+| 0.155 | 0.394 | 0.962 | 0.994 | 0.003 | 0.782 | 1.019 | 0.021 |
+| 0.187 | 0.477 | 0.957 | 0.996 | 0.002 | 0.682 | 1.022 | 0.021 |
+| 0.220 | 0.561 | 0.952 | 0.996 | 0.002 | 0.598 | 1.059 | 0.023 |
+| 0.252 | 0.642 | 0.949 | 0.995 | 0.002 | 0.503 | 1.081 | 0.031 |
+| 0.283 | 0.721 | 0.951 | 0.999 | 0.001 | 0.415 | 1.145 | 0.038 |
+| 0.314 | 0.800 | 0.949 | 0.997 | 0.001 | 0.312 | 1.189 | 0.056 |
+| 0.345 | 0.880 | 0.949 | 0.996 | 0.001 | 0.236 | 1.339 | 0.090 |
+| 0.377 | 0.960 | 0.952 | 0.997 | 0.001 | 0.163 | 1.644 | 0.164 |
 
 Cells of 8 Mpc/h, input P_lin (k_N = 0.3927 h/Mpc):
 
 | k [h/Mpc] | k / k_N | P0: Kaiser | P0: with factor | P0 error | P2: Kaiser | P2: with factor | P2 error |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| h/Mpc | 0.089 | 0.971 | 0.973 | 0.013 | 0.893 | 0.9 | 0.052 |
+| 0.035 | 0.089 | 0.971 | 0.973 | 0.013 | 0.893 | 0.900 | 0.052 |
+| 0.064 | 0.162 | 0.979 | 0.988 | 0.007 | 0.932 | 0.969 | 0.028 |
+| 0.094 | 0.240 | 0.960 | 0.982 | 0.004 | 0.907 | 0.997 | 0.017 |
+| 0.125 | 0.317 | 0.961 | 0.998 | 0.004 | 0.890 | 1.060 | 0.015 |
+| 0.155 | 0.394 | 0.944 | 0.998 | 0.003 | 0.860 | 1.120 | 0.013 |
+| 0.187 | 0.477 | 0.923 | 1.001 | 0.003 | 0.786 | 1.178 | 0.012 |
+| 0.220 | 0.561 | 0.897 | 0.997 | 0.002 | 0.714 | 1.266 | 0.012 |
+| 0.252 | 0.642 | 0.871 | 0.990 | 0.002 | 0.614 | 1.320 | 0.014 |
+| 0.283 | 0.721 | 0.843 | 0.984 | 0.002 | 0.528 | 1.457 | 0.015 |
+| 0.314 | 0.800 | 0.819 | 0.979 | 0.002 | 0.436 | 1.663 | 0.018 |
+| 0.345 | 0.880 | 0.799 | 0.974 | 0.002 | 0.363 | 2.056 | 0.025 |
+| 0.377 | 0.960 | 0.786 | 0.973 | 0.002 | 0.308 | 3.101 | 0.047 |
 
 Cells of 4 Mpc/h, input P_lin (k_N = 0.7854 h/Mpc):
 
 | k [h/Mpc] | k / k_N | P0: Kaiser | P0: with factor | P0 error | P2: Kaiser | P2: with factor | P2 error |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| h/Mpc | 0.073 | 1.003 | 1.005 | 0.007 | 1.016 | 1.024 | 0.027 |
+| 0.057 | 0.073 | 1.003 | 1.005 | 0.007 | 1.016 | 1.024 | 0.027 |
+| 0.115 | 0.146 | 1.008 | 1.016 | 0.003 | 1.032 | 1.067 | 0.012 |
+| 0.178 | 0.227 | 1.026 | 1.046 | 0.002 | 1.116 | 1.216 | 0.009 |
+| 0.241 | 0.307 | 1.036 | 1.071 | 0.002 | 1.184 | 1.388 | 0.007 |
+| 0.305 | 0.388 | 1.034 | 1.088 | 0.002 | 1.207 | 1.567 | 0.007 |
+| 0.369 | 0.469 | 1.020 | 1.091 | 0.001 | 1.187 | 1.752 | 0.007 |
+| 0.433 | 0.551 | 0.995 | 1.083 | 0.001 | 1.111 | 1.917 | 0.007 |
+| 0.498 | 0.634 | 0.968 | 1.070 | 0.001 | 1.010 | 2.136 | 0.008 |
+| 0.562 | 0.715 | 0.940 | 1.053 | 0.001 | 0.883 | 2.387 | 0.009 |
+| 0.626 | 0.797 | 0.920 | 1.040 | 0.001 | 0.759 | 2.796 | 0.011 |
+| 0.690 | 0.878 | 0.905 | 1.030 | 0.001 | 0.654 | 3.660 | 0.016 |
+| 0.754 | 0.960 | 0.901 | 1.028 | 0.001 | 0.596 | 6.254 | 0.032 |
 
 The same comparison in the same k bins for three cell sizes (input P_lin;
-240, 240 and 96 mocks; 8 bins from k_F/2 to 0.39 h/Mpc; otherwise the setup
-of the figure; printed by the same script):
+240, 240 and 96 mocks, seeds from 1; 8 bins from k_F/2 to 0.39 h/Mpc;
+otherwise the setup of the figure; printed by the same script):
 
-Cells of 8 Mpc/h (240 mocks):
-
-| k [h/Mpc] | P0: Kaiser | P0: with factor | P0 error | P2: Kaiser | P2: with factor | P2 error |
-| --- | --- | --- | --- | --- | --- | --- |
-| h/Mpc | 0.984 | 0.99 | 0.014 | 0.979 | 1. | 0.048 |
-
-Cells of 4 Mpc/h (240 mocks):
+Cells of 8 Mpc/h (input P_lin, 240 mocks):
 
 | k [h/Mpc] | P0: Kaiser | P0: with factor | P0 error | P2: Kaiser | P2: with factor | P2 error |
 | --- | --- | --- | --- | --- | --- | --- |
-| h/Mpc | 0.993 | 0.994 | 0.014 | 1. | 1.005 | 0.048 |
+| 0.045 | 0.984 | 0.990 | 0.014 | 0.979 | 1.000 | 0.048 |
+| 0.087 | 0.964 | 0.982 | 0.006 | 0.891 | 0.970 | 0.023 |
+| 0.133 | 0.956 | 0.997 | 0.004 | 0.879 | 1.070 | 0.017 |
+| 0.180 | 0.931 | 1.002 | 0.003 | 0.810 | 1.165 | 0.016 |
+| 0.227 | 0.892 | 0.995 | 0.003 | 0.700 | 1.278 | 0.014 |
+| 0.273 | 0.853 | 0.987 | 0.003 | 0.552 | 1.388 | 0.018 |
+| 0.320 | 0.816 | 0.978 | 0.002 | 0.428 | 1.688 | 0.023 |
+| 0.368 | 0.791 | 0.976 | 0.002 | 0.330 | 2.730 | 0.047 |
 
-Cells of 2 Mpc/h (96 mocks):
+Cells of 4 Mpc/h (input P_lin, 240 mocks):
 
 | k [h/Mpc] | P0: Kaiser | P0: with factor | P0 error | P2: Kaiser | P2: with factor | P2 error |
 | --- | --- | --- | --- | --- | --- | --- |
-| h/Mpc | 0.995 | 0.996 | 0.024 | 0.985 | 0.987 | 0.072 |
+| 0.045 | 0.993 | 0.994 | 0.014 | 1.000 | 1.005 | 0.048 |
+| 0.087 | 1.003 | 1.008 | 0.007 | 1.005 | 1.026 | 0.024 |
+| 0.133 | 1.019 | 1.030 | 0.005 | 1.069 | 1.122 | 0.017 |
+| 0.180 | 1.030 | 1.050 | 0.004 | 1.143 | 1.249 | 0.015 |
+| 0.227 | 1.034 | 1.065 | 0.003 | 1.184 | 1.365 | 0.012 |
+| 0.273 | 1.038 | 1.082 | 0.003 | 1.214 | 1.494 | 0.012 |
+| 0.320 | 1.032 | 1.090 | 0.002 | 1.211 | 1.616 | 0.010 |
+| 0.368 | 1.020 | 1.091 | 0.002 | 1.200 | 1.767 | 0.011 |
+
+Cells of 2 Mpc/h (input P_lin, 96 mocks):
+
+| k [h/Mpc] | P0: Kaiser | P0: with factor | P0 error | P2: Kaiser | P2: with factor | P2 error |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.045 | 0.995 | 0.996 | 0.024 | 0.985 | 0.987 | 0.072 |
+| 0.087 | 1.015 | 1.016 | 0.011 | 1.047 | 1.052 | 0.040 |
+| 0.133 | 1.027 | 1.030 | 0.006 | 1.113 | 1.127 | 0.023 |
+| 0.180 | 1.049 | 1.054 | 0.005 | 1.205 | 1.232 | 0.020 |
+| 0.227 | 1.066 | 1.074 | 0.005 | 1.293 | 1.339 | 0.018 |
+| 0.273 | 1.079 | 1.091 | 0.005 | 1.342 | 1.413 | 0.018 |
+| 0.320 | 1.086 | 1.102 | 0.004 | 1.420 | 1.523 | 0.015 |
+| 0.368 | 1.087 | 1.107 | 0.003 | 1.475 | 1.619 | 0.014 |
+
+The cells of 4 Mpc/h again with a smaller input P(k), in the same bins
+(240 mocks each, seeds 1 to 240; σ_s = 1.17 and 0.52 Mpc/h, against 2.41
+for the input P_lin):
+
+Cells of 4 Mpc/h, input 0.25 P_lin (240 mocks):
+
+| k [h/Mpc] | P0: Kaiser | P0: with factor | P0 error | P2: Kaiser | P2: with factor | P2 error |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.045 | 0.991 | 0.993 | 0.013 | 0.983 | 0.988 | 0.049 |
+| 0.087 | 0.992 | 0.996 | 0.006 | 0.960 | 0.981 | 0.024 |
+| 0.133 | 0.995 | 1.005 | 0.004 | 0.976 | 1.024 | 0.017 |
+| 0.180 | 0.990 | 1.007 | 0.003 | 0.978 | 1.068 | 0.014 |
+| 0.227 | 0.981 | 1.006 | 0.002 | 0.952 | 1.097 | 0.012 |
+| 0.273 | 0.977 | 1.009 | 0.002 | 0.916 | 1.128 | 0.012 |
+| 0.320 | 0.971 | 1.010 | 0.001 | 0.867 | 1.157 | 0.010 |
+| 0.368 | 0.959 | 1.003 | 0.001 | 0.810 | 1.193 | 0.012 |
+
+Cells of 4 Mpc/h, input 0.05 P_lin (240 mocks):
+
+| k [h/Mpc] | P0: Kaiser | P0: with factor | P0 error | P2: Kaiser | P2: with factor | P2 error |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.045 | 0.995 | 0.996 | 0.013 | 0.979 | 0.985 | 0.055 |
+| 0.087 | 0.990 | 0.994 | 0.006 | 0.941 | 0.962 | 0.028 |
+| 0.133 | 0.992 | 0.999 | 0.004 | 0.936 | 0.983 | 0.022 |
+| 0.180 | 0.994 | 1.004 | 0.002 | 0.937 | 1.024 | 0.018 |
+| 0.227 | 0.983 | 0.996 | 0.002 | 0.906 | 1.044 | 0.021 |
+| 0.273 | 0.983 | 0.997 | 0.002 | 0.823 | 1.013 | 0.020 |
+| 0.320 | 0.985 | 1.001 | 0.001 | 0.773 | 1.032 | 0.024 |
+| 0.368 | 0.979 | 0.995 | 0.001 | 0.704 | 1.038 | 0.027 |
 
 What the numbers say:
 
@@ -321,8 +409,20 @@ What the numbers say:
   amplitude have more power in redshift space than the linear formula,
   also for small cells (2 Mpc/h: monopole 5 % and quadrupole 21 % above the
   Kaiser formula at k = 0.18 h/Mpc). For cells of 4 Mpc/h this excess and
-  the cell-size effect nearly cancel in the Kaiser formula. I did not work
-  out where the excess comes from.
+  the cell-size effect nearly cancel in the Kaiser formula.
+* **The excess shrinks with the input P(k) (last two tables).** For cells
+  of 4 Mpc/h the quadrupole of the mocks over the model with the factor is
+  1.25, 1.07 and 1.02 at k = 0.18 h/Mpc and 1.77, 1.19 and 1.04 at
+  0.37 h/Mpc for the input P_lin, 0.25 P_lin and 0.05 P_lin (errors 0.01 to
+  0.03), and the monopole at 0.37 h/Mpc is 1.09, 1.00 and 1.00. So the
+  excess is of second order in the fields: it is not a missing linear term
+  and not the cell size. With 0.05 P_lin the model with the factor
+  describes the 4 Mpc/h mocks within about two standard errors in all 8 bins
+  up to k_N/2, where the Kaiser formula is 30 % too high in the quadrupole
+  (mocks / Kaiser 0.70). Which second-order term it is, I did not derive.
+  The independent check of this page's pull request (simple-jax #130)
+  measured the same with other seeds, and the check of SIMPLE #28 with a
+  generator of its own.
 * Above k_par Δ ≈ 1 with shifts that are not small compared with a cell
   (4 Mpc/h, k > 0.4 h/Mpc), the mocks lose much less quadrupole than the
   factor says: equation (1) no longer holds.
