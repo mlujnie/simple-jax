@@ -28,7 +28,19 @@ and repro/R4/c6_density.py).
   box_size / voxel_length is a whole number up to round-off.
 * test_lognormal_P_on_non_cubic_box: Power_Spectrum_Model(lognormal_P=True)
   accepts a non-cubic box with cubic cells.
+
+The checks of the inputs' geometry (audit finding W7; project files
+simple-jax-audit-fable/repro/R4/lowz.py and validation_inputs.py), which
+commit c48cfd5 accepted or stopped on later with an unrelated message:
+
+* test_box_below_redshift_zero: a box that is longer along the line of sight
+  than the comoving distance from z = 0 to 2 z_mid would reach z <= 0 and
+  the end of the distance tables; it raises, and so does redshift <= 0.
+* test_empty_ranges: kmin >= kmax and Lmin >= Lmax raise.
+* test_kmax_above_nyquist: kmax above the mesh's Nyquist frequency warns.
 """
+import warnings
+
 import astropy.units as u
 import numpy as np
 import pytest
@@ -155,3 +167,73 @@ def test_lognormal_P_on_non_cubic_box():
                   box_size=np.array([384, 256, 256]) * u.Mpc / Planck18.h, N_mesh=[96, 64, 64])
     model = Power_Spectrum_Model(config, lognormal_P=True)
     assert model.grid_lognormal_power().shape == (96, 64, 33)
+
+
+def test_box_below_redshift_zero():
+    # The box spans z_mid - dz to z_mid + dz with D(z_mid + dz) - D(z_mid - dz)
+    # = L_x, so it lies at z > 0 only if L_x < D(2 z_mid) - D(0). For Planck18,
+    # D(0.2) is 570.8 Mpc/h and D(0.02) is 59.7 Mpc/h (lowz.py: the boxes below
+    # were accepted, with the far slices all at z = 2 z_mid)
+    D = Planck18.comoving_distance([0.2, 0.02]).to_value(u.Mpc) * Planck18.h
+    assert D == pytest.approx([570.8, 59.7], abs=0.1)
+    with pytest.raises(ValueError, match="line of sight") as error:
+        mock([1000, 128, 128], [250, 32, 32], redshift=0.1)
+    assert "1000 Mpc/h" in str(error.value) and "570.765 Mpc/h" in str(error.value)
+    with pytest.raises(ValueError, match="line of sight"):
+        mock([128, 128, 128], [32, 32, 32], redshift=0.01)
+    # just inside and just outside the limit, 570.8 Mpc/h
+    assert mock([568, 128, 128], [142, 32, 32], redshift=0.1).delta_redshift < 0.1
+    with pytest.raises(ValueError, match="line of sight"):
+        mock([572, 128, 128], [143, 32, 32], redshift=0.1)
+    # the two sides across the line of sight are not limited
+    assert mock([128, 1000, 1000], [32, 250, 250], redshift=0.1).delta_redshift < 0.1
+    # with single_redshift the whole box is at z_mid, whatever its length. The
+    # redshifts along the line of sight can still be asked of such a mock
+    # (single=False; SIMPLE's assign_redshift_along_axis): the same error,
+    # where 15 % of the galaxies got z = 0.3 before. With single=True, z_mid
+    long_box = mock([1000, 128, 128], [250, 32, 32], redshift=0.1, single_redshift=True)
+    position = np.array([[10.0, 5, 5], [900.0, 5, 5]])
+    assert np.all(np.asarray(long_box.redshifts(position, None, True)["cosmo_redshift"]) == 0.1)
+    with pytest.raises(ValueError, match="line of sight"):
+        long_box.redshifts(position, None, False)
+    assert long_box.delta_redshift == pytest.approx(0.1, abs=1e-12)  # the end of the table
+    # on a box below the limit the same call works, with and without single_redshift
+    for single_redshift in [False, True]:
+        z = mock([568, 128, 128], [142, 32, 32], redshift=0.1, single_redshift=single_redshift).redshifts(
+            position[:1], None, False)["cosmo_redshift"]
+        assert 0 < float(z[0]) < 0.1
+    for redshift in [0.0, -0.5]:  # -0.5 gave "Number of samples, -799, must be non-negative."
+        for single_redshift in [False, True]:
+            with pytest.raises(ValueError, match="redshift"):
+                mock([128, 128, 128], [32, 32, 32], redshift=redshift, single_redshift=single_redshift)
+
+
+def test_empty_ranges():
+    # both gave "cannot convert float NaN to integer" in simulate
+    box, N_mesh = [128, 128, 128], [32, 32, 32]
+    for kmin, kmax in [(0.3, 0.1), (0.2, 0.2)]:
+        with pytest.raises(ValueError, match="kmin"):
+            mock(box, N_mesh, kmin=kmin, kmax=kmax)
+    for Lmin, Lmax in [(1e43, 1e42), (1e42, 1e42)]:
+        with pytest.raises(ValueError, match="Lmin"):
+            mock(box, N_mesh, Lmin=Lmin * u.erg / u.s, Lmax=Lmax * u.erg / u.s)
+    assert mock(box, N_mesh, Lmin=1e42 * u.erg / u.s, Lmax=1e43 * u.erg / u.s).nkbin == 7
+
+
+def test_kmax_above_nyquist():
+    # 4 Mpc/h cells: k_N = pi / 4 = 0.785 h/Mpc
+    box, N_mesh = [128, 128, 128], [32, 32, 32]
+    with pytest.warns(UserWarning, match="Nyquist") as record:
+        mock(box, N_mesh, kmax=2.0)
+    assert "kmax = 2 h/Mpc" in str(record[0].message) and "0.785398 h/Mpc" in str(record[0].message)
+    with warnings.catch_warnings():  # no warning up to k_N, and none for the default kmax
+        warnings.simplefilter("error")
+        mock(box, N_mesh, kmax=0.78)
+        mock(box, N_mesh, kmax=np.pi / 4)
+        mock(box, N_mesh, kmin=None, kmax=None, nkbin=None)
+        mock([256, 128, 128], [64, 32, 32], kmin=None, kmax=None, nkbin=None)
+        # a box that is not cubic has the same k_N = pi / (4 Mpc/h), not
+        # pi min(N_mesh) / max(box) = 0.393 or pi max(N_mesh) / min(box) = 1.57 h/Mpc
+        mock([256, 128, 128], [64, 32, 32], kmax=0.78)
+    with pytest.warns(UserWarning, match="Nyquist"):
+        mock([256, 128, 128], [64, 32, 32], kmax=0.8)
