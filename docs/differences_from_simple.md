@@ -352,10 +352,16 @@ re-opened for this page.
 ### 9. Fewer checks of bad input
 
 * **What.** Outside its tables `jnp.interp` returns the end value, where
-  SIMPLE's `interp1d` raises: a box longer than D(2 z_mid), or positions
-  beyond the 0.1 margin of the z(D) table, give wrong redshifts without an
-  error. NaN or infinite positions go into an arbitrary cell, where SIMPLE
-  refuses them. Painting drops indices beyond the mesh and wraps negative
+  SIMPLE's `interp1d` raises: positions beyond the 0.1 margin of the z(D)
+  table give wrong redshifts without an error. (A box that is not shorter
+  along the line of sight than the comoving distance D(2 z_mid), which
+  would reach z ≤ 0, raises an error when the mock is made, unless
+  `single_redshift` is set; on a mock made with `single_redshift`, asking
+  for the redshifts along the line of sight, `assign_redshift_along_axis()`
+  or `redshifts(..., single=False)`, raises the same error. `redshift` ≤ 0,
+  `kmin` ≥ `kmax` and `Lmin` ≥ `Lmax` raise too, and `kmax` above the
+  Nyquist frequency gives a warning.) NaN or infinite positions go into an
+  arbitrary cell, where SIMPLE refuses them. Painting drops indices beyond the mesh and wraps negative
   ones without a check. In the other direction, the JAX generator raises an
   error where the C++ code would stop (|k| outside the P_G table) or take
   the square root of a negative P_G, and `limit_ngal` outside

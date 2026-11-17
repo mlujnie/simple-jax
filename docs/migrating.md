@@ -50,7 +50,8 @@ input_dict = {
     "do_spectral_smooth": True, "dlambda": 5 * u.angstrom,
     "sigma_noise": 2e-22 * u.erg / u.s / u.cm**2 / u.angstrom / u.arcsec**2,
     "run_pk": {"intensity": True, "n_gal": True, "cross": True},
-    "kmin": 0.04, "kmax": 1.0, "nkbin": 24,  # the tutorial's bins; at 64^3, k_N = 0.74 h/Mpc
+    # the tutorial's bins. At 64^3, k_N = 0.74 h/Mpc: simple-jax warns that kmax is above it
+    "kmin": 0.04, "kmax": 1.0, "nkbin": 24,
     "seed_lognormal": 100, "out_dir": "./mocks/", "outfile_prefix": "mock",
 }
 
