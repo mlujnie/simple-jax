@@ -107,7 +107,9 @@ it draws the detections of `realspace_probabilistic` with `jax.random`, so
 they differ from SIMPLE's galaxy by galaxy, and only the statistics compare.
 With `--pipeline jax --generator jax`, a config with RSD and no
 `f_growth_filename` gets the growth rate f(k) from the cosmology
-(`simple_jax.linear_power`, the port of lognormal_galaxies' `compute_pk`).
+(`simple_jax.linear_power`, which started as a port of lognormal_galaxies'
+`compute_pk` and differs from it in the points of
+`docs/differences_from_simple.md`, entry 5).
 With `--pipeline reference --generator jax` it does not: there a config with
 RSD needs the growth rate table f(k) as `f_growth_filename`
 (`run_reference_jax_generator` in `validation/backends.py`);
