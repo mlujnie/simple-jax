@@ -20,7 +20,7 @@ the galaxy map (236,685 on average, 1/n_bar = 70.9 (Mpc/h)^3), no mask, no
 smoothing, no noise. The input P(k) is the P_lin(k) that
 simple_jax.linear_power computes for this cosmology (n_s = 0.9645,
 ln(1e10 A_s) = 3.094) times 0.05, and f(k) is the table computed with it
-(f = 0.954 at every k of the grid). The small amplitude keeps the lognormal field
+(f = 0.955 to 0.956 at the k of the grid). The small amplitude keeps the lognormal field
 nearly Gaussian and the shifts small (their standard deviation is 0.43 Mpc/h,
 0.05 cells), which is where the linear model should hold. 8 bins in k from
 k_F / 2 (k_F = 2 pi / 256 h/Mpc) to k_N, so that the mode k = 0 is in no bin.
@@ -29,16 +29,17 @@ k_F / 2 (k_F = 2 pi / 256 h/Mpc) to k_N, so that the mode k = 0 is in no bin.
 The tolerance in each bin is 3 standard errors of the ensemble mean plus 1 %
 of the model's monopole, for the monopole and the quadrupole, in the bins
 with mean k < k_N / 2 (4 bins). The 1 % is for what the model leaves out,
-which is about 0.5 % of the monopole here (measured on 480 mocks: the mean
+which is about 0.5 % of the monopole here (measured on 480 mocks at simple-jax
+9c6dc4e, before simple-jax #127 changed P_lin by about 1 %: the mean
 monopole is 0.3 to 1.1 % below the model in these bins): the part of the
 painted map that depends on |s| (docs/rsd.md), and the lognormal field on
 the grid (P_LN in place of b^2 P_lin). Above k_N / 2 the part in |s| grows:
 the quadrupole of 480 mocks is 6, 12, 19 and 58 % above the model in the four
 upper bins (3 to 5 standard errors), so these bins are not tested here.
 
-Measured at this commit (CPU, JAX 0.12.0.1, Python 3.12), in the 4 bins
+Measured at simple-jax 4458c88 (CPU, JAX 0.12.0.1, Python 3.12), in the 4 bins
 tested, as |mock - model| / tolerance: with the factor at most 0.38 (P0)
-and 0.37 (P2); with the Kaiser formula itself (rsd_cell_factor=False) up to
+and 0.36 (P2); with the Kaiser formula itself (rsd_cell_factor=False) up to
 2.6 (P0) and 3.9 (P2), so test_kaiser_formula_alone_fails shows that the
 test sees the factor. The mocks do not tell sinc(k_par Delta) from
 sinc(k Delta) at this level (found by the independent check of simple-jax
@@ -54,8 +55,9 @@ first uses it in its main assertion and not in its control:
   they do differ, so one Kaiser formula cannot describe both.
 * test_expected_counts: on one mock, the map painted in redshift space
   against equation (1) of docs/rsd.md, cell by cell, with the binomial
-  variance of the galaxies that change cell (chi^2 per cell 0.992 for
-  32,753 cells; 1.53 without the term in |s|).
+  variance of the galaxies that change cell (chi^2 per cell 1.007 for the
+  29,526 cells with a variance of at least 0.1; 1.130 without the term in
+  |s|; the standard deviation of chi^2 per cell is 0.012).
 * test_plane_wave: the catalog stage alone, without the generator. Evenly
   spread galaxies with the velocity A sin(k x) give a density wave of the
   amplitude 2 J_1(s_0 k) sinc(k Delta / 2) with s_0 = A (1 + z) / H(z) from
@@ -163,10 +165,10 @@ def test_two_grids(results, tmp_path, ell):
     # 4 Mpc/h at k_par = 0.2 h/Mpc. In all 8 bins,
     #   |(mean_32 - mean_64) - (model_32 - model_64)| < tolerance,
     # 3 standard errors of the difference of the means plus 1 % of the
-    # 32^3 model's monopole (measured: at most 0.75 of it for P0, 0.52 for
-    # P2). Control: the difference of the means itself is more than 1.5
-    # tolerances in at least one bin (measured: up to 2.1 for P0, 3.0 for
-    # P2), so the mocks are not converged in the cell size, and the Kaiser
+    # 32^3 model's monopole (measured with the P_lin of main 499b0ed: at
+    # most 0.67 of it for P0, 0.56 for P2). Control: the difference of the
+    # means itself is more than 1.5 tolerances in at least one bin (measured:
+    # up to 2.1 for P0, 3.1 for P2), so the mocks are not converged in the cell size, and the Kaiser
     # formula, the same for both grids, cannot describe both.
     from simple_jax.mock import IntensityMock
     from simple_jax.model import Power_Spectrum_Model
@@ -268,11 +270,25 @@ def test_expected_counts(tmp_path):
     # the others, so the count that leaves cell i is binomial and
     #   Var[N'_j] = sum over i = j - 1, j, j + 1 of the N_i p_i (1 - p_i) that
     #               concern j (cell j itself, and the neighbour that moves towards j).
-    # chi^2 = sum_j (N'_j - E_j)^2 / Var_j has the mean n, the number of
-    # cells with Var > 0, and for nearly Gaussian counts the standard
-    # deviation sqrt(2 n). Measured: chi^2 / n = 0.9919 for n = 32,753 (1.0
-    # standard deviations below 1). Tolerance 0.04, 5 standard deviations.
-    # Control: without the term in |s|, chi^2 / n is 1.53 (required: > 1.3).
+    # chi^2 = sum_j (N'_j - E_j)^2 / Var_j over n cells has the mean n. The
+    # counts that change cell are far from Gaussian (about 0.3 per cell), so
+    # the standard deviation of chi^2 is not sqrt(2 n): a cell with the
+    # variance v contributes (x - mean)^2 / v, whose variance is 2 + 1 / v
+    # for a Poisson x (fourth central moment 3 v^2 + v). So
+    #   sd = sqrt(sum_j (2 + 1 / Var_j)) / n
+    # is taken as the standard deviation of chi^2 / n (an approximation: the
+    # counts are sums of binomials, and neighbouring cells share galaxies),
+    # and only the cells with Var_j >= 0.1 are used, since cells with a tiny
+    # variance would dominate it (found by the independent check of
+    # simple-jax #131). Measured for seeds 1 to 12 at simple-jax 04bb36e:
+    # chi^2 / n from 0.988 to 1.020 (mean 1.007, standard deviation 0.010)
+    # with sd = 0.012 and n = 29,100 to 30,500 of the 32,768 cells.
+    # Tolerance: 4 sd. Control: without the term in |s| chi^2 / n is 1.10 to
+    # 1.14 for these seeds; required: more than 1 + 6 sd (about 1.07).
+    # Measured for seed 1 with the P_lin of main 499b0ed: chi^2 / n = 1.0067
+    # for n = 29,526, sd = 0.0123; without the term in |s| 1.130.
+    # The size of the shift is not tested here (a shift 2 % too large
+    # passes); that is test_plane_wave's job.
     from astropy.cosmology import Planck18
 
     inputs = setup(tmp_path)
@@ -284,7 +300,7 @@ def test_expected_counts(tmp_path):
     index = np.floor(x.astype(float) / cell).astype(int) % N_CELLS
     # every galaxy of a cell has the cell's velocity. The exception are the
     # few galaxies whose float32 position was rounded up onto the cell's upper
-    # edge, which floor() puts in the next cell (1 of 237,348 here): left out
+    # edge, which floor() puts in the next cell (1 of 237,347 here): left out
     same = v[:, 0] == velocity[..., 0][tuple(index.T)]
     assert np.sum(~same) <= 3
     x, v, index = x[same], v[same], index[same]
@@ -304,16 +320,18 @@ def test_expected_counts(tmp_path):
     p = np.abs(s) / cell
     leavers = N * p * (1 - p)
     variance = leavers + before(leavers * (s > 0)) + after(leavers * (s < 0))
-    ok = variance > 0
+    ok = variance >= 0.1
     n = np.sum(ok)
+    sd = np.sqrt(np.sum(2 + 1 / variance[ok])) / n  # of chi^2 / n, see above
 
-    def chi2(expected):
+    def chi2(expected):  # per cell
         return np.sum((painted - expected)[ok]**2 / variance[ok]) / n
 
-    assert n > 30000
-    np.testing.assert_allclose((painted - N - linear - absolute)[~ok], 0, atol=1e-3)
-    assert abs(chi2(N + linear + absolute) - 1) < 0.04, chi2(N + linear + absolute)
-    assert chi2(N + linear) > 1.3, chi2(N + linear)  # control: without the term in |s|
+    assert n > 28000 and sd < 0.015
+    # where nothing can change cell, the painted counts are the generator's
+    np.testing.assert_allclose((painted - N - linear - absolute)[variance == 0], 0, atol=1e-3)
+    assert abs(chi2(N + linear + absolute) - 1) < 4 * sd, (chi2(N + linear + absolute), sd)
+    assert chi2(N + linear) > 1 + 6 * sd, (chi2(N + linear), sd)  # control: without the term in |s|
 
 
 def test_plane_wave():
