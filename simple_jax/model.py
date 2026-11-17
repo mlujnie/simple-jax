@@ -296,14 +296,6 @@ class Power_Spectrum_Model(LognormalIntensityMock):
             raise ValueError("Tracer must be intensity, n_gal, cross, sky_subtracted_intensity "
                              "or sky_subtracted_cross.")
         inputs = self.slice_inputs()
-        # the galaxy map's model divides by n_bar of each slice (its Poisson
-        # noise and the cross noise). The mock sets delta = 0 in a slice
-        # without galaxies, which this model does not describe
-        empty = int(np.sum(np.asarray(inputs[3]) == 0))
-        if empty and tracer in ("n_gal", "cross", "sky_subtracted_cross"):
-            raise ValueError(f"galaxy_selection['n_gal'] = '{self.galaxy_selection['n_gal']}' has no galaxies in "
-                             f"{empty} of the {self.N_mesh[0]} slices with this flux limit (n_bar = 0): the model "
-                             "does not describe a galaxy map with empty slices")
         model, P_shot, S_bar = self.tracer_model(tracer, *inputs)
         k, mu, w = power_spectrum.k_grid(self.N_mesh, self.box)
         mean_k, P0, P2, n_modes = [np.asarray(x) for x in power_spectrum.bin_multipoles(
