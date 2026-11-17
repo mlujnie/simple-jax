@@ -20,7 +20,7 @@ the galaxy map (236,685 on average, 1/n_bar = 70.9 (Mpc/h)^3), no mask, no
 smoothing, no noise. The input P(k) is the P_lin(k) that
 simple_jax.linear_power computes for this cosmology (n_s = 0.9645,
 ln(1e10 A_s) = 3.094) times 0.05, and f(k) is the table computed with it
-(f = 0.954 at every k of the grid). The small amplitude keeps the lognormal field
+(f = 0.955 to 0.956 at the k of the grid). The small amplitude keeps the lognormal field
 nearly Gaussian and the shifts small (their standard deviation is 0.43 Mpc/h,
 0.05 cells), which is where the linear model should hold. 8 bins in k from
 k_F / 2 (k_F = 2 pi / 256 h/Mpc) to k_N, so that the mode k = 0 is in no bin.
@@ -29,16 +29,17 @@ k_F / 2 (k_F = 2 pi / 256 h/Mpc) to k_N, so that the mode k = 0 is in no bin.
 The tolerance in each bin is 3 standard errors of the ensemble mean plus 1 %
 of the model's monopole, for the monopole and the quadrupole, in the bins
 with mean k < k_N / 2 (4 bins). The 1 % is for what the model leaves out,
-which is about 0.5 % of the monopole here (measured on 480 mocks: the mean
+which is about 0.5 % of the monopole here (measured on 480 mocks at simple-jax
+9c6dc4e, before simple-jax #127 changed P_lin by about 1 %: the mean
 monopole is 0.3 to 1.1 % below the model in these bins): the part of the
 painted map that depends on |s| (docs/rsd.md), and the lognormal field on
 the grid (P_LN in place of b^2 P_lin). Above k_N / 2 the part in |s| grows:
 the quadrupole of 480 mocks is 6, 12, 19 and 58 % above the model in the four
 upper bins (3 to 5 standard errors), so these bins are not tested here.
 
-Measured at this commit (CPU, JAX 0.12.0.1, Python 3.12), in the 4 bins
+Measured at simple-jax 4458c88 (CPU, JAX 0.12.0.1, Python 3.12), in the 4 bins
 tested, as |mock - model| / tolerance: with the factor at most 0.38 (P0)
-and 0.37 (P2); with the Kaiser formula itself (rsd_cell_factor=False) up to
+and 0.36 (P2); with the Kaiser formula itself (rsd_cell_factor=False) up to
 2.6 (P0) and 3.9 (P2), so test_kaiser_formula_alone_fails shows that the
 test sees the factor. The mocks do not tell sinc(k_par Delta) from
 sinc(k Delta) at this level (found by the independent check of simple-jax

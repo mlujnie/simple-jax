@@ -27,8 +27,12 @@ z_mid is the box's middle redshift and L_x its length along x:
 Unlike SIMPLE's interp1d, which raises an error outside its tables,
 jnp.interp clamps to the end values: a box longer than D(2 z_mid), or
 positions beyond the 0.1 margin of the z(D) table, give wrong redshifts
-without an error. Likewise, SIMPLE refuses NaN or infinite positions, while
-cell_indices puts them in an arbitrary cell, so positions must be finite.
+without an error from the functions of this module. Such a box would reach
+z <= 0: IntensityMock.__init__ raises for it, unless single_redshift is
+set, and IntensityMock.redshifts raises for it when asked for the redshifts
+along the line of sight (IntensityMock.check_box_length). Likewise, SIMPLE
+refuses NaN or infinite positions, while cell_indices puts them in an
+arbitrary cell, so positions must be finite.
 
 D and D_L come from simple_jax.cosmology. The random numbers come from
 jax.random, so a seed gives the same luminosities on every run with the same
