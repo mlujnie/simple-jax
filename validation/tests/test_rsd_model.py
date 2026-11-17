@@ -45,21 +45,23 @@ sinc(k Delta) at this level (found by the independent check of simple-jax
 #130: test_linear_limit passes with that change); the argument of the sinc
 is tested by test_model_uses_the_cell_factor.
 
-Three more tests do not use the model's derivation of the factor
-(fix plan PR 5b):
+Three more tests (fix plan PR 5b). The last two do not use the model; the
+first uses it in its main assertion and not in its control:
 
 * test_two_grids: the same setup with 64^3 cells (Delta = 4 Mpc/h, 96
   mocks) in the same k bins. The mocks of the two grids differ by what the
-  two models differ, in all 8 bins, and they do differ.
+  two models with the factor differ, in all 8 bins; and, without any model,
+  they do differ, so one Kaiser formula cannot describe both.
 * test_expected_counts: on one mock, the map painted in redshift space
   against equation (1) of docs/rsd.md, cell by cell, with the binomial
   variance of the galaxies that change cell (chi^2 per cell 0.992 for
   32,753 cells; 1.53 without the term in |s|).
 * test_plane_wave: the catalog stage alone, without the generator. Evenly
   spread galaxies with the velocity A sin(k x) give a density wave of the
-  amplitude s_0 k sinc(k Delta / 2) with s_0 = A (1 + z) / H(z) from
-  astropy, for two cosmologies and three redshifts (to 5e-4). The velocity
-  is not constant in a cell here, and there is no factor sinc(k Delta).
+  amplitude 2 J_1(s_0 k) sinc(k Delta / 2) with s_0 = A (1 + z) / H(z) from
+  astropy, and of the sign of -ds/dx, for two cosmologies and three
+  redshifts (to 6e-5). The velocity is not constant in a cell here, and
+  there is no factor sinc(k Delta).
 
 Cost: 240 mocks of 32^3 cells and 96 of 64^3, 46 s on a 4-core CPU for the
 whole file.
@@ -317,21 +319,33 @@ def test_expected_counts(tmp_path):
 def test_plane_wave():
     # The catalog stage alone, without the generator: galaxies spread evenly
     # along the line of sight x with the velocity v_x = A sin(k x), so that
-    # the velocity is not constant in a cell. To first order in the shift
-    # s = v_x (1 + z) / H(z), amplitude s_0, the painted density is
-    # -ds/dx averaged over a cell: a cosine of amplitude
-    # s_0 k sinc(k Delta / 2) (the window of the cell; no sinc(k Delta)),
-    # with corrections of relative order (s_0 k)^2. This checks the size and
-    # unit of the shift against astropy's H(z), for two cosmologies and
-    # redshifts, with A = 30 km/s and k = 2 k_F, where (s_0 k)^2 < 3e-4. Measured
-    # ratios to the expectation: 1.00049, 1.00001, 1.00001; tolerance 2e-3.
+    # the velocity is not constant in a cell. A galaxy at x moves to
+    # x + s_0 sin(k x), s_0 = A (1 + z) / H(z). For a continuous density the
+    # Fourier coefficient of the moved density at k is the mean of
+    # e^{-i k (x + s_0 sin(k x))} over x, which is -J_1(s_0 k) (the Bessel
+    # function's integral, J_n(a) = mean of e^{i (n t - a sin t)} over t,
+    # with n = -1 and J_{-1} = -J_1), and painting in the nearest cell
+    # multiplies it by the cell's window sinc(k Delta / 2). So the painted
+    # density contrast is -a cos(k x) at the cell centres with
+    #   a = 2 J_1(s_0 k) sinc(k Delta / 2)
+    # (= s_0 k sinc(k Delta / 2) to first order; no sinc(k Delta)), and the
+    # galaxies pile up where the velocity converges. This checks the size,
+    # unit and sign of the shift against astropy's H(z), for two cosmologies
+    # and three redshifts, with A = 30 km/s and k = 2 k_F. Measured a over
+    # the expectation with 16 galaxies per cell along x: 1.00002, 0.99994,
+    # 0.99996; tolerance 2e-4. With 8 per cell the regular spacing of the galaxies gives up to
+    # 5e-4 (found by the independent check of simple-jax #131). A shift that
+    # is 0.5 % too large fails this test; test_expected_counts does not see
+    # 2 %.
     import astropy.units as u
     from astropy.cosmology import FlatwCDM, Planck18
+    from scipy.special import j1
     from simple_jax.mock import IntensityMock
 
-    sub = 8  # galaxies per cell along x
-    for cosmo, z, A, n in [(Planck18, 2.0, 30.0, 2), (Planck18, 0.5, 30.0, 2),
-                           (FlatwCDM(H0=80, Om0=0.25, w0=-0.7, Ob0=0.04, Tcmb0=2.7255), 1.0, 30.0, 2)]:
+    sub, n, A = 16, 2, 30.0  # galaxies per cell along x, the wave's number of periods in the box, km/s
+    cell, k = BOX / N_CELLS, 2 * np.pi * n / BOX
+    for cosmo, z in [(Planck18, 2.0), (Planck18, 0.5),
+                     (FlatwCDM(H0=80, Om0=0.25, w0=-0.7, Ob0=0.04, Tcmb0=2.7255), 1.0)]:
         h = cosmo.h
         inputs = {"cosmology": cosmo, "redshift": z, "single_redshift": True, "RSD": True, "bias": 1.0,
                   "box_size": np.array([BOX] * 3) * u.Mpc / h, "N_mesh": [N_CELLS] * 3,
@@ -342,21 +356,23 @@ def test_plane_wave():
                   "kmin": np.pi / BOX, "kmax": np.pi * N_CELLS / BOX, "nkbin": 8,
                   "input_pk_filename": "validation/inputs/example_pk.dat", "n_s": 0.96, "lnAs": 3.0}
         mock = IntensityMock(inputs)
-        fine = (np.arange(N_CELLS * sub) + 0.5) * BOX / (N_CELLS * sub)
+        fine = (np.arange(N_CELLS * sub) + 0.5) * cell / sub
         x = np.stack(np.meshgrid(fine, fine[::sub], fine[::sub], indexing="ij"), -1).reshape(-1, 3)
         # each of the N_CELLS^2 lines along x is offset by another fraction of
         # the step, so that the galaxies fill the cells evenly along x
         line = np.tile(np.arange(N_CELLS**2), N_CELLS * sub)  # index of the line (y, z) of each galaxy
-        x[:, 0] += ((line + 0.5) / N_CELLS**2 - 0.5) * BOX / (N_CELLS * sub)
-        k = 2 * np.pi * n / BOX
+        x[:, 0] += ((line + 0.5) / N_CELLS**2 - 0.5) * cell / sub
         v = np.zeros_like(x)
         v[:, 0] = A * np.sin(k * x[:, 0])
         result = mock.run_from_catalog(x, np.full(len(x), 1e42), seed=1, velocity=v)
         counts = np.asarray(result["n_gal_mesh"], float)
         delta = counts / counts.mean() - 1
-        amplitude = 2 * np.abs(np.fft.fftn(delta)[n, 0, 0]) / delta.size
+        # delta = -a cos(k x_j) at the centres x_j = (j + 1/2) Delta has the
+        # coefficient -(a / 2) e^{+i k Delta / 2} at the wave number n (the
+        # FFT's phase is e^{-i k j Delta}), so it is turned back by e^{-i k Delta / 2}
+        coefficient = np.fft.fftn(delta)[n, 0, 0] / delta.size * np.exp(-1j * k * cell / 2)
+        a = -2 * coefficient.real
         s_0 = A * (1 + z) / (cosmo.H(z).value / h)  # Mpc/h, from astropy alone
-        y = k * BOX / N_CELLS / 2
-        expected = s_0 * k * np.sin(y) / y
-        assert (s_0 * k)**2 < 3e-4
-        np.testing.assert_allclose(amplitude, expected, rtol=2e-3)
+        expected = 2 * j1(s_0 * k) * np.sin(k * cell / 2) / (k * cell / 2)
+        assert abs(coefficient.imag) < 1e-4 * expected
+        np.testing.assert_allclose(a, expected, rtol=2e-4)
