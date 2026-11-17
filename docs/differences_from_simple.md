@@ -183,6 +183,20 @@ re-opened for this page.
   Fortran (P up to 5e-7). f(k) does not depend on A_s.
 * **Not changed.** The massive neutrinos are treated as in SIMPLE, on
   purpose, to be fixed later (Maja, 2026-11-02; see "Kept as in SIMPLE").
+* **A w that changes with redshift is refused.** compute_pk's growth
+  equation has a constant dark-energy equation of state w, and SIMPLE gives
+  it w(z) of the box (`simple/simple.py`, `run_lognormal_simulation_cpp`).
+  For a cosmology whose w changes with redshift this is not its growth: for
+  flat w0waCDM with w0 = −0.9, wa = −0.5 (H0 = 67.66 km/s/Mpc, Om0 = 0.31,
+  no radiation), f is 1.1, 2.3 and 0.9 % too large at z = 0.3, 1 and
+  2.2245, and P 1.6 % too small, 1.1 % and 0.5 % too large, against the
+  growth equation with astropy's E(z) (simple-jax 40e4496, `growth` of
+  `simple_jax/linear_power.py`; script `R1/t4_aH.py` of the pre-publication
+  audit, finding W6). simple-jax raises an error for such a cosmology
+  unless both `input_pk_filename` and `f_growth_filename` are given
+  (`linear_power.check_cosmology`, called when the mock is made;
+  `test_linear_power.py::test_w_changing_with_redshift_needs_tables`). The
+  growth equation was not extended (Maja, November 2026).
 * **Where it is used.** Both classes compute P(k) and f(k) with it when
   `input_pk_filename` or `f_growth_filename` is not given
   (`IntensityMock.generator_inputs`, since step P11a, #70). The validation
@@ -238,8 +252,9 @@ re-opened for this page.
   tables (z(D) on N_mesh[0] nodes, D_L on 1000 nodes), so its coarse
   interpolation is the same as SIMPLE's.
 * **Why.** astropy cannot run inside `jax.jit`. A table keeps astropy as
-  the only source of the cosmology, so that every astropy cosmology works
-  (w0waCDM, curved universes, a user's own class). Gradients with respect
+  the only source of the cosmology, so that these tables can be made for
+  every astropy cosmology (w0waCDM, curved universes, a user's own class;
+  the computed P(k) and f(k) need a constant w, see entry 5). Gradients with respect
   to the cosmological parameters are not available. Until simple-jax #98,
   `simple_jax.cosmology` was a differentiable JAX copy of astropy's
   FlatLambdaCDM and FlatwCDM, which refused every other cosmology; Maja

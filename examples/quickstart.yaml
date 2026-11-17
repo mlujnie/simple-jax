@@ -18,10 +18,11 @@
 
 # The cosmology: the name of a cosmology in astropy.cosmology (here Planck
 # 2018), an ECSV file of one, or a dictionary of astropy's FlatwCDM
-# parameters (then also give Ob0 and Tcmb0, which P(k) needs). Any astropy
-# cosmology works (in Python, also an astropy cosmology object, e.g. a
-# w0waCDM). Used for distances, H(z), and the input P(k) and growth rate
-# f(k). Required.
+# parameters (then also give Ob0 and Tcmb0, which P(k) needs). In Python,
+# also an astropy cosmology object. Used for distances and H(z) (any
+# astropy cosmology), and for the input P(k) and growth rate f(k) (only if
+# its dark-energy w does not change with redshift; a w0waCDM needs
+# input_pk_filename and f_growth_filename). Required.
 cosmology: Planck18
 
 # Spectral index n_s and ln(10^10 A_s) of the primordial power spectrum (no
