@@ -538,25 +538,49 @@ re-opened for this page.
 
 * **What.** simple-jax raises a `ValueError` when the mock is made
   (`simple_jax/mock.py`, `IntensityMock.__init__`, and so in
-  `LognormalIntensityMock` and `Power_Spectrum_Model`) for a
+  `LognormalIntensityMock` and `Power_Spectrum_Model`) for: a
   `galaxy_selection` value other than `all`, `detected` or `undetected`,
-  for a missing `intensity` or `n_gal` entry (an input without
-  `galaxy_selection` raises a `KeyError`, as before), and for `undetected`
-  for either map without `min_flux` or `limit_ngal`. SIMPLE 25add5b raises
-  for an unknown value when it paints the map (`simple/simple.py`,
-  `paint_intensity_mesh`, which paints both maps). For `undetected`
-  without a flux limit it detects every galaxy and paints an empty map,
-  while `mean_intensity_per_redshift` returns the mean of all galaxies
-  (read from the code, `simple/simple.py`, not run).
-* **Size.** No result changes for an input that is accepted. Before this
-  check simple-jax c48cfd5 gave, for `undetected` in the intensity map
-  without a flux limit, an empty map, the mean intensity of all galaxies
-  and an intensity P0 of 0 in every bin (the audit's setup: Planck18,
-  z = 2, 256 Mpc/h box, 32³ cells, Schechter luminosity function from
-  Lmin = 2e41 erg/s, seed 1).
+  or a missing `intensity` or `n_gal` entry (an input without
+  `galaxy_selection` raises a `KeyError`, as before); `undetected` for either map without `min_flux` or
+  `limit_ngal`; and a flux limit (not a mesh) that leaves the intensity
+  map with exactly no galaxies in the whole box, so that its expected mean
+  intensity is 0 (the galaxy map is not checked: an empty one gives n_gal
+  and cross power spectra of 0 in the mock). `Power_Spectrum_Model.get_model` also raises one for
+  the n_gal, cross and sky-subtracted cross models if the galaxy map's selection has no
+  galaxies in a slice (n̄ = 0 there), where it would divide by 0; the
+  mock sets δ = 0 in such a slice, as SIMPLE's does
+  (`simple/simple.py`, `Pk_multipoles`). SIMPLE 25add5b raises for an unknown value when it
+  paints the map (`simple/simple.py`, `paint_intensity_mesh`, which paints
+  both maps). For `undetected` without a flux limit it detects
+  every galaxy and paints an empty map, while
+  `mean_intensity_per_redshift` returns the mean of all galaxies (read
+  from the code, `simple/simple.py`, not run).
+* **Size.** The mock's results do not change for an input that is
+  accepted. The model's change only for a galaxy map with empty slices
+  (below). Before
+  this check simple-jax c48cfd5 gave, for `undetected` in the intensity
+  map without a flux limit, an empty map, the mean intensity of all
+  galaxies and an intensity P0 of 0 in every bin (the audit's setup:
+  Planck18, z = 2, 256 Mpc/h box, 32³ cells, Schechter luminosity function
+  from Lmin = 2e41 erg/s, seed 1).
+  For a galaxy map with empty slices, the model of simple-jax fe6b5c8
+  (since #122) returned an n_gal P0 of `inf`, and a cross and a
+  sky-subtracted cross P0 of NaN where the two maps share galaxies, but
+  finite and wrong ones where they share none. Measured with
+  `validation/configs/realspace_unsmoothed.yaml` (config 1: 512 Mpc/h box,
+  64³ cells, z = 1.94 to 2.50 along the line of sight, bias 1.5, Lmin =
+  1e41 erg/s, real space, no noise, mask or smoothing) and min_flux =
+  2.5e-18 erg/s/cm², for which the undetected galaxies are missing in 36
+  of the 64 slices: with `undetected` in the galaxy map and `all` or
+  `undetected` in the intensity map, cross P0 is NaN; with `detected` in
+  the intensity map, the model's cross P0 in the first three bins (k =
+  0.016, 0.027, 0.038 h/Mpc) was 12290, 11552, 8978 (Mpc/h)³, against
+  5446, 4815, 3032 (Mpc/h)³ for the mean of 8 mocks (seeds 1 to 8, the
+  same code and input). All of these now raise.
 * **Source.** `validation/tests/test_galaxy_selection_input.py`; the
   pre-publication audit of simple-jax c48cfd5 (finding M23, project files
   `simple-jax-audit-fable/repro/R1/t2_edge.py`).
+
 
 ## Not translated yet
 
