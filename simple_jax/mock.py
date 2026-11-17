@@ -355,6 +355,19 @@ class IntensityMock:
             if not np.isfinite(self.S_lim):  # NaN outside [0, n(>Lmin)]; SIMPLE raises above n(>Lmin)
                 raise ValueError(f"limit_ngal = {n_lim} Mpc^-3 is outside [0, n(>Lmin)]")
         self.galaxy_selection = dict(d["galaxy_selection"])  # a copy: a later change of the input is not seen
+        # checked here, not when the maps are painted. Without a flux limit every
+        # galaxy is detected, so a map of the undetected ones would be empty
+        no_limit = self.S_lim is None and self.S_lim_table is None and self.S_lim_mesh is None
+        for tracer in ("intensity", "n_gal"):
+            if tracer not in self.galaxy_selection:
+                raise ValueError(f"galaxy_selection needs the key '{tracer}'")
+            choice = self.galaxy_selection[tracer]
+            if choice not in ("all", "detected", "undetected"):
+                raise ValueError(f"galaxy_selection['{tracer}'] is {choice!r}; "
+                                 "it must be 'all', 'detected' or 'undetected'")
+            if choice == "undetected" and no_limit:
+                raise ValueError(f"galaxy_selection['{tracer}'] = 'undetected' needs a flux limit (min_flux or "
+                                 "limit_ngal): without one every galaxy is detected and the map would be empty")
 
         # detection probability p(r) of a galaxy with flux r S_lim, used only
         # with a mesh (as in SIMPLE): the CSV table, sorted by r, and its

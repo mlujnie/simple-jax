@@ -27,8 +27,10 @@ cosmology: Planck18
 
 # Spectral index n_s and ln(10^10 A_s) of the primordial power spectrum (no
 # unit). With them simple-jax computes the linear matter P(k) and the growth
-# rate f(k) at the box's redshift, as lognormal_galaxies' compute_pk does
-# (A_s at the pivot 0.05/Mpc, see docs/differences_from_simple.md). No
+# rate f(k) at the box's redshift with the fitting formulae of Eisenstein
+# & Hu (A_s at the pivot 0.05/Mpc, see docs/differences_from_simple.md);
+# this is a fitting formula, and we strongly recommend tables from CAMB or
+# CLASS instead. No
 # default: needed unless input_pk_filename and f_growth_filename (tables of
 # P(k) and f(k)) are given.
 n_s: 0.9645
@@ -104,7 +106,7 @@ min_flux: 3e-17 * u.erg / u.s / u.cm**2
 
 # Which galaxies each map contains: "all", "detected" or "undetected".
 # Here the intensity map has all galaxies, the galaxy map the detected ones.
-# Required (a misspelled value raises an error only when the maps are made).
+# Required (a misspelled value raises an error when the mock is made).
 galaxy_selection:
   intensity: all
   n_gal: detected

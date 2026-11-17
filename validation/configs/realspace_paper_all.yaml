@@ -56,7 +56,8 @@ kmin : 0.04
 kmax : 1.0
 nkbin : 24
 
-# cosmology and input P(k) (simple_jax.linear_power for this cosmology)
+# cosmology and input P(k) (simple_jax.linear_power as it was up to simple-jax
+# 40e4496 for this cosmology; see validation/paper.py)
 calc_pk_lognormal : False
 cosmology : 'inputs/planck18_cosmology.ecsv'
 lnAs : 3.094

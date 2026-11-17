@@ -163,7 +163,7 @@ re-opened for this page.
   `generator-tables/lognormal_galaxies_integration_error.md` (second part),
   `gaussian-field/review/odd_axis_check.py`.
 
-### 5. The input P(k) from the cosmology takes A_s at 0.05/Mpc
+### 5. The input P(k) and f(k) from the cosmology: the pivot of A_s, neutrinos, constants
 
 * **What.** `simple_jax.linear_power` (a port of lognormal_galaxies'
   `eisensteinhubaonu/compute_pk`, which SIMPLE runs when a config gives no
@@ -175,14 +175,74 @@ re-opened for this page.
   2026-11-02).
 * **Size.** For the same `lnAs`, P(k) is (0.05/0.002)^(1 − n_s) times
   SIMPLE's: 1.121 for n_s = 0.9645 (config 1). For Planck18 with
-  ln(10¹⁰ A_s) = 3.047 and n_s = 0.9665, σ_8(z = 0) is 0.812 here and 0.769
-  in SIMPLE (Planck 2018: 0.810). To reproduce SIMPLE, give
+  ln(10¹⁰ A_s) = 3.047 and n_s = 0.9665, σ_8(z = 0) was 0.812 with this
+  pivot and 0.769 with SIMPLE's, at simple-jax 40e4496 (Planck 2018:
+  0.810; for σ_8 since the neutrino changes see below). To reproduce SIMPLE, give
   A_s(0.05/Mpc) = A_s (0.05/0.002)^(n_s − 1), with A_s the amplitude given
   to SIMPLE. The tables are also written in full float64, where compute_pk
   prints 8 digits, and without the single-precision constants of the
   Fortran (P up to 5e-7). f(k) does not depend on A_s.
-* **Not changed.** The massive neutrinos are treated as in SIMPLE, on
-  purpose, to be fixed later (Maja, 2026-11-02; see "Kept as in SIMPLE").
+  The mocks of the SIMPLE paper (arXiv:2307.08475) were made with SIMPLE,
+  so with A_s taken at 0.002/Mpc: their P(k) is 1 − 1/1.121 = 11 % below
+  the P(k) that the paper's ln(10¹⁰ A_s) = 3.094 gives at Planck's pivot
+  (a factor (0.002/0.05)^(1 − n_s) = 0.892 for n_s = 0.9645).
+* **Massive neutrinos, T_CMB and constants.** Since the pre-publication
+  audit (findings C4 and C2), `simple_jax.linear_power` differs from
+  compute_pk as SIMPLE runs it in five more points (`linear_power.py`
+  docstring):
+  * Om0 includes the massive neutrinos, Om0(astropy) + m_ν / 93.1 eV / h²,
+    as compute_pk asks for; SIMPLE gives it astropy's Om0, which leaves
+    them out.
+  * N_ν is the number of massive neutrino species (Eisenstein & Hu 1999,
+    ApJ 511, 5, Sec. 2), where compute_pk has 3.046.
+  * α_ν is Eisenstein & Hu 1999, Eq. 15 as published, with N_ν in the
+    denominator; Wayne Hu's power.f, which compute_pk uses, has it without
+    N_ν. The two are the same for N_ν = 1.
+  * T_CMB is astropy's `Tcmb0`, where compute_pk has 2.726 K, and 2.725 K
+    in one of its three transfer functions.
+  * c/H0 = 2997.92458 Mpc/h and π are exact, where compute_pk has 2998 and
+    3.14159.
+
+  Size, for astropy's Planck18 (m_ν = [0, 0, 0.06] eV, Tcmb0 = 2.7255 K),
+  n_s = 0.9665, ln(10¹⁰ A_s) = 3.047, 61 k from 10⁻³ to 1 h/Mpc, against
+  simple-jax 40e4496, which had compute_pk's choices: P changes by −2.1 %
+  to +1.7 % at z = 0 and by −2.4 % to +1.4 % at z = 2.2245, and f grows by
+  0.0009 to 0.0019. One at a time at z = 2.2245: Om0 with the neutrinos
+  −0.7 % to +1.0 % in P and +0.0009 in f; N_ν = 1 −1.8 % to +0.7 % and up
+  to +0.0010; Tcmb0 up to +0.11 % and no change of f. The exact constants
+  lower P by 0.010 % ((2997.92458/2998)⁴ (π/3.14159)² − 1 = −9.9e-5). With compute_pk's N_ν = 3.046, the published Eq. 15
+  and the single T_CMB would raise P by up to 2.1 % (not used: N_ν is 1
+  here).
+  Against CAMB 2.0.5 for the same inputs (one massive species, N_ν = 1),
+  P at k = 10⁻³ h/Mpc is now 0.06 % (z = 0) and 0.02 % (z = 2.2245) low,
+  where it was 1.1 % and 1.5 % high, and f at z = 2.2245 is between 0.04 %
+  below and 0.05 % above (was up to 0.17 % low; CAMB's f from its P at
+  z (1 ± 0.01)). The shape stays that of the fitting formulae: up to 6.7 %
+  above CAMB near k = 0.1 h/Mpc and 2.0 % below near 0.02 h/Mpc, and
+  σ_8(z = 0) = 0.8176 against CAMB's 0.8100 (0.94 % high; 0.26 % before)
+  (`validation/tests/test_linear_power.py`, module docstring and
+  `test_against_camb`).
+
+  This comparison does not test Eq. 15, because for N_ν = 1 its published
+  form and power.f's are the same number. For two and three species of
+  equal mass the published form is not the closer one to CAMB (simple-jax
+  2a5cb5d against CAMB 2.0.5; flat ΛCDM with H0 = 67.66, Om0 = 0.30966,
+  Ob0 = 0.04897, Tcmb0 = 2.7255 K, Neff = 3.046, n_s = 0.9665,
+  ln(10¹⁰ A_s) = 3.047; 61 k from 10⁻³ to 1 h/Mpc, z = 2.2245; found by the
+  reviewer of simple-jax #127 and rerun by the author, script
+  `repro/pkg3/eq15_camb_checker.py` in the project files):
+
+  | m_ν [eV] | P / P_CAMB − 1 at k = 10⁻³ h/Mpc | published Eq. 15: largest, rms for k ≥ 0.05 h/Mpc | power.f's form: largest, rms for k ≥ 0.05 h/Mpc |
+  | --- | --- | --- | --- |
+  | 3 × 0.1 | −2.4 % | +6.3 %, 2.6 % | +3.5 %, 2.1 % |
+  | 2 × 0.15 | −1.5 % | +6.0 %, 2.2 % | +4.4 %, 1.8 % |
+  | 3 × 0.04 | −0.8 % | +7.1 %, 3.0 % | +5.3 %, 1.9 % |
+
+  The difference between the two forms is inside the error of the fitting
+  formulae themselves. Eq. 15 is kept as published (decision D4 of the fix
+  plan). The amplitude at low k is also up to 2.4 % from CAMB for these
+  cosmologies, so neither the shape nor the amplitude of this P(k) is that
+  of a Boltzmann code: we strongly recommend tables from CAMB or CLASS.
 * **A w that changes with redshift is refused.** compute_pk's growth
   equation has a constant dark-energy equation of state w, and SIMPLE gives
   it w(z) of the box (`simple/simple.py`, `run_lognormal_simulation_cpp`).
@@ -480,6 +540,30 @@ re-opened for this page.
   `validation/tests/test_box_geometry.py`,
   `validation/tests/test_non_cubic.py`.
 
+### 14. `galaxy_selection` is checked when the mock is made
+
+* **What.** simple-jax raises a `ValueError` when the mock is made
+  (`simple_jax/mock.py`, `IntensityMock.__init__`, and so in
+  `LognormalIntensityMock` and `Power_Spectrum_Model`) for a
+  `galaxy_selection` value other than `all`, `detected` or `undetected`,
+  for a missing `intensity` or `n_gal` entry (an input without
+  `galaxy_selection` raises a `KeyError`, as before), and for `undetected`
+  for either map without `min_flux` or `limit_ngal`. SIMPLE 25add5b raises
+  for an unknown value when it paints the map (`simple/simple.py`,
+  `paint_intensity_mesh`, which paints both maps). For `undetected`
+  without a flux limit it detects every galaxy and paints an empty map,
+  while `mean_intensity_per_redshift` returns the mean of all galaxies
+  (read from the code, `simple/simple.py`, not run).
+* **Size.** No result changes for an input that is accepted. Before this
+  check simple-jax c48cfd5 gave, for `undetected` in the intensity map
+  without a flux limit, an empty map, the mean intensity of all galaxies
+  and an intensity P0 of 0 in every bin (the audit's setup: Planck18,
+  z = 2, 256 Mpc/h box, 32³ cells, Schechter luminosity function from
+  Lmin = 2e41 erg/s, seed 1).
+* **Source.** `validation/tests/test_galaxy_selection_input.py`; the
+  pre-publication audit of simple-jax c48cfd5 (finding M23, project files
+  `simple-jax-audit-fable/repro/R1/t2_edge.py`).
+
 ## Not translated yet
 
 Nothing since steps P13 and P14b: simple-jax reads every input form and
@@ -553,12 +637,6 @@ These known issues of SIMPLE are copied on purpose, so that both codes give
 the same results. Most are on the project's list of items to check later
 (not public); findings B and C are in the catalog-stage plan.
 
-* **Neutrinos in the input P(k) and f(k).** SIMPLE passes astropy's Om0
-  without the massive neutrinos, and compute_pk uses N_nu = 3.046 where
-  Eisenstein & Hu 1999 mean the number of massive species. Fixing them would
-  move P by up to 1.0 % and 1.7 % for config 1 (reviewer of simple-jax
-  #66, project files `linear-power/review/om0_nu.py`, `nnu.py`). Kept for now, to be fixed
-  later (Maja, 2026-11-02).
 * **RSD at the box ends** (catalog-stage plan, finding B). A galaxy that RSD
   moves across a line-of-sight end is painted at the other end with the z
   and flux of its own position: at most 1.25 % of P0 in `rsd_full` (simple-jax
@@ -592,8 +670,7 @@ the same results. Most are on the project's list of items to check later
   Its Poisson term P_shot D^2 (1 - D_sky)^2, also added after the window,
   is affected in the same way (inferred, not measured). Not fixed yet
   (to be decided).
-* Smaller ones: `selection_function` ignored unless `min_flux` is a mesh;
-  'undetected' without a flux limit; in
+* Smaller ones: `selection_function` ignored unless `min_flux` is a mesh; in
   the model (`simple_jax.pk_model`), the cross noise c(z) on the intensity
   window (the same as the exact form while the masks do not change along
   the line of sight, as in every config).
