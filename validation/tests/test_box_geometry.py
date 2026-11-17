@@ -70,7 +70,7 @@ def test_density_is_flat(box, N_mesh):
     # The mean over 8 mocks (seeds 1-8, run_batch) of the galaxy density in
     # each layer of cells, over the expected density. With the grid one cell too
     # large, the first layer along the affected axes was at 1.84 to 1.99 for
-    # the 200 Mpc/h box in the setup of c6_density.py (entry 12 of
+    # the 200 Mpc/h box in the setup of c6_density.py (entry 13 of
     # docs/differences_from_simple.md). A layer of a correct mock scatters by the clustering and
     # the Poisson noise: over the layers of the two boxes the rms of
     # layer - 1 is 0.031 and 0.032 and the largest 0.071 and 0.088 (this

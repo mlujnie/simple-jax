@@ -196,7 +196,7 @@ so for a w0wa cosmology they are an approximation.
   8 Mpc/h. Any other mesh raises an error that names the box, the mesh and
   the three cell sizes and says what to change. SIMPLE accepts any mesh and
   gives lognormal_galaxies max(N_mesh) cells along the longest side (see
-  [Differences from SIMPLE](differences_from_simple.md), entry 12).
+  [Differences from SIMPLE](differences_from_simple.md), entry 13).
 
 ## Line and map unit
 

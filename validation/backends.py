@@ -158,8 +158,13 @@ def run_reference_jax_generator(config, seed):
     run_reference, but SIMPLE's call of lognormal_galaxies
     (run_lognormal_simulation_cpp) is replaced by a call of jax_catalog in
     the Python SIMPLE_JAX_PYTHON, with the inputs SIMPLE would give the C++
-    code. The JAX generator writes the catalog and its P_G table where the
-    C++ code would, and SIMPLE goes on as usual."""
+    code, except aH: the JAX generator gets a H(z) of the cosmology, as in
+    the JAX pipeline (simple_jax.mock.IntensityMock.generator_inputs), while
+    SIMPLE 25add5b gives the C++ code 100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z),
+    which is 0.25 % smaller for the validation cosmology at z = 2.2245 (see
+    docs/differences_from_simple.md, "aH given to the generator"). The JAX
+    generator writes the catalog and its P_G table where the C++ code would,
+    and SIMPLE goes on as usual."""
     from simple.simple import LognormalIntensityMock
 
     if "SIMPLE_JAX_PYTHON" not in os.environ:
@@ -176,7 +181,8 @@ def run_reference_jax_generator(config, seed):
             "seed": lim.seed_lognormal,  # as the JAX key; SIMPLE draws no seeds from it here
             # the velocities need a growth rate table f(k); real space uses no velocities
             "f_file": lim.f_growth_filename if lim.RSD else None,
-            "aH": lognormal_aH(cosmo, z),
+            # a H(z) in km/s/(Mpc/h): astropy's H in km/s/Mpc, divided by h
+            "aH": cosmo.H(z).to_value("km / (s Mpc)") / cosmo.h / (1 + z),
             "catalog_file": lim.lognormal_bin_filename,
             "pkG_file": os.path.join(lim.out_dir, "inputs", lim.outfile_prefix + "_pkG.dat"),
         }
@@ -191,20 +197,15 @@ def run_reference_jax_generator(config, seed):
         return run_reference(config, seed)
 
 
-def lognormal_aH(cosmo, z):
-    """aH in km/s/(Mpc/h) at redshift z for the astropy cosmology cosmo, as
-    SIMPLE sets it for lognormal_galaxies. This is not a H(z) / h of the
-    cosmology, which is 0.25% larger for config 1 (Om0 + Ode0 leaves out the
-    radiation and the massive neutrinos); kept, so that both generators get
-    the same inputs."""
-    return 100 * np.sqrt(cosmo.Om0 * (1 + z)**3 + cosmo.Ode0) / (1 + z)
-
-
 def run_jax(config, seed, generator):
     """SIMPLE-JAX: the lognormal catalog of the generator ("jax" in this
     Python, "cpp" in SIMPLE_PYTHON), then simple_jax.mock with the
     luminosities and the noise drawn with jax.random from `seed`. Returns
-    what run() returns. Needs JAX, so a recent Python."""
+    what run() returns. Needs JAX, so a recent Python. With generator "cpp"
+    the velocities are made with SIMPLE's aH (cpp_catalog), which for SIMPLE
+    25add5b is 0.25 % smaller than the aH of generator "jax" for the
+    validation cosmology (docs/differences_from_simple.md, "aH given to the
+    generator"); the compiled pipelines only have generator "jax"."""
     import jax
     from simple_jax import lognormal_catalog
     from simple_jax.simple_interface import LognormalIntensityMock
@@ -332,7 +333,8 @@ def run_compiled(config, seeds, pipeline, generator="jax"):
 def cpp_catalog(config, seed, out_dir):
     """SIMPLE's call of lognormal_galaxies for `config` and seed_lognormal =
     `seed`, with the files in out_dir: the catalog (out_dir/catalog.bin) and
-    the P_G table (out_dir/inputs/validation_pkG.dat). Needs SIMPLE, so Python 3.8."""
+    the P_G table (out_dir/inputs/validation_pkG.dat). Needs SIMPLE, so Python 3.8.
+    The velocities carry SIMPLE's aH (see run_jax)."""
     from simple.simple import LognormalIntensityMock
 
     lim = LognormalIntensityMock(dict(config, seed_lognormal=seed, out_dir=out_dir + "/",

@@ -815,11 +815,14 @@ class IntensityMock:
             computed = k, P, f = linear_power.compute_pk_simple(self.astropy_cosmo, self.n_s, self.lnAs, self.z_mid)
         pk = (k, P) if pk_file is None else np.loadtxt(pk_file, unpack=True)[:2]
         f_table = (k, f) if f_file is None else np.loadtxt(f_file, unpack=True)[:2]
-        # aH in km/s/(Mpc/h) as SIMPLE gives it to lognormal_galaxies: with
-        # Om0 and Ode0 only, without radiation and massive neutrinos (see
-        # docs/differences_from_simple.md, "aH given to the generator")
-        z, Om0, Ode0 = self.z_mid, self.astropy_cosmo.Om0, self.astropy_cosmo.Ode0
-        aH = 100 * np.sqrt(Om0 * (1 + z)**3 + Ode0) / (1 + z)
+        # aH = H(z_mid) / (1 + z_mid) of the cosmology. astropy's H is in
+        # km/s/Mpc; dividing by h gives km/s/(Mpc/h), so that the generator's
+        # displacements in Mpc/h become velocities in km/s. (SIMPLE's
+        # 100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z) holds for flat LambdaCDM
+        # without radiation only, see docs/differences_from_simple.md,
+        # "aH given to the generator".)
+        H = self.astropy_cosmo.H(self.z_mid).to_value(u.km / u.s / u.Mpc)
+        aH = H / self.astropy_cosmo.h / (1 + self.z_mid)
         return pk, f_table, aH, computed
 
 
