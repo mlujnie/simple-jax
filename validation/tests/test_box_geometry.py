@@ -187,8 +187,21 @@ def test_box_below_redshift_zero():
         mock([572, 128, 128], [143, 32, 32], redshift=0.1)
     # the two sides across the line of sight are not limited
     assert mock([128, 1000, 1000], [32, 250, 250], redshift=0.1).delta_redshift < 0.1
-    # with single_redshift the whole box is at z_mid, whatever its length
-    assert mock([1000, 128, 128], [250, 32, 32], redshift=0.1, single_redshift=True).z_mid == 0.1
+    # with single_redshift the whole box is at z_mid, whatever its length. The
+    # redshifts along the line of sight can still be asked of such a mock
+    # (single=False; SIMPLE's assign_redshift_along_axis): the same error,
+    # where 15 % of the galaxies got z = 0.3 before. With single=True, z_mid
+    long_box = mock([1000, 128, 128], [250, 32, 32], redshift=0.1, single_redshift=True)
+    position = np.array([[10.0, 5, 5], [900.0, 5, 5]])
+    assert np.all(np.asarray(long_box.redshifts(position, None, True)["cosmo_redshift"]) == 0.1)
+    with pytest.raises(ValueError, match="line of sight"):
+        long_box.redshifts(position, None, False)
+    assert long_box.delta_redshift == pytest.approx(0.1, abs=1e-12)  # the end of the table
+    # on a box below the limit the same call works, with and without single_redshift
+    for single_redshift in [False, True]:
+        z = mock([568, 128, 128], [142, 32, 32], redshift=0.1, single_redshift=single_redshift).redshifts(
+            position[:1], None, False)["cosmo_redshift"]
+        assert 0 < float(z[0]) < 0.1
     for redshift in [0.0, -0.5]:  # -0.5 gave "Number of samples, -799, must be non-negative."
         for single_redshift in [False, True]:
             with pytest.raises(ValueError, match="redshift"):
@@ -219,3 +232,8 @@ def test_kmax_above_nyquist():
         mock(box, N_mesh, kmax=np.pi / 4)
         mock(box, N_mesh, kmin=None, kmax=None, nkbin=None)
         mock([256, 128, 128], [64, 32, 32], kmin=None, kmax=None, nkbin=None)
+        # a box that is not cubic has the same k_N = pi / (4 Mpc/h), not
+        # pi min(N_mesh) / max(box) = 0.393 or pi max(N_mesh) / min(box) = 1.57 h/Mpc
+        mock([256, 128, 128], [64, 32, 32], kmax=0.78)
+    with pytest.warns(UserWarning, match="Nyquist"):
+        mock([256, 128, 128], [64, 32, 32], kmax=0.8)

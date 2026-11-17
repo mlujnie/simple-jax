@@ -186,7 +186,7 @@ What is taken from the cosmology:
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
 | `redshift` | number | required | the redshift z_mid of the box's centre, above 0 |
-| `box_size` | 3 lengths (quantity array) | required | the side lengths, converted to Mpc/h. The first one, along the line of sight, must be shorter than the comoving distance to 2 z_mid (see "Redshift along the LOS" below) |
+| `box_size` | 3 lengths (quantity array) | required | the side lengths, converted to Mpc/h. The first one, along the line of sight, must be shorter than the comoving distance to 2 z_mid, unless `single_redshift` is set (see "Redshift along the LOS" below) |
 | `N_mesh` | 3 integers | see `voxel_length` | the number of cells along each axis. The cells must be cubic: `box_size / N_mesh` the same along the three axes (see "The grid" below) |
 | `voxel_length` | 3 lengths | none | used only without `N_mesh`: then N_mesh is box_size / voxel_length, rounded down (a ratio within 10⁻⁹ below a whole number, as a unit conversion can leave it, counts as that number). The cells are box_size / N_mesh, and must be cubic too |
 | `single_redshift` | bool | False | put the whole box at z_mid |
@@ -203,7 +203,12 @@ What is taken from the cosmology:
   (for Planck18, D(2 z_mid) is 571 Mpc/h at z_mid = 0.1 and 60 Mpc/h at
   z_mid = 0.01, from astropy 8).
   With `single_redshift: True`, every galaxy and every slice is at z_mid,
-  and the length is not limited.
+  and the length is not limited. On such a mock,
+  `LognormalIntensityMock.assign_redshift_along_axis()` and
+  `IntensityMock.redshifts(..., single=False)`, which give each galaxy the
+  redshift of its distance whatever `single_redshift` says, raise the same
+  error if the box is too long, and `delta_redshift` is z_mid and
+  `minimum_distance` 0 (the end of the table).
 * **RSD.** Each galaxy is moved along the LOS by v_x (1 + z) / H(z), with
   the velocity v_x from the lognormal generator, and painted in the cell
   it is moved to (wrapped into the periodic box). Its redshift and flux

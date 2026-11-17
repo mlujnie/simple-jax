@@ -265,19 +265,10 @@ class IntensityMock:
         self.RSD = bool(d.get("RSD"))  # redshift-space distortions along x
         self.box = tuple(float(b) for b in u.Quantity(d["box_size"]).to_value(Mpch))
         self.box_size = self.box * Mpch
-        # The box spans z_mid - dz to z_mid + dz along the line of sight, with
-        # D(z_mid + dz) - D(z_mid - dz) = L_x (catalog.redshift_along_los). The
-        # left side grows with dz, so the near end is at z > 0 (dz < z_mid) only
-        # if L_x < D(2 z_mid) - D(0) = D(2 z_mid). A longer box would reach
-        # z <= 0, and the distance tables end at 2 z_mid + 0.1. With
-        # single_redshift the whole box is at z_mid, so its length is not limited
-        D_max = float(cosmology.comoving_distance(2 * self.z_mid, self.cosmo)) * astropy_cosmo.h  # Mpc/h
-        if not self.single_redshift and self.box[0] >= D_max:
-            raise ValueError(
-                f"the box is {self.box[0]:.6g} Mpc/h long along the line of sight (the first axis), "
-                f"but a box around redshift {self.z_mid:g} lies at z > 0 only if it is shorter than the "
-                f"comoving distance to z = {2 * self.z_mid:g}, {D_max:.6g} Mpc/h. Use a shorter box or a "
-                f"higher redshift, or put the whole box at one redshift with single_redshift.")
+        # the comoving distance to 2 z_mid in Mpc/h, the limit of check_box_length
+        self.box_limit = float(cosmology.comoving_distance(2 * self.z_mid, self.cosmo)) * astropy_cosmo.h
+        if not self.single_redshift:  # with it, the whole box is at z_mid, whatever its length
+            self.check_box_length()
         if d.get("N_mesh") is not None:
             N_mesh = d["N_mesh"]
         elif d.get("voxel_length") is not None:  # cells per side rounded down, as SIMPLE
@@ -500,6 +491,21 @@ class IntensityMock:
         # painting.intensity_nu is in SIMPLE's unit (about 1e-34 for a line), converted to Jy/sr
         return painting.intensity_nu(L, z, self.nu_0, V_cell, self.cosmo) * float(SIMPLE_I_NU_UNIT.to(I_NU_UNIT))
 
+    def check_box_length(self):
+        """Raises a ValueError if the box, laid along the line of sight around
+        z_mid, would reach z <= 0. The box spans z_mid - dz to z_mid + dz with
+        D(z_mid + dz) - D(z_mid - dz) = L_x (catalog.redshift_along_los). The
+        left side grows with dz, so the near end is at z > 0 (dz < z_mid) only
+        if L_x < D(2 z_mid) - D(0) = D(2 z_mid). The distance tables end at
+        2 z_mid + 0.1, and catalog.redshift_along_los clamps beyond them
+        without an error."""
+        if self.box[0] >= self.box_limit:
+            raise ValueError(
+                f"the box is {self.box[0]:.6g} Mpc/h long along the line of sight (the first axis), "
+                f"but a box around redshift {self.z_mid:g} lies at z > 0 only if it is shorter than the "
+                f"comoving distance to z = {2 * self.z_mid:g}, {self.box_limit:.6g} Mpc/h. Use a shorter box or a "
+                f"higher redshift, or put the whole box at one redshift with single_redshift.")
+
     def redshifts(self, position, velocity, single):
         """Step 1's redshifts of galaxies at `position` (N, 3), as a dictionary:
         cosmo_redshift, from the distance along the line of sight (z_mid for
@@ -510,6 +516,7 @@ class IntensityMock:
         if single:  # as SIMPLE's assign_single_redshift
             z = jnp.full(len(position), self.z_mid)
         else:
+            self.check_box_length()  # a mock made with single_redshift can have a longer box
             z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box[0],
                                               self.N_mesh[0], self.cosmo)
         results = {"cosmo_redshift": z}
@@ -829,7 +836,9 @@ class IntensityMock:
     @property
     def delta_redshift(self):
         """Half the redshift range dz of the box: D(z_mid + dz) - D(z_mid - dz)
-        is the box length along the line of sight."""
+        is the box length along the line of sight. For a mock with
+        single_redshift whose box is not shorter than D(2 z_mid)
+        (check_box_length), it is z_mid, the largest value of the table."""
         return float(catalog.redshift_along_los(0.0, self.z_mid, self.box[0], self.N_mesh[0], self.cosmo)[1])
 
     def generator_inputs(self):
