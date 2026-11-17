@@ -183,6 +183,20 @@ re-opened for this page.
   Fortran (P up to 5e-7). f(k) does not depend on A_s.
 * **Not changed.** The massive neutrinos are treated as in SIMPLE, on
   purpose, to be fixed later (Maja, 2026-11-02; see "Kept as in SIMPLE").
+* **A w that changes with redshift is refused.** compute_pk's growth
+  equation has a constant dark-energy equation of state w, and SIMPLE gives
+  it w(z) of the box (`simple/simple.py`, `run_lognormal_simulation_cpp`).
+  For a cosmology whose w changes with redshift this is not its growth: for
+  flat w0waCDM with w0 = −0.9, wa = −0.5 (H0 = 67.66 km/s/Mpc, Om0 = 0.31,
+  no radiation), f is 1.1, 2.3 and 0.9 % too large at z = 0.3, 1 and
+  2.2245, and P 1.6 % too small, 1.1 % and 0.5 % too large, against the
+  growth equation with astropy's E(z) (simple-jax 40e4496, `growth` of
+  `simple_jax/linear_power.py`; script `R1/t4_aH.py` of the pre-publication
+  audit, finding W6). simple-jax raises an error for such a cosmology
+  unless both `input_pk_filename` and `f_growth_filename` are given
+  (`linear_power.check_cosmology`, called when the mock is made;
+  `test_linear_power.py::test_w_changing_with_redshift_needs_tables`). The
+  growth equation was not extended (Maja, November 2026).
 * **Where it is used.** Both classes compute P(k) and f(k) with it when
   `input_pk_filename` or `f_growth_filename` is not given
   (`IntensityMock.generator_inputs`, since step P11a, #70). The validation
@@ -238,8 +252,9 @@ re-opened for this page.
   tables (z(D) on N_mesh[0] nodes, D_L on 1000 nodes), so its coarse
   interpolation is the same as SIMPLE's.
 * **Why.** astropy cannot run inside `jax.jit`. A table keeps astropy as
-  the only source of the cosmology, so that every astropy cosmology works
-  (w0waCDM, curved universes, a user's own class). Gradients with respect
+  the only source of the cosmology, so that these tables can be made for
+  every astropy cosmology (w0waCDM, curved universes, a user's own class;
+  the computed P(k) and f(k) need a constant w, see entry 5). Gradients with respect
   to the cosmological parameters are not available. Until simple-jax #98,
   `simple_jax.cosmology` was a differentiable JAX copy of astropy's
   FlatLambdaCDM and FlatwCDM, which refused every other cosmology; Maja
@@ -355,7 +370,50 @@ re-opened for this page.
   project files `simple-jax-audit-fable/repro/R1/t2_edge.py` and
   `R4/llim.py`).
 
-### 12. `galaxy_selection` is checked when the mock is made
+### 12. aH given to the generator
+
+* **What.** The generator turns its displacements (Mpc/h) into velocities
+  (km/s) with the factor aH f(k). simple-jax gives it
+  aH = H(z_mid) / h / (1 + z_mid) of the mock's astropy cosmology, in km/s
+  per Mpc/h (`simple_jax/mock.py`, `generator_inputs`). SIMPLE 25add5b gives
+  lognormal_galaxies 100 √(Om0 (1+z)³ + Ode0)/(1+z) (`simple/simple.py`,
+  `run_lognormal_simulation_cpp`), which is a H(z) / h only for flat ΛCDM
+  without radiation and massive neutrinos.
+* **Why.** Both codes then move each galaxy along the line of sight by
+  v_x (1 + z) / H(z) with astropy's H(z). With SIMPLE's aH the displacement
+  is the generator's times aH(SIMPLE) / aH(cosmology), so the redshift-space
+  distortions belong to a growth rate f that is wrong by this factor (found
+  by the pre-publication audit of simple-jax c48cfd5, finding W5).
+* **Size.** aH(SIMPLE) / aH(cosmology) − 1 at z = 2.2245: −0.25 % for
+  config 1's cosmology (103.187 against 103.448 km/s/(Mpc/h)) and for
+  astropy's Planck18; for H0 = 67.66 km/s/Mpc, Om0 = 0.31 and no radiation:
+  −3.0 % for flat wCDM with w = −0.8, +1.6 % with w = −1.2, −2.3 % for
+  ΛCDM with Ω_k = +0.05 (Ode0 = 0.64) and +2.4 % with Ω_k = −0.05
+  (Ode0 = 0.74) (astropy 8.0.2; the cosmologies of
+  `validation/tests/test_cosmology.py::test_aH`). The galaxy velocities and
+  the RSD displacements change by the inverse factor; real-space mocks do
+  not change. The change of P(k) in redshift space was not measured. An
+  estimate from linear Kaiser theory, not from a mock (no cell-size or
+  lognormal effect): the displacement scales with f, so with config 1's
+  bias 1.5 and f = 0.962 (the smallest value of the config's f(k) table,
+  which reaches 0.965; β = f/b = 0.641), a displacement 0.253 % larger
+  changes the galaxy P0 ∝ 1 + 2β/3 + β²/5 by +0.10 % and P2 ∝ 4β/3 + 4β²/7
+  by +0.31 %. The
+  stored reference ensembles `validation/references/rsd_full.h5` and
+  `generator_only.h5` were made with SIMPLE and so with SIMPLE's aH
+  (0.25 % smaller); they are to be remade once SIMPLE has the fix
+  (`validation/references/CHANGELOG.md`). The
+  statistical test that compares with the first
+  (`validation/tests/test_rsd.py`) detects a displacement scaled by 1.05
+  only in part (see its docstring). The two mixed combinations of the
+  validation also carry both values until then: with `--pipeline reference
+  --generator jax` the JAX generator gets the cosmology's aH inside SIMPLE,
+  and with `--pipeline jax --generator cpp` the JAX pipeline gets
+  velocities made with SIMPLE's aH (`validation/backends.py`).
+* **Source.** `validation/tests/test_cosmology.py::test_aH`; the same fix
+  is proposed for SIMPLE in mlujnie/simple #24.
+
+### 13. `galaxy_selection` is checked when the mock is made
 
 * **What.** simple-jax raises a `ValueError` when the mock is made
   (`simple_jax/mock.py`, `IntensityMock.__init__`, and so in
@@ -401,6 +459,7 @@ re-opened for this page.
 * **Source.** `validation/tests/test_galaxy_selection_input.py`; the
   pre-publication audit of simple-jax c48cfd5 (finding M23, project files
   `simple-jax-audit-fable/repro/R1/t2_edge.py`).
+
 
 ## Not translated yet
 
@@ -481,8 +540,6 @@ the same results. Most are on the project's list of items to check later
   move P by up to 1.0 % and 1.7 % for config 1 (reviewer of simple-jax
   #66, project files `linear-power/review/om0_nu.py`, `nnu.py`). Kept for now, to be fixed
   later (Maja, 2026-11-02).
-* **aH given to the generator.** 100 √(Om0 (1+z)³ + Ode0)/(1+z), 0.25 %
-  below a H(z) for config 1 (`validation/backends.py`, `lognormal_aH`).
 * **RSD at the box ends** (catalog-stage plan, finding B). A galaxy that RSD
   moves across a line-of-sight end is painted at the other end with the z
   and flux of its own position: at most 1.25 % of P0 in `rsd_full` (simple-jax
@@ -532,8 +589,6 @@ model class; they are listed so that those steps decide them.
   caller, and since P14b the mock's `sigma_noise` holds σ(z) of each slice
   in every cell (the expected σ, which the drawn standard deviation
   estimates).
-* **aH** (above): the JAX pipeline could use a H(z) of the cosmology it
-  uses for the displacement.
 
 ## Interface differences
 

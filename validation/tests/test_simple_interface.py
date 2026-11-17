@@ -66,6 +66,13 @@ pytestmark = pytest.mark.fast
 TRACERS = ["intensity", "n_gal", "cross", "sky_subtracted_intensity", "sky_subtracted_cross"]
 
 
+def aH(astropy_cosmo, z):
+    """a H(z) in km/s/(Mpc/h): astropy's H(z) in km/s/Mpc, divided by h and
+    by 1 + z. The class gives it to the generator (test_cosmology.py::test_aH
+    checks its value against the Friedmann equation)."""
+    return astropy_cosmo.H(z).to_value(u.km / u.s / u.Mpc) / astropy_cosmo.h / (1 + z)
+
+
 @pytest.mark.parametrize("name", RUNS + NEW_RUNS)
 def test_steps_as_run_from_catalog(name):
     interface = pytest.importorskip("simple_jax.simple_interface")  # skips the test if JAX is not installed
@@ -136,11 +143,12 @@ def test_run(tmp_path):
     P = lim.run(save_meshes=True)
     expected = backends.run(config, 1, "jax", "jax")
     assert len(lim.cat["Position"]) == expected["N_gal"] and lim.N_gal == int(expected["N_exp"])
-    # the class gives the generator SIMPLE's inputs: the same catalog as backends.jax_catalog
-    # with the config's files, the box, N_gal, the seed and SIMPLE's aH
+    # the class gives the generator the inputs SIMPLE gives it (the config's files, the box,
+    # N_gal, the seed), except aH, which is H(z_mid) / h / (1 + z_mid) of the cosmology (SIMPLE
+    # 25add5b: 103.187, here 103.447 km/s/(Mpc/h)): the same catalog as backends.jax_catalog with them
     _, x, v, _ = backends.jax_catalog(config["input_pk_filename"], config["bias"], [512.0] * 3, 64,
                                       int(expected["N_exp"]), 1, config["f_growth_filename"],
-                                      backends.lognormal_aH(lim.astropy_cosmo, lim.z_mid))
+                                      aH(lim.astropy_cosmo, lim.z_mid))
     np.testing.assert_array_equal(lim.cat["Position"].to_value(lim.Mpch), x)
     np.testing.assert_array_equal(lim.cat["Velocity"].to_value(u.km / u.s), v)
     np.testing.assert_array_equal(P["k"], expected["k"])
@@ -207,8 +215,7 @@ def test_velocities_without_rsd(tmp_path):
     k, _, f = linear_power.compute_pk_simple(lim.astropy_cosmo, lim.n_s, lim.lnAs, lim.z_mid)
     inputs = (*np.loadtxt(config["input_pk_filename"], unpack=True)[:2], config["bias"], list(lim.box),
               max(lim.N_mesh), lim.N_gal, 1)
-    aH = backends.lognormal_aH(lim.astropy_cosmo, lim.z_mid)
-    np.testing.assert_array_equal(v, lognormal_catalog.generate(*inputs, (k, f), aH)[2])
+    np.testing.assert_array_equal(v, lognormal_catalog.generate(*inputs, (k, f), aH(lim.astropy_cosmo, lim.z_mid))[2])
     np.testing.assert_array_equal(x, lognormal_catalog.generate(*inputs)[1])
 
     # RSD_Position and RSD_redshift without RSD too, as SIMPLE's assign_redshift_along_axis
@@ -295,11 +302,11 @@ def test_generator_outputs(tmp_path):
     for key in ["Position", "Velocity"]:
         np.testing.assert_array_equal(lim.cat[key], plain.cat[key], err_msg=key)
     # the velocity grid is the one lognormal_field makes from the matter grid
-    # (with the config's f(k) and SIMPLE's aH), and each galaxy has the
+    # (with the config's f(k) and aH), and each galaxy has the
     # velocity of its cell (all but those that float32 rounds onto a cell edge)
     shape, box = lf.grid(list(lim.box), max(lim.N_mesh))
     factor = lf.velocity_factor(*np.loadtxt(config["f_growth_filename"], unpack=True)[:2],
-                                backends.lognormal_aH(lim.astropy_cosmo, lim.z_mid), shape, box)
+                                aH(lim.astropy_cosmo, lim.z_mid), shape, box)
     v = lf.velocity_field(lf.velocity_modes(lim.matter_mesh, factor, box), shape, box)
     np.testing.assert_array_equal(lim.velocity_mesh.to_value(u.km / u.s), v)
     x = lim.cat["Position"].to_value(lim.Mpch)

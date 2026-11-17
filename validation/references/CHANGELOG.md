@@ -216,3 +216,12 @@ with, and why.
   earlier setup since none has RSD), for the JAX model class of step P13.
   SIMPLE a064a48, simple-jax 1c99dc4. Python 3.8.20, numpy 1.24.4, scipy
   1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-11-16 rsd_full and generator_only: not remade. Since the pull request
+  "aH given to the generator from the astropy cosmology" (simple-jax #125,
+  audit finding W5), simple-jax gives the generator aH = H(z_mid) / h /
+  (1 + z_mid) of the cosmology (103.447 km/s/(Mpc/h) for these configs),
+  while both files were made with SIMPLE and so with SIMPLE's
+  100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z) = 103.187, 0.25 % smaller: their
+  velocities and RSD displacements are 0.25 % smaller than those of the
+  JAX code they are compared with. To be remade once SIMPLE has the same
+  fix (mlujnie/simple #24).

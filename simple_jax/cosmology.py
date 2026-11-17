@@ -2,8 +2,10 @@
 from tables that astropy computes.
 
 simple-jax takes the cosmology as an astropy cosmology, as SIMPLE does, so
-any of astropy's cosmologies works (e.g. Planck18, w0waCDM, a curved
-universe, or a user's own subclass). astropy cannot run inside jax.jit, so
+these tables can be made for any of astropy's cosmologies (e.g. Planck18,
+w0waCDM, a curved universe, or a user's own subclass; the input P(k) and
+f(k) are computed from it only for a constant w, see
+simple_jax.linear_power). astropy cannot run inside jax.jit, so
 from_astropy evaluates astropy's H(z), D(z) (comoving distance along the
 line of sight) and D_L(z) (luminosity distance) once, on Z_STEP-spaced
 redshifts from z_min = -0.1 to z_max = 2 z_mid + 0.1 for a box around z_mid

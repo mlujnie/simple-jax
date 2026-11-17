@@ -44,7 +44,7 @@ import h5py
 import numpy as np
 import pytest
 from astropy import units as u
-from astropy.cosmology import Cosmology, Planck18
+from astropy.cosmology import Cosmology, Flatw0waCDM, FlatwCDM, Planck18, w0wzCDM, wpwaCDM
 from astropy.cosmology import units as cu
 from scipy.integrate import quad, simpson, solve_ivp
 
@@ -63,6 +63,38 @@ def test_f_matches_compute_pk_for_config1():
     k_ref, f_ref = np.loadtxt(os.path.join(HERE, "inputs", "example_fnu.txt"), unpack=True)
     assert np.allclose(k, k_ref, rtol=1e-7, atol=0)  # 8 printed digits: 5e-8
     assert np.allclose(f, f_ref, rtol=0, atol=1e-8)  # 8 printed digits: 5e-9; the port is within 5.0e-9
+
+
+def test_w_changing_with_redshift_needs_tables():
+    """A cosmology whose dark-energy w changes with redshift (w0 = -0.9, wa = -0.5): P(k) and f(k) are
+    not computed from it (the growth equation here holds w fixed; at simple-jax c48cfd5, with w fixed at
+    w(z_mid), f was 1.1, 2.3 and 0.9 % too large and P 1.6 % too small, 1.1 and 0.5 % too large at
+    z = 0.3, 1 and 2.2245 against the growth equation with astropy's E(z); the audit's finding W6 and
+    its script R1/t4_aH.py, which gives the same numbers at 40e4496). The error
+    names the two input keys; with both tables the mock runs, and a constant w is computed as before."""
+    parameters = dict(H0=67.66, Om0=0.31, Ob0=0.049, Tcmb0=2.7255)
+    w0wa = Flatw0waCDM(w0=-0.9, wa=-0.5, **parameters)
+    # astropy's other classes with a w(z): wpwaCDM (w = wp + wa (a_p - a)) and w0wzCDM (w = w0 + wz z),
+    # which have no attribute wa or another name for it, so the check must look at w(z) itself
+    changing = [w0wa, wpwaCDM(Ode0=0.69, wp=-0.9, wa=0.2, zp=0.5, **parameters),
+                w0wzCDM(Ode0=0.69, w0=-0.9, wz=0.1, **parameters)]
+    for cosmo in changing:
+        with pytest.raises(ValueError, match="input_pk_filename.*f_growth_filename"):
+            lp.compute_pk_simple(cosmo, N_S, LN_AS, Z1)
+    k, P, f = lp.compute_pk_simple(FlatwCDM(w0=-0.9, **parameters), N_S, LN_AS, Z1)  # a constant w
+    assert np.all(np.isfinite(P)) and np.all(np.isfinite(f))
+
+    # the mock: an error when it is made without one of the tables, and a finite mock with both
+    # (the tables of the 16^3 rsd_full mock of test_cosmology.py, which belong to another cosmology)
+    mock = pytest.importorskip("simple_jax.mock")  # skips the rest without JAX
+    from validation.tests.test_cosmology import open_w0wa_config
+    config = dict(open_w0wa_config(), cosmology=w0wa)
+    for key in ["input_pk_filename", "f_growth_filename"]:
+        with pytest.raises(ValueError, match="input_pk_filename.*f_growth_filename"):
+            mock.IntensityMock({name: value for name, value in config.items() if name != key})
+    results = mock.IntensityMock(config).simulate(1)
+    assert all(np.all(np.isfinite(value)) for key, value in results.items() if "_P" not in key)
+    assert results["N_galaxies"] > 0
 
 
 def test_pk_matches_compute_pk_sample():
