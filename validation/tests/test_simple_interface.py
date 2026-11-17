@@ -304,7 +304,7 @@ def test_generator_outputs(tmp_path):
     # the velocity grid is the one lognormal_field makes from the matter grid
     # (with the config's f(k) and aH), and each galaxy has the
     # velocity of its cell (all but those that float32 rounds onto a cell edge)
-    shape, box = lf.grid(list(lim.box), max(lim.N_mesh))
+    shape, box = lim.N_mesh, np.array(lim.box)  # the generator's grid is the mesh
     factor = lf.velocity_factor(*np.loadtxt(config["f_growth_filename"], unpack=True)[:2],
                                 aH(lim.astropy_cosmo, lim.z_mid), shape, box)
     v = lf.velocity_field(lf.velocity_modes(lim.matter_mesh, factor, box), shape, box)

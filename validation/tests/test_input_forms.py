@@ -59,8 +59,8 @@ def test_forms(tmp_path):
     lim = interface.LognormalIntensityMock(configs["functions"])
     # Planck18 by name; N_mesh from voxel_length, rounded down; SIMPLE's default k bins
     assert lim.astropy_cosmo is Planck18
-    assert lim.N_mesh == (61, 42, 22)  # 400 / 6.5 = 61.5, 300 / 7 = 42.9, 200 / 9 = 22.2
-    assert lim.kmin == 0 and lim.kmax == pytest.approx(np.pi * 22 / max(lim.box), rel=1e-15)
+    assert lim.N_mesh == (64, 48, 32)  # 400 / 6.2 = 64.5, 300 / 6.2 = 48.4, 200 / 6.2 = 32.3
+    assert lim.kmin == 0 and lim.kmax == pytest.approx(np.pi * 32 / max(lim.box), rel=1e-15)
     assert lim.nkbin == round(lim.kmax / (2 * np.pi / min(lim.box)))
     assert lim.verbose is False
     # the luminosity function's table: n_bar_gal is the function's integral (1e5 points, as SIMPLE)

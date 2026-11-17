@@ -142,8 +142,8 @@ from astropy.cosmology import Cosmology, FlatwCDM, realizations
 from astropy.table import Table
 
 from simple_jax import (catalog, cosmology, gaussian_power, linear_power, lognormal_catalog,
-                        mean_intensity, noise, painting, power_spectrum, prepare, selection,
-                        smoothing, tools)
+                        lognormal_field, mean_intensity, noise, painting, power_spectrum, prepare,
+                        selection, smoothing, tools)
 
 jax.config.update("jax_enable_x64", True)  # float64 by default; meshes are made float32 explicitly
 import jax.numpy as jnp  # noqa: E402
@@ -266,10 +266,16 @@ class IntensityMock:
         if d.get("N_mesh") is not None:
             N_mesh = d["N_mesh"]
         elif d.get("voxel_length") is not None:  # cells per side rounded down, as SIMPLE
-            N_mesh = (self.box_size / u.Quantity(d["voxel_length"])).to_value(1).astype(int)
+            # times 1 + 1e-9: a ratio that the unit conversion left just below
+            # a whole number (59.99999999999999) is that number, not one less
+            ratio = (self.box_size / u.Quantity(d["voxel_length"])).to_value(1)
+            N_mesh = np.floor(ratio * (1 + 1e-9))
         else:
             raise ValueError("You must give either 'N_mesh' or 'voxel_length' as input.")
         self.N_mesh = tuple(int(n) for n in N_mesh)
+        # the cells must be cubic (raises if not): the generator draws the
+        # galaxies on this mesh, with one cell size for the three axes
+        lognormal_field.cubic_cell(self.box, self.N_mesh)
         self.V_cell = float(painting.cell_volume(self.N_mesh, self.box, astropy_cosmo.h))
         self.mask = d.get("obs_mask")  # None, an array, or an HDF5 file with the array "mask"
         if isinstance(self.mask, str):
@@ -717,7 +723,9 @@ class IntensityMock:
 
     def generator_grids(self):
         """The generator's inputs that do not depend on the seed, as the tuple
-        (shape, box, inputs) of lognormal_catalog.grids plus N_gal. The
+        (shape, box, inputs) of lognormal_catalog.grids plus N_gal, on the
+        mesh itself (N_mesh cells in box_size; __init__ has checked that its
+        cells are cubic). The
         velocity factor is computed only with RSD, the only case in which the
         maps use the velocities. Made on the first call and kept in self._cache."""
         if "generator" not in self._cache:
@@ -725,7 +733,7 @@ class IntensityMock:
                 pk, f_table, aH, _ = self.generator_inputs()
                 tables = gaussian_power.gaussian_power_tables(*pk, self.bias)
                 self._cache["generator"] = lognormal_catalog.grids(
-                    tables, list(self.box), max(self.N_mesh), f_table if self.RSD else None, aH) + (self.N_gal,)
+                    tables, self.N_mesh, self.box, f_table if self.RSD else None, aH) + (self.N_gal,)
         return self._cache["generator"]
 
     def multipoles(self, intensity_mesh, n_gal_mesh, noise_mesh=0.0, tracers=None):

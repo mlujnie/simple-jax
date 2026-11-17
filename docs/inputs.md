@@ -187,8 +187,8 @@ What is taken from the cosmology:
 | --- | --- | --- | --- |
 | `redshift` | number | required | the redshift z_mid of the box's centre |
 | `box_size` | 3 lengths (quantity array) | required | the side lengths, converted to Mpc/h |
-| `N_mesh` | 3 integers | see `voxel_length` | the number of cells along each axis |
-| `voxel_length` | 3 lengths | none | used only without `N_mesh`: then N_mesh is box_size / voxel_length, rounded down |
+| `N_mesh` | 3 integers | see `voxel_length` | the number of cells along each axis. The cells must be cubic: `box_size / N_mesh` the same along the three axes (see "The grid" below) |
+| `voxel_length` | 3 lengths | none | used only without `N_mesh`: then N_mesh is box_size / voxel_length, rounded down (a ratio within 10⁻⁹ below a whole number, as a unit conversion can leave it, counts as that number). The cells are box_size / N_mesh, and must be cubic too |
 | `single_redshift` | bool | False | put the whole box at z_mid |
 | `RSD` | bool | False | redshift-space distortions along the LOS (**SIMPLE requires this key**) |
 
@@ -203,11 +203,16 @@ What is taken from the cosmology:
   stay those of its real-space position, and so does its flux limit,
   except for a `min_flux` mesh, whose S_lim is taken in the RSD cell, as in
   SIMPLE.
-* **The grid** of `N_mesh` cells is used for every map and the Fourier
-  transforms. The lognormal generator draws the galaxies on cubic cells of
-  side max(box_size) / max(N_mesh), as SIMPLE's call of lognormal_galaxies
-  does (`simple_jax.lognormal_field.grid`). For a cubic box with the same
-  N_mesh on every axis, this is the same grid.
+* **The grid** of `N_mesh` cells is used for every map, for the Fourier
+  transforms and by the lognormal generator, which draws the density field
+  and the galaxies on it. Its cells must be cubic: the three cell sizes
+  `box_size / N_mesh` must agree to a relative 10⁻⁹
+  (`simple_jax.lognormal_field.cubic_cell`). The box itself need not be
+  cubic: 384 × 256 × 320 Mpc/h with `N_mesh = [48, 32, 40]` has cells of
+  8 Mpc/h. Any other mesh raises an error that names the box, the mesh and
+  the three cell sizes and says what to change. SIMPLE accepts any mesh and
+  gives lognormal_galaxies max(N_mesh) cells along the longest side (see
+  [Differences from SIMPLE](differences_from_simple.md), entry 13).
 
 ## Line and map unit
 

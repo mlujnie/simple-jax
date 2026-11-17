@@ -169,8 +169,7 @@ class LognormalIntensityMock:
         As lognormal_galaxies does for SIMPLE, it writes the generator's tables
         to out_dir/inputs/ (<outfile_prefix>_Rh_xi.h5, _pkG.h5 and _mpkG.h5;
         the galaxies' P_G is also kept in self.pkG). On request it also keeps
-        and writes two fields on the generator's grid (cubic cells, max(N_mesh)
-        along the longest side):
+        and writes two fields on the mesh (the generator's grid):
         * output_matter: the lognormal matter density delta_m, in
           self.matter_mesh and in
           out_dir/lognormal/<outfile_prefix>_density_lognormal_rlz0.h5;
@@ -192,10 +191,9 @@ class LognormalIntensityMock:
             files.save_datasets(self.output_filename("inputs", ending),
                                 {"k": (k_G, "littleh / Mpc"), "P_G": (P_G, "Mpc3 / littleh3")})
         # the catalog, and the matter density and velocity grids only on request
-        # (each grid is as large as one or three meshes). L_box in their files is
-        # the generator's box D n_i, which can be larger than box_size (see
-        # simple_jax.lognormal_field.grid); lognormal_galaxies writes the input lengths
-        box, x, v, grids = lognormal_catalog.from_tables(tables, list(self.mock.box), max(self.mock.N_mesh),
+        # (each grid is as large as one or three meshes), on the mesh itself:
+        # N_mesh cells in box_size, which is L_box in their files
+        box, x, v, grids = lognormal_catalog.from_tables(tables, self.mock.N_mesh, self.mock.box,
                                                          self.mock.N_gal, self.seed_lognormal, f_table, aH)
         self.cat = self.quantities({"Position": x, "Velocity": v})
         self.matter_mesh, self.velocity_mesh = None, None
