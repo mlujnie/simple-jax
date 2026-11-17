@@ -460,7 +460,6 @@ re-opened for this page.
   pre-publication audit of simple-jax c48cfd5 (finding M23, project files
   `simple-jax-audit-fable/repro/R1/t2_edge.py`).
 
-
 ## Not translated yet
 
 Nothing since steps P13 and P14b: simple-jax reads every input form and
