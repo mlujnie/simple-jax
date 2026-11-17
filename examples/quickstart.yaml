@@ -103,7 +103,7 @@ min_flux: 3e-17 * u.erg / u.s / u.cm**2
 
 # Which galaxies each map contains: "all", "detected" or "undetected".
 # Here the intensity map has all galaxies, the galaxy map the detected ones.
-# Required (a misspelled value raises an error only when the maps are made).
+# Required (a misspelled value raises an error when the mock is made).
 galaxy_selection:
   intensity: all
   n_gal: detected

@@ -250,12 +250,14 @@ every galaxy is detected.
 
 * **`galaxy_selection`** is checked when the mock is made. Each of these
   raises a `ValueError`: a value other than `all`, `detected` or
-  `undetected` (such as `detect`); a missing key; `undetected` for either
-  map without a flux limit (neither `min_flux` nor `limit_ngal`), since
-  every galaxy is then detected and the map would be empty; and a flux
-  limit that leaves the intensity map without galaxies in the whole box
-  (next but one item). SIMPLE raises for an unknown value when it paints
-  the map, and makes the empty maps without an error.
+  `undetected` (such as `detect`); a missing `intensity` or `n_gal` entry;
+  `undetected` for either map without a flux limit (neither `min_flux` nor
+  `limit_ngal`), since every galaxy is then detected and the map would be
+  empty; and a flux limit that leaves the intensity map with exactly no
+  galaxies in the whole box (next but one item). An input without
+  `galaxy_selection` at all raises a `KeyError`, as before. SIMPLE raises
+  for an unknown value when it paints the map, and makes the empty maps
+  without an error.
 * **`min_flux` as a flux** (e.g. `3e-17 * u.erg / u.s / u.cm**2`) is one
   S_lim for the whole box.
 * **A flux limit beyond the mock's luminosities.** The galaxies have
@@ -269,14 +271,20 @@ every galaxy is detected.
   entry 11). If the intensity map's selection then has no galaxies in the
   whole box (e.g. `undetected` with S_lim below the flux of `Lmin`
   everywhere), the mean intensity that the map is divided by would be 0,
-  and making the mock raises a `ValueError`. This is not checked for a
+  and making the mock raises a `ValueError`. The check catches a selection
+  that is exactly empty in every slice (S_lim beyond the flux of `Lmin` or
+  `Lmax` everywhere), not one that is nearly empty. It is not made for a
   `min_flux` mesh, where the mean is measured from the map: there
-  `mean_intensity` is 0 and the map's power spectra are NaN (0/0). In the
-  galaxy map of the mock, a slice with n̄ = 0 is set to δ = 0, as in
-  SIMPLE (`simple/simple.py`, `Pk_multipoles`), so its power spectra stay
-  finite. The model (`Power_Spectrum_Model`) does not describe such a map,
-  since it divides by n̄ of each slice: its n_gal and cross power spectra
-  raise a `ValueError` that says so (the intensity model is not affected).
+  `mean_intensity` is 0 and the intensity power spectra of the mock and of
+  the model are NaN (0/0). The galaxy map is not checked when the mock is
+  made. In the galaxy map of the mock, a slice with n̄ = 0 is set to δ = 0,
+  as in SIMPLE (`simple/simple.py`, `Pk_multipoles`), so its power spectra
+  stay finite; a galaxy map without galaxies in the whole box is δ = 0
+  everywhere, and the mock returns an n_gal and a cross power spectrum of
+  0 without an error. The model (`Power_Spectrum_Model`) does not describe
+  a galaxy map with empty slices, since it divides by n̄ of each slice:
+  its n_gal, cross and sky-subtracted cross power spectra raise a
+  `ValueError` that says so (the intensity models are not affected).
 * **`min_flux` as a function of z** takes one redshift and returns a flux
   quantity. simple-jax calls it at 1000 redshifts across the box (and a
   margin) and interpolates linearly; for S_lim ∝ 1/D_L(z)² in a 512 Mpc/h
@@ -427,8 +435,10 @@ All of these are listed above. In short:
   into a table once, when the mock is made. A function of z is called with
   one redshift at a time.
 * A `limit_ngal` below 0 raises an error.
-* `galaxy_selection` is checked when the mock is made, and a selection
-  that leaves a map without galaxies raises an error.
+* `galaxy_selection` is checked when the mock is made: an unknown value,
+  `undetected` without a flux limit, and a flux limit (not a mesh) that
+  leaves the intensity map with exactly no galaxies raise an error. An
+  empty galaxy map does not: its power spectra are 0.
 * `cosmo` can be used in any string, and `out_dir` and `outfile_prefix`
   are never evaluated.
 * `verbose` prints nothing, and `calc_pk_lognormal` is ignored.
