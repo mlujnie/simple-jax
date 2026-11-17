@@ -90,7 +90,8 @@ def rsd_cell_factor(k_par, cell):
     steps, the part in |s| that this factor leaves out and the measured
     difference between mocks and model are in docs/rsd.md.
 
-    It needs the generator's grid to be the mesh. It does not hold for a
+    The generator's grid is the mesh (IntensityMock.__init__ checks the cubic
+    cells), which the derivation needs. The factor does not hold for a
     catalog with its own velocities (run_from_catalog)."""
     return jnp.sinc(k_par * cell / np.pi)  # jnp.sinc(x) is sin(pi x) / (pi x)
 

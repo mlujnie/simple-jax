@@ -222,8 +222,12 @@ show them too (second table below).
 **The window of the cells across the line of sight** does not enter: the
 shift is along the line of sight only.
 
-**A generator grid that is not the mesh.** The derivation takes the cells
-of the velocities to be the cells of the painted map.
+**A generator grid that is not the mesh** does not occur in simple-jax:
+the generator works on the mesh, whose cells must be cubic
+(`docs/differences_from_simple.md`, entry 13). SIMPLE's `lognormal_galaxies`
+makes its own grid, which is the mesh only for cubic cells that divide the
+box; the derivation takes the cells of the velocities to be the cells of
+the painted map.
 
 ## Mocks against the model
 
