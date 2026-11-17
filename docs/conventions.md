@@ -8,7 +8,7 @@ The example for 1 to 4 is the quickstart setup (`examples/quickstart.yaml`):
 astropy's Planck18, `redshift` 2, a box of 256 Mpc/h with 64³ cells, bias
 1.5, Lyα as I_λ, a flux limit of 3 × 10⁻¹⁷ erg/s/cm², all galaxies in the
 intensity map and the detected ones in the galaxy map, no mask. The numbers
-are printed by `docs/figures/conventions_numbers.py` (run at simple-jax c8d3016 with this page's script,
+are printed by `docs/figures/conventions_numbers.py` (run at simple-jax 5039a2f,
 CPU, JAX 0.12.0.1, Python 3.12).
 
 ## 1. `redshift` is the middle of the box in redshift
@@ -140,7 +140,7 @@ Measured for `validation/configs/realspace_probabilistic.yaml` (box
 128 Mpc/h, 64³ cells, z_mid = 2.2245, bias 1.5, the detected galaxies in
 both maps, a `min_flux` mesh with a detection probability, mask, smoothing
 and noise as in that file; 320 mocks of `run_batch`, seeds 1 to 320,
-simple-jax c8d3016): Ī_m/Ī_e has the mean 0.99991 ± 0.00011 and the
+simple-jax 5039a2f): Ī_m/Ī_e has the mean 0.99991 ± 0.00011 and the
 standard deviation 0.0020, from 0.9952 to 1.0056. So the measured mean has
 no offset from the expected one at the level of 1 × 10⁻⁴ (the first 64 of
 these mocks alone gave 0.9995 ± 0.0002, which was chance; the independent
