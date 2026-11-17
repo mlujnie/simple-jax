@@ -151,8 +151,8 @@ run_pk:
 
 # The k bins, in h/Mpc: nkbin bins of equal width from kmin to kmax. Here
 # about as wide as the fundamental mode 2 pi / 256 = 0.0245 h/Mpc, up to
-# just below k_N. Defaults: kmin 0, kmax k_N, bins as wide as the
-# fundamental mode.
+# just below k_N. Defaults: bins as wide as the fundamental mode, with
+# edges at (i + 1/2) times it, from half of it up to k_N.
 kmin: 0.02
 kmax: 0.78
 nkbin: 31

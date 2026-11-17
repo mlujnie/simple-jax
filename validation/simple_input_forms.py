@@ -30,6 +30,11 @@ smoothing, and no kmin, kmax or nkbin:
   1/Mpc and the deprecated dk in 1/Mpc (SIMPLE stops on a plain number
   for dk when kmax is its default).
 
+The default k bins of simple-jax are not SIMPLE's any more
+(docs/differences_from_simple.md, entry 15), so test_input_forms.py compares
+kmin, kmax and nkbin with SIMPLE's only where the form gives them (kmin of
+cosmology_dict).
+
 simple-jax needs cubic cells (simple_jax.lognormal_field.cubic_cell), so
 every mesh here has them: 400 / 6.2 = 64.5, 300 / 6.2 = 48.4 and
 200 / 6.2 = 32.3 are rounded down to (64, 48, 32) cells, of 6.25 Mpc along

@@ -436,13 +436,20 @@ class IntensityMock:
         if sky or d.get("footprint_radius") is not None:
             self.sky_R = float(prepare.sky_radius(
                 self.z_mid, d["footprint_radius"].to_value(u.rad), self.cosmo))
-        defaults = {"kmin": 0.0, "kmax": np.pi * min(self.N_mesh) / max(self.box)}  # as SIMPLE
-        self.kmin, self.kmax = [u.Quantity(d[key] if d.get(key) is not None else defaults[key],
-                                           1 / Mpch).to_value(1 / Mpch) for key in ("kmin", "kmax")]
-        if not self.kmin < self.kmax:
-            raise ValueError(f"kmin = {self.kmin:.6g} h/Mpc must be below kmax = {self.kmax:.6g} h/Mpc")
         # the Nyquist frequency pi / (cell size); the cells are cubic
         k_N = np.pi * self.N_mesh[0] / self.box[0]
+        # The default bins have the width w of power_spectrum.default_bin_width
+        # (the fundamental mode 2 pi / L of a cubic box) and the edges
+        # (i + 1/2) w, on which no mode lies: kmin = w / 2, so that the k = 0
+        # mode is in no bin, and kmax = kmin + n w with the largest whole n
+        # for which kmax is not above k_N (1e-9: round-off of the ratio)
+        w = power_spectrum.default_bin_width(self.N_mesh, self.box)
+        kmin = u.Quantity(d["kmin"] if d.get("kmin") is not None else w / 2, 1 / Mpch).to_value(1 / Mpch)
+        kmax = kmin + np.floor((k_N - kmin) / w + 1e-9) * w
+        self.kmin = kmin
+        self.kmax = u.Quantity(d["kmax"] if d.get("kmax") is not None else kmax, 1 / Mpch).to_value(1 / Mpch)
+        if not self.kmin < self.kmax:
+            raise ValueError(f"kmin = {self.kmin:.6g} h/Mpc must be below kmax = {self.kmax:.6g} h/Mpc")
         if self.kmax > k_N * (1 + 1e-9):  # 1e-9: a kmax given as k_N is not above it by round-off
             warnings.warn(f"kmax = {self.kmax:.6g} h/Mpc is above the Nyquist frequency of the mesh, "
                           f"k_N = {k_N:.6g} h/Mpc. The bins above k_N hold only the modes towards the "
@@ -455,8 +462,8 @@ class IntensityMock:
             self.nkbin = int(np.floor((self.kmax - self.kmin) / dk)) - 1
             warnings.warn(f"dk is deprecated, use nkbin. Using nkbin = floor((kmax - kmin) / dk) - 1 "
                           f"= {self.nkbin}.", FutureWarning)
-        else:  # bins as wide as the fundamental mode 2 pi / (shortest side), as SIMPLE
-            self.nkbin = int(np.round((self.kmax - self.kmin) / (2 * np.pi / min(self.box))))
+        else:  # bins of the default width w (exactly, if kmax is the default too)
+            self.nkbin = int(np.round((self.kmax - self.kmin) / w))
 
         # the values that steps compute on first use and keep (generator_grids, run_batch)
         self._cache = {}
