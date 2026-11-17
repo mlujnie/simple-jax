@@ -63,15 +63,16 @@ for b in (1.5, -1.5):  # the Kaiser multipoles over P_lin, where the cell factor
 # 5. a min_flux mesh: each mock's measured mean intensity against the expected one.
 # Setup: validation/configs/realspace_probabilistic.yaml (box 128 Mpc/h, 64^3
 # cells, z_mid = 2.2245, intensity and n_gal of the detected galaxies, a
-# min_flux mesh with a detection probability), 64 mocks, seeds 1 to 64
+# min_flux mesh with a detection probability), 320 mocks, seeds 1 to 320
 from validation.configs import load_config  # noqa: E402
 
 config = load_config("realspace_probabilistic")
 mock = IntensityMock(config)
 measured = np.concatenate([np.asarray(mock.run_batch(np.arange(i, i + 8))["mean_intensity"])
-                           for i in range(1, 65, 8)])  # 8 mocks per call
+                           for i in range(1, 321, 8)])  # 8 mocks per call
 expected = Power_Spectrum_Model(config).mean_intensity.value
 ratio = measured / expected
-print(f"5. measured / expected mean intensity of 64 mocks: mean {ratio.mean():.4f}, "
+print(f"5. measured / expected mean intensity of {len(ratio)} mocks: mean {ratio.mean():.5f} "
+      f"+- {ratio.std(ddof=1) / np.sqrt(len(ratio)):.5f}, "
       f"standard deviation {ratio.std(ddof=1):.4f}, from {ratio.min():.4f} to {ratio.max():.4f}")
 print(f"   mean of (expected / measured)^2, the factor on each mock's intensity P(k): {np.mean(ratio**-2):.4f}")

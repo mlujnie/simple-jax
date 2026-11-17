@@ -32,6 +32,13 @@ comoving smoothing lengths and the sky-subtraction radius (see
 [Inputs](inputs.md)). With `single_redshift: True`, every galaxy and every
 slice is at z_mid.
 
+The way back from the velocity to the RSD shift is not at z_mid: each
+galaxy is moved by v_x (1 + z)/H(z) with its own redshift z
+(`simple_jax.catalog.rsd`), so the shift is the generator's displacement
+times aH(z_mid)/aH(z), which is 1 only at z_mid (or everywhere with
+`single_redshift`). Whether this stays so is an open decision (fix plan
+PR 5c, decision D9), and this paragraph will follow it.
+
 ## 2. `mean_intensity` is the average over the slices
 
 The intensity map is divided by one number Ī, the output `mean_intensity`.
@@ -85,10 +92,12 @@ this is the `P_shot` in the model's output file. Three things follow.
 * 1/n̄ of the whole box is another number: the mean of 1/n̄(z_j) is 358.9
   (Mpc/h)³ here, and one over the mean of n̄(z_j) is 354.5 (Mpc/h)³, 1.2 %
   less. Subtracting V/N from the galaxy P0 leaves that difference in.
-* Smoothing and the mask act on the noise of the intensity map. The model
-  applies them mode by mode, so `P_shot` of the output file is the level
-  before the smoothing, not the noise at each k. The model's noise at each k
-  is its P0 with the signal set to zero.
+* The mask acts on the noise of all three (the model's noise of the galaxy
+  map is the mean of W_g²/n̄(z_j) over the cells, with W_g the mask), and
+  the smoothing on the noise of the intensity map and of the cross power.
+  The model applies the smoothing mode by mode, so `P_shot` of the output
+  file is the level before the smoothing, not the noise at each k. The
+  model's noise at each k is its P0 with the signal set to zero.
 * The noise of different modes is correlated: by the same sum,
   ⟨ñ(k) ñ*(k′)⟩ = Σ_x σ_j(x)² e^(−i(k−k′)·x), which is not zero for k ≠ k′
   that differ only along the line of sight. The size of this in the
@@ -104,7 +113,7 @@ for seed 1 of the example with `simulate`). A mock with galaxies
 anticorrelated with the matter cannot be made.
 
 The model with RSD does contain the sign: its signal is
-(b + f μ² sinc(k_∥ Δ))² P_lin ([Redshift-space distortions](rsd.md)). At
+(b + f μ² sinc(k_∥ Δ))² P_lin ([Redshift space: the cell size in the model](rsd.md)). At
 small k, where the sinc is 1, the Kaiser multipoles (Kaiser 1987, MNRAS 227,
 1) are P0 = (b² + 2bf/3 + f²/5) P_lin and P2 = (4bf/3 + 4f²/7) P_lin. With
 f = 0.957 (the example's growth rate at small k) these are 3.390 and 2.437
@@ -130,11 +139,13 @@ mode k = 0 of the intensity map is exactly zero in every mock.
 Measured for `validation/configs/realspace_probabilistic.yaml` (box
 128 Mpc/h, 64³ cells, z_mid = 2.2245, bias 1.5, the detected galaxies in
 both maps, a `min_flux` mesh with a detection probability, mask, smoothing
-and noise as in that file; 64 mocks of `run_batch`, seeds 1 to 64,
-simple-jax 9c6dc4e): Ī_m/Ī_e has the mean 0.9995 and the standard deviation
-0.0018 (so the mean is 0.0005 ± 0.0002 below 1; whether that is a real
-offset was not followed up), from 0.9962 to 1.0034. The mean of
-(Ī_e/Ī_m)² over the mocks is 1.0009. So here the convention changes the
-intensity P(k) of one mock by up to 0.8 % and the ensemble mean by 0.1 %.
-In a smaller box or with fewer galaxies the scatter of Ī_m is larger; that
-was not measured.
+and noise as in that file; 320 mocks of `run_batch`, seeds 1 to 320,
+simple-jax 9c6dc4e): Ī_m/Ī_e has the mean 0.99991 ± 0.00011 and the
+standard deviation 0.0020, from 0.9952 to 1.0056. So the measured mean has
+no offset from the expected one at the level of 1 × 10⁻⁴ (the first 64 of
+these mocks alone gave 0.9995 ± 0.0002, which was chance; the independent
+check of simple-jax #133 found 1.00000 ± 0.00013 for seeds 65 to 320). The
+convention changes the intensity P(k) of one mock by up to 1.0 % among
+these 320, and the mean of (Ī_e/Ī_m)² over them is 1.0002, so the ensemble
+mean by 0.02 %, which is within the error of that mean. In a smaller box or
+with fewer galaxies the scatter of Ī_m is larger; that was not measured.
