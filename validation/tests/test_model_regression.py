@@ -10,6 +10,10 @@ config 3 with top-hat spectral smoothing, the sky-subtracted intensity and
 cross, and all galaxies in the galaxy map but detected ones in the intensity,
 realspace_probabilistic (min_flux a 3D mesh, with a detection probability)
 and rsd_full (config 3 with RSD: the Kaiser P_m with the config's f(k)).
+SIMPLE's RSD signal is the Kaiser formula itself, so the JAX model is
+compared with the reference rsd_full with rsd_cell_factor=False, without
+the factor sinc(k_par Delta) that it puts on the velocity term by default
+(tests/test_rsd_model.py tests that factor against mocks).
 Nothing is random, so the model must reproduce them to rounding error.
 
 The window convolution (convolve_window) runs in float32, since make_map
@@ -305,7 +309,10 @@ def test_model_class_matches_reference(setup, tmp_path):
 
     stored, _ = load_model_reference(setup)
     out_filename = str(tmp_path / "model.h5")
-    Power_Spectrum_Model(model_config(setup), out_filename=out_filename).get_models()
+    # rsd_cell_factor=False: the stored models are SIMPLE's, whose RSD signal
+    # (setup rsd_full) is the Kaiser formula without sinc(k_par Delta)
+    Power_Spectrum_Model(model_config(setup), out_filename=out_filename,
+                         rsd_cell_factor=False).get_models()
     with h5py.File(out_filename, "r") as f:
         written = {tracer: {key: f[tracer][key][()] for key in f[tracer]} for tracer in f}
     assert sorted(written) == sorted(stored)
@@ -534,13 +541,16 @@ def test_jax_interpolate():
 
 def test_jax_kaiser():
     # the RSD signal is (b + f mu^2)^2 P_lin, as SIMPLE's kaiser_pkmu (the
-    # reference rsd_full checks it on the k grid of config 3)
+    # reference rsd_full checks it on the k grid of config 3), with the
+    # velocity term f mu^2 times c if c is given
     pytest.importorskip("jax")
     from simple_jax import pk_model
 
     mu, f, P = np.linspace(0, 1, 5), np.linspace(0.9, 1.1, 5), np.linspace(1e3, 2e3, 5)
     np.testing.assert_allclose(pk_model.matter_power(P, mu, 1.5, f), (1.5 + f * mu**2)**2 * P,
                                rtol=1e-14)
+    np.testing.assert_allclose(pk_model.matter_power(P, mu, 1.5, f, 0.5),
+                               (1.5 + 0.5 * f * mu**2)**2 * P, rtol=1e-14)
     np.testing.assert_allclose(pk_model.matter_power(P, mu, 1.5), 1.5**2 * P, rtol=1e-14)
 
 
