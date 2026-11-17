@@ -534,6 +534,30 @@ re-opened for this page.
   `validation/tests/test_box_geometry.py`,
   `validation/tests/test_non_cubic.py`.
 
+### 14. `galaxy_selection` is checked when the mock is made
+
+* **What.** simple-jax raises a `ValueError` when the mock is made
+  (`simple_jax/mock.py`, `IntensityMock.__init__`, and so in
+  `LognormalIntensityMock` and `Power_Spectrum_Model`) for a
+  `galaxy_selection` value other than `all`, `detected` or `undetected`,
+  for a missing `intensity` or `n_gal` entry (an input without
+  `galaxy_selection` raises a `KeyError`, as before), and for `undetected`
+  for either map without `min_flux` or `limit_ngal`. SIMPLE 25add5b raises
+  for an unknown value when it paints the map (`simple/simple.py`,
+  `paint_intensity_mesh`, which paints both maps). For `undetected`
+  without a flux limit it detects every galaxy and paints an empty map,
+  while `mean_intensity_per_redshift` returns the mean of all galaxies
+  (read from the code, `simple/simple.py`, not run).
+* **Size.** No result changes for an input that is accepted. Before this
+  check simple-jax c48cfd5 gave, for `undetected` in the intensity map
+  without a flux limit, an empty map, the mean intensity of all galaxies
+  and an intensity P0 of 0 in every bin (the audit's setup: Planck18,
+  z = 2, 256 Mpc/h box, 32³ cells, Schechter luminosity function from
+  Lmin = 2e41 erg/s, seed 1).
+* **Source.** `validation/tests/test_galaxy_selection_input.py`; the
+  pre-publication audit of simple-jax c48cfd5 (finding M23, project files
+  `simple-jax-audit-fable/repro/R1/t2_edge.py`).
+
 ## Not translated yet
 
 Nothing since steps P13 and P14b: simple-jax reads every input form and
@@ -640,8 +664,7 @@ the same results. Most are on the project's list of items to check later
   Its Poisson term P_shot D^2 (1 - D_sky)^2, also added after the window,
   is affected in the same way (inferred, not measured). Not fixed yet
   (to be decided).
-* Smaller ones: `selection_function` ignored unless `min_flux` is a mesh;
-  'undetected' without a flux limit; in
+* Smaller ones: `selection_function` ignored unless `min_flux` is a mesh; in
   the model (`simple_jax.pk_model`), the cross noise c(z) on the intensity
   window (the same as the exact form while the masks do not change along
   the line of sight, as in every config).

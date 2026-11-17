@@ -283,10 +283,14 @@ every galaxy is detected.
 | `limit_ngal` | number density; ECSV file of z; function of z | none | a target number density of detected galaxies, from which S_lim is derived |
 | `selection_function` | CSV file name | none | a detection probability, used only when `min_flux` is a mesh |
 
-* **`galaxy_selection`** is not checked when the mock is made. A misspelled
-  value, such as `detect`, or a missing key raises a `KeyError` only when
-  the maps are painted. With `undetected` and no flux limit, the map is
-  empty, as in SIMPLE.
+* **`galaxy_selection`** is checked when the mock is made. Each of these
+  raises a `ValueError`: a value other than `all`, `detected` or
+  `undetected` (such as `detect`); a missing `intensity` or `n_gal` entry;
+  and `undetected` for either map without a flux limit (neither `min_flux`
+  nor `limit_ngal`), since every galaxy is then detected and the map would
+  be empty. An input without `galaxy_selection` at all raises a
+  `KeyError`, as before. SIMPLE raises for an unknown value when it paints
+  the map, and makes the empty map without an error.
 * **`min_flux` as a flux** (e.g. `3e-17 * u.erg / u.s / u.cm**2`) is one
   S_lim for the whole box.
 * **A flux limit beyond the mock's luminosities.** The galaxies have
@@ -455,6 +459,8 @@ All of these are listed above. In short:
   into a table once, when the mock is made. A function of z is called with
   one redshift at a time.
 * A `limit_ngal` below 0 raises an error.
+* `galaxy_selection` is checked when the mock is made: an unknown value
+  and `undetected` without a flux limit raise an error.
 * `cosmo` can be used in any string, and `out_dir` and `outfile_prefix`
   are never evaluated.
 * `verbose` prints nothing, and `calc_pk_lognormal` is ignored.
