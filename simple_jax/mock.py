@@ -250,6 +250,9 @@ class IntensityMock:
         self.input_pk_filename = d.get("input_pk_filename")
         self.f_growth_filename = d.get("f_growth_filename")
         self.n_s, self.lnAs, self.bias = d.get("n_s"), d.get("lnAs"), d.get("bias")
+        if self.input_pk_filename is None or self.f_growth_filename is None:
+            # an error now, not at the first mock, if they cannot be computed from this cosmology
+            linear_power.check_cosmology(astropy_cosmo)
 
         # the box: z_mid, side lengths in Mpc/h (self.box as numbers, self.box_size as a
         # quantity, as in SIMPLE), cells, mask

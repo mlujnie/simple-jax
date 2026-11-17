@@ -249,11 +249,29 @@ def compute_pk(om0, ode0, ob0, h0, w, ns, As, mnu, z, k=K_TABLE):
     return k, P, f
 
 
+def check_cosmology(cosmo):
+    """Raise an error if P(k) and f(k) cannot be computed from the astropy
+    cosmology `cosmo`: growth() solves the growth equation for a constant
+    dark-energy equation of state w, so a w that changes with redshift (e.g.
+    w0waCDM with wa != 0) is refused."""
+    # w at z = 0 and at 30 redshifts up to z = 147, where the growth starts
+    w = cosmo.w(np.append(0.0, np.geomspace(0.01, np.expm1(5), 30)))
+    if np.ptp(w) > 1e-10:
+        raise ValueError(
+            "the dark-energy equation of state w of this cosmology changes with redshift "
+            f"(w = {w[0]:.8g} at z = 0 and {w[-1]:.8g} at z = 147), and simple-jax computes the linear "
+            "P(k) and the growth rate f(k) only for a constant w. Give both as tables, with the input "
+            "keys input_pk_filename and f_growth_filename (for example from CAMB or CLASS).")
+
+
 def compute_pk_simple(cosmo, n_s, lnAs, z, k=K_TABLE):
     """compute_pk with the arguments SIMPLE passes (simple.py,
     run_lognormal_simulation): an astropy cosmology, n_s, ln(10^10 A_s) and
     the redshift. A_s is taken at 0.05/Mpc, unlike SIMPLE; Om0 is astropy's,
-    without massive neutrinos, as SIMPLE passes it (see the module docstring)."""
+    without massive neutrinos, as SIMPLE passes it (see the module docstring).
+    The dark-energy equation of state w of the cosmology must not change
+    with redshift (check_cosmology); SIMPLE passes w(z) then."""
+    check_cosmology(cosmo)
     mnu = float(np.sum(cosmo.m_nu.to_value("eV")))  # total neutrino mass
     return compute_pk(cosmo.Om0, cosmo.Ode0, cosmo.Ob0, cosmo.h, float(cosmo.w(z)), n_s,
                       np.exp(lnAs) * 1e-10, mnu, z, k)
