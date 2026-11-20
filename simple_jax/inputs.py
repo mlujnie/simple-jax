@@ -1,14 +1,28 @@
-"""Checks of the input dictionary, before and while IntensityMock reads it.
+"""Checks of the input dictionary, before and while IntensityMock reads it,
+and the reader of its strings.
 
 A key that the code does not know used to be ignored, so a misspelled key
 (sigma_nosie, Rsd, nkbins) silently gave the default, and a switch written
 as text (RSD: 'no') switched the option on, since every non-empty string is
 true in Python. These checks raise instead, and warn about a key that is
-given but not used. Plain Python: nothing here needs JAX.
+given but not used.
+
+A string such as '1215.67 * u.angstrom' used to be evaluated with Python's
+eval, as in SIMPLE, so a YAML file or the attributes of a saved mock could
+run any code. evaluate reads such a string with parse instead, which
+knows only what an input needs: numbers, arithmetic, np.array, np.inf,
+np.pi, astropy's units and constants, and cosmo.h.
+
+Plain Python: nothing here needs JAX.
 """
+import ast
 import difflib
+import operator
+import os
 import warnings
 
+import astropy.constants as const
+import astropy.units as u
 import numpy as np
 
 # Every key that the classes of simple-jax read (docs/inputs.md describes
@@ -131,3 +145,164 @@ def warn_unused(d, flux_limit_mesh):
     for key, is_unused, why in unused:
         if key in given and is_unused:
             warnings.warn(f"the input '{key}' is given but not used: {why}.")
+
+
+# The keys whose strings are text (the name of a file, of a cosmology or of
+# a folder): never read as an expression
+TEXT_KEYS = ["cosmology", "input_pk_filename", "f_growth_filename", "luminosity_function", "obs_mask",
+             "selection_function", "out_dir", "outfile_prefix"]
+# The keys whose string is the name of a file (a table or a mesh) or a value
+FILE_OR_VALUE_KEYS = ["min_flux", "limit_ngal", "sigma_noise"]
+
+BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+          ast.Div: operator.truediv, ast.Pow: operator.pow}
+UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+NUMPY_NAMES = {"inf": np.inf, "pi": np.pi}  # np.array is the one function, see parse
+MAX_POWER = 100  # the largest exponent: units need 3 or 4
+
+
+def evaluate(key, value, cosmo=None):
+    """The input `key` as IntensityMock uses it. A value that is not a
+    string is returned as it is, and so is the string of a key that takes
+    text (TEXT_KEYS) and, for min_flux, limit_ngal and sigma_noise, the name
+    of a file that exists. Any other string is an expression (parse), like
+    '1215.67 * u.angstrom' or 'np.array([512, 512, 512]) * u.Mpc / cosmo.h'
+    with cosmo the astropy cosmology of the inputs, or a quantity as astropy
+    reads it, like '9 arcmin' or '1e-3 / Mpc**3' (and as simple_jax.files
+    writes it; astropy's reader of quantities has its own grammar of numbers
+    and unit names and evaluates nothing). A string that is neither raises a
+    ValueError that names the key and the string.
+
+    SIMPLE evaluates the string with eval and, if that and u.Quantity fail,
+    keeps it as text, so a misspelled unit became "a file name" and failed
+    later as a file that is not found.
+    """
+    if not isinstance(value, str) or key in TEXT_KEYS:
+        return value
+    if key in FILE_OR_VALUE_KEYS and os.path.exists(value):
+        return value
+    if key in SWITCHES and value.strip() not in ("True", "False", "None"):
+        check_bool(key, value)  # raises: text such as 'no' for a switch
+    try:
+        return parse(value, cosmo)
+    except SyntaxError as error:  # not written as Python: a quantity such as '9 arcmin'?
+        try:
+            return u.Quantity(value)
+        except Exception as quantity_error:  # astropy's reason says more than Python's "invalid syntax"
+            reason = f"{error.msg} as an expression; as a quantity: {str(quantity_error).rstrip('.')}"
+    except UnknownName as error:  # a quantity in astropy's form can also be Python syntax: '1e-3 / Mpc**3'
+        try:
+            return u.Quantity(value)
+        except Exception:
+            reason = str(error)  # parse's reason names the name that is refused
+    except Exception as error:  # written as Python, but with something parse does not accept
+        reason = str(error)
+    file = "the name of an existing file, " if key in FILE_OR_VALUE_KEYS else ""
+    raise ValueError(f"{key} = {value!r} is neither {file}an expression that simple-jax can read nor "
+                     f"a quantity: {reason}. An expression may hold numbers, + - * / **, lists, "
+                     "np.array([...]), np.inf, np.pi, astropy units (u.Mpc) and constants (const.c), and "
+                     "cosmo.h; anything else must be given in a Python dictionary, as its value.")
+
+
+class UnknownName(ValueError):
+    """A bare name in an expression (Mpc, input). Only then is the string
+    also tried as an astropy quantity ('1e-3 / Mpc**3'); for anything else
+    that parse refuses, astropy could read another meaning into Python
+    syntax ('7 % 2' would be 7 percent squared, 0.0007)."""
+
+
+def parse(expression, cosmo=None):
+    """The value of an expression written as Python, without eval: the
+    syntax tree that Python's ast module makes of it is walked, and only
+    these nodes have a value:
+
+    * numbers, True, False and None;
+    * lists and tuples of them, and np.array(list);
+    * + - * / ** of two values and + - of one. The exponent is a plain
+      number of at most MAX_POWER, and a whole number that is raised to a
+      power becomes a float (2**3 is 8.0). A list takes no arithmetic, but
+      for * or / with a unit or a quantity, where it is the array of its
+      entries ([512, 512, 512] * u.Mpc), as it is for Python;
+    * np.inf, np.pi, u.<unit> (astropy.units), const.<constant>
+      (astropy.constants) and cosmo.h (the h of the cosmology `cosmo`).
+
+    Everything else (other names, attributes and function calls, strings,
+    comparisons, indexing, ...) raises a ValueError that names it. Raises
+    a SyntaxError if the expression is not Python at all."""
+    return value_of(ast.parse(expression.strip(), mode="eval").body, cosmo)
+
+
+def value_of(node, cosmo):
+    """The value of one node of the syntax tree (see parse)."""
+    if isinstance(node, ast.Constant):
+        # bool is a subclass of int, so True and False pass here too
+        if node.value is None or isinstance(node.value, (int, float)):
+            return node.value
+        raise ValueError(f"{node.value!r} is not a number")
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [value_of(item, cosmo) for item in node.elts]
+    if isinstance(node, ast.UnaryOp) and type(node.op) in UNARY:
+        return UNARY[type(node.op)](operand_of(node.operand, cosmo))
+    if isinstance(node, ast.BinOp) and type(node.op) in BINARY:
+        left, right = operands(node, cosmo)
+        if isinstance(node.op, ast.Pow):
+            # a plain, small exponent: 9**9**9 would compute for hours
+            if isinstance(right, bool) or not isinstance(right, (int, float)) or abs(right) > MAX_POWER:
+                raise ValueError(f"the exponent {text_of(node.right)} must be a number up to {MAX_POWER}")
+            if isinstance(left, int):  # in floats, where a large power is inf, not a long integer
+                left = float(left)
+        return BINARY[type(node.op)](left, right)
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        module, name = node.value.id, node.attr
+        if module == "np" and name in NUMPY_NAMES:
+            return NUMPY_NAMES[name]
+        if module == "u" and isinstance(getattr(u, name, None), u.UnitBase):
+            return getattr(u, name)
+        if module == "u":
+            raise ValueError(f"astropy.units has no unit '{name}'")
+        if module == "const" and isinstance(getattr(const, name, None), const.Constant):
+            return getattr(const, name)
+        if module == "const":
+            raise ValueError(f"astropy.constants has no constant '{name}'")
+        if module == "cosmo" and name == "h":
+            if cosmo is None:
+                raise ValueError("cosmo.h needs the cosmology of the inputs")
+            return cosmo.h
+    if (isinstance(node, ast.Call) and text_of(node.func) == "np.array" and len(node.args) == 1
+            and not node.keywords and isinstance(node.args[0], (ast.List, ast.Tuple))):
+        return np.array(value_of(node.args[0], cosmo))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitXor):
+        raise ValueError(f"'^' in '{text_of(node)}' is not a power in Python: write ** for a power")
+    if isinstance(node, ast.Name):
+        raise UnknownName(f"'{node.id}' is not allowed")
+    raise ValueError(f"'{text_of(node)}' is not allowed")
+
+
+def operands(node, cosmo):
+    """The two values that the + - * / ** of `node` acts on. A list is
+    allowed only where Python makes an array of it: times or divided by an
+    astropy unit or quantity ([512, 512, 512] * u.Mpc). With a number, *
+    would repeat the list (10**9 * [0] fills the memory), so that and all
+    other arithmetic with a list is refused."""
+    values = [value_of(node.left, cosmo), value_of(node.right, cosmo)]
+    for i, side in enumerate([node.left, node.right]):
+        if isinstance(values[i], list):
+            with_unit = isinstance(values[1 - i], (u.UnitBase, u.Quantity))
+            if not (with_unit and isinstance(node.op, (ast.Mult, ast.Div))):
+                raise ValueError(f"arithmetic with the list '{text_of(side)}' is not allowed; "
+                                 "write np.array([...])")
+            values[i] = np.array(values[i])
+    return values
+
+
+def operand_of(node, cosmo):
+    """The value of a node that + or - in front acts on: not a list."""
+    if isinstance(node, (ast.List, ast.Tuple)):
+        raise ValueError(f"arithmetic with the list '{text_of(node)}' is not allowed; write np.array([...])")
+    return value_of(node, cosmo)
+
+
+def text_of(node):
+    """The node written out as Python, for the error messages (ast.unparse
+    is new in Python 3.9; before, the node's description by ast.dump)."""
+    return ast.unparse(node) if hasattr(ast, "unparse") else ast.dump(node)

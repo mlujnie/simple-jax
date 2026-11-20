@@ -53,24 +53,56 @@ galaxy_selection :
 The rules, the same as in SIMPLE except where a rule says otherwise:
 
 * **Quantities.** An input with a dimension, such as a length, a flux or an
-  angle, must be an astropy quantity, or a string that evaluates to one.
+  angle, must be an astropy quantity, or a string that gives one (see below).
   A plain number raises an error (for example astropy's
   `UnitConversionError` for `box_size`, `min_flux` and `sigma_noise`). Any
   unit of the right dimension is accepted and converted, so Mpc and Mpc/h
   both work for `box_size`. The exceptions are `kmin`, `kmax` and `dk`, where
   a plain number is in h/Mpc.
-* **Strings are evaluated.** A string value is first evaluated as Python,
-  with `np` (numpy), `u` (astropy.units), `const` (astropy.constants) and
-  `cosmo` (the cosmology of the `cosmology` key) defined. So
-  `'np.array([512, 512, 512]) * u.Mpc / cosmo.h'` is a box of 512 Mpc/h.
-  simple-jax accepts `cosmo` in any key; SIMPLE a064a48 only in
-  `box_size`, `voxel_length` and `footprint_radius`, the keys it evaluates
-  again after the cosmology is set.
-  If that fails, the string is read as a quantity, so `'9 arcmin'` works too.
-  Otherwise it stays a string, which is how file names are given. The
-  evaluation runs Python code, so do not load a YAML file you do not trust.
-  `out_dir` and `outfile_prefix` are never evaluated (SIMPLE evaluates
-  them too).
+* **Strings are expressions, read without `eval`** (not as in SIMPLE). A
+  string value is an expression written as Python, such as
+  `'1215.67 * u.angstrom'` or
+  `'np.array([512, 512, 512]) * u.Mpc / cosmo.h'` (a box of 512 Mpc/h). An
+  expression may hold:
+  * numbers, `True`, `False` and `None`;
+  * `+ - * / **` and parentheses. An exponent is a plain number of at
+    most 100, and a power of a whole number is computed in floating point
+    (`2**3` is 8.0), so that no power can take long (`9**9**9` is
+    refused). Write a power as `**`, not `^`;
+  * lists, and `np.array([...])` of a list. A list takes no arithmetic
+    (`[32] * 3` and `[1, 2] + [3]` are refused; write
+    `np.array([...])`), but times or divided by a unit or a quantity,
+    where it is the array of its entries, as in Python:
+    `[512, 512, 512] * u.Mpc / cosmo.h`;
+  * `np.inf` and `np.pi`;
+  * astropy's units as `u.<unit>` (`u.Mpc`, `u.erg`) and constants as
+    `const.<constant>` (`const.c`);
+  * `cosmo.h`, the h of the cosmology of the `cosmology` key, in any key
+    (SIMPLE a064a48 knows `cosmo` only in `box_size`, `voxel_length` and
+    `footprint_radius`, the keys it evaluates again after the cosmology is
+    set).
+
+  Anything else, such as another function, another attribute of `np`, `u`
+  or `cosmo`, or a name, raises a `ValueError` that names the key and the
+  string, when the mock is made. A string that is not such an expression
+  is read as a quantity in astropy's own form, so `'9 arcmin'`,
+  `'3e-17 erg / (s cm2)'` and `'1e-3 / Mpc**3'` work too (astropy's reader
+  of quantities knows numbers and unit names and evaluates nothing); a
+  misspelled unit raises the same `ValueError`. In
+  `LognormalIntensityMock`, `seed_lognormal` as a string is read in the
+  same way and must be a whole number or `None`. SIMPLE evaluates every string with Python's `eval`, which
+  runs any code in it, and simple-jax did so up to 2fbc1e5. An input for
+  SIMPLE with another Python expression in a string must be rewritten, or
+  given as a Python dictionary with the value itself
+  ([Differences from SIMPLE](differences_from_simple.md), entry 17).
+* **Which strings are text.** The strings of `cosmology`,
+  `input_pk_filename`, `f_growth_filename`, `luminosity_function`,
+  `obs_mask`, `selection_function`, `out_dir` and `outfile_prefix` are
+  names (of files, of a folder, of a cosmology) and are never read as
+  expressions (SIMPLE evaluates them too). For `min_flux`, `limit_ngal` and
+  `sigma_noise`, which take a file or a value, a string is the name of a
+  file if a file of that name exists, and an expression or a quantity
+  otherwise.
 * **File names** are relative to the directory Python runs in.
 * **Unknown keys raise an error** (not as in SIMPLE, which ignores them).
   A key that is not on this page, such as `nkbins` instead of `nkbin`,
@@ -87,7 +119,7 @@ The rules, the same as in SIMPLE except where a rule says otherwise:
   numbers 0 and 1 raise a `ValueError` (Python takes every non-empty string
   as true, so SIMPLE switches the option on for `RSD: 'no'`). In a YAML
   file write `RSD: False` without quotes; the top-level string `'False'`
-  also works, since strings are evaluated.
+  also works, since it is read as an expression.
 * **A key that is given but not used gives a warning:** `dlambda` or `dnu`
   when `do_spectral_smooth` is not given, or the one of the two that does
   not belong to the way the line is given; `sigma_beam` when
@@ -544,8 +576,10 @@ All of these are listed above. In short:
 * A `limit_ngal` below 0 raises an error.
 * `galaxy_selection` is checked when the mock is made: an unknown value
   and `undetected` without a flux limit raise an error.
-* `cosmo` can be used in any string, and `out_dir` and `outfile_prefix`
-  are never evaluated.
+* A string is read as an expression of numbers, arithmetic, `np.array`,
+  `np.inf`, `np.pi`, units, constants and `cosmo.h`, without `eval`;
+  anything else in it raises an error. `cosmo.h` can be used in any key,
+  and the names of files and folders are never read as expressions.
 * `verbose` prints nothing, and `calc_pk_lognormal` is ignored; set to
   True they give a warning.
 * An unknown key, an unknown tracer in `run_pk` and a switch that is not
