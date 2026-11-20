@@ -113,7 +113,9 @@ tables are turned into the forms the JAX steps use, once, in __init__:
 SIMPLE evaluates a function where it needs it; the two tables of functions
 are the approximations here, see N_LF and N_Z for their accuracy. A function
 of z is called with one redshift at a time and must return a quantity, as
-SIMPLE's limit_ngal(z). A key that is not known raises an error, a switch
+SIMPLE's limit_ngal(z). A string is read as an expression or a quantity
+without Python's eval (simple_jax.inputs.evaluate; SIMPLE uses eval). A key
+that is not known raises an error, a switch
 (such as RSD) must be True or False, and a key that is given but not used
 gives a warning (simple_jax.inputs). verbose, calc_pk_lognormal and
 output_galidx are accepted, but ignored: simple-jax prints nothing.
@@ -180,23 +182,6 @@ N_LF = 100000
 N_Z = 1000
 
 
-def evaluate(value, cosmo):
-    """A config entry written as Python, like '1215.67 * u.angstrom' or
-    'np.array([512, 512, 512]) * u.Mpc / cosmo.h', or as a quantity, like
-    '9 arcmin', evaluated as SIMPLE does. Other values, and strings that are
-    neither (file names), are returned unchanged."""
-    if not isinstance(value, str):
-        return value
-    try:
-        return eval(value, {"np": np, "u": u, "const": const, "cosmo": cosmo})
-    except Exception:
-        try:
-            return u.Quantity(value)
-        except Exception:
-            return value
-
-
-
 def values_of_z(function, z, unit):
     """The numbers in `unit` of a function of the redshift that returns
     quantities, at the redshifts z, calling it once per redshift."""
@@ -248,10 +233,9 @@ class IntensityMock:
         elif isinstance(astropy_cosmo, str):
             astropy_cosmo = Cosmology.read(astropy_cosmo, format="ascii.ecsv")
         self.astropy_cosmo = astropy_cosmo
-        # the inputs evaluated; SIMPLE's output names (simple_interface) are file
-        # names, kept as given, never evaluated as a unit
-        d = {key: value if key in ("out_dir", "outfile_prefix") else evaluate(value, astropy_cosmo)
-             for key, value in d.items()}
+        # the strings that are expressions or quantities, read without eval
+        # (inputs.evaluate); the names of files and folders are kept as given
+        d = {key: inputs.evaluate(key, value, astropy_cosmo) for key, value in d.items()}
         self.input_dict = d  # the evaluated inputs, which simple_jax.files saves
         # the switches and the tracers of run_pk must be True or False, and the tracers known
         inputs.check_switches(d)

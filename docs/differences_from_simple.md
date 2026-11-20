@@ -671,6 +671,52 @@ re-opened for this page.
   `simple-jax-audit-fable/repro/R4/validation_inputs.py` (cases 9 to 9g,
   18) and `validation_yaml.py`.
 
+### 17. Strings are read by a strict parser, not by `eval`
+
+* **What.** SIMPLE 25add5b evaluates every string of the input dictionary
+  with Python's `eval` (`simple/simple.py`, `_convert_input_dictionary`,
+  and again for `box_size`, `voxel_length` and `footprint_radius`), and
+  `from_file` hands the text attributes of a saved mock to the same code
+  (read from the code, not run). simple-jax did the same up to 2fbc1e5.
+  Now `simple_jax.inputs.evaluate` reads a string with
+  `simple_jax.inputs.parse`, which walks the syntax tree that Python's
+  `ast` module makes of it and knows only numbers, `True`, `False`,
+  `None`, `+ - * / **`, lists, `np.array([...])`, `np.inf`, `np.pi`,
+  `u.<unit>`, `const.<constant>` and `cosmo.h`. This covers every string
+  of the configs in `validation/configs/`, of `examples/quickstart.yaml`
+  and of the tests. A string that is not written as Python is read by
+  astropy as a quantity (`'9 arcmin'`), as before. Any other string raises
+  a `ValueError` that names the key and the string; SIMPLE keeps it as
+  text. The strings of the keys that take names (`cosmology`,
+  `input_pk_filename`, `f_growth_filename`, `luminosity_function`,
+  `obs_mask`, `selection_function`, `out_dir`, `outfile_prefix`) are never
+  read as expressions, and for `min_flux`, `limit_ngal` and `sigma_noise`
+  a string is a file name only if that file exists.
+  `simple_jax.files.from_file` reads a text attribute of a mock file as a
+  number, as a quantity (astropy's unit reader) or as the name of an
+  existing table file, and never as an expression.
+* **Why.** A YAML file or a mock file could run any code: in the audit of
+  simple-jax c48cfd5, `kmin: __import__('os').system('echo ...') or 0.02`
+  ran the command and the mock was made, and `min_flux: input` waited for
+  the keyboard. Because a string that could not be evaluated was kept as
+  text, a misspelled unit in `min_flux` or `sigma_noise` failed with
+  `FileNotFoundError` for a file named like the expression, and in `Lmin`
+  or `dlambda` with `AttributeError: 'str' object has no attribute
+  'to_value'` (finding M12; decision D15 of the pre-publication fix plan,
+  Maja, 2026-11-16).
+* **Size.** No result changes: every string of the shipped configs is read
+  to the same value, type and unit as with `eval`
+  (`test_input_strings.py::test_shipped_strings`). An input for SIMPLE
+  whose strings hold other Python (a function call such as `np.sqrt(2)`,
+  `cosmo.H0`, an exponent above 100) must be rewritten or given as a
+  Python dictionary. A power of a whole number is computed in floating
+  point (`2**3` is 8.0), so that a large power cannot take long. A list
+  takes arithmetic only with a unit or a quantity (`[512, 512, 512] *
+  u.Mpc` is read; `[32] * 3` is refused).
+* **Source.** `simple_jax/inputs.py`, `simple_jax/files.py`
+  (`text_attribute`); `validation/tests/test_input_strings.py`; the
+  audit's project file `simple-jax-audit-fable/repro/R4/validation_yaml.py`.
+
 ## Not translated yet
 
 Nothing since steps P13 and P14b: simple-jax reads every input form and
