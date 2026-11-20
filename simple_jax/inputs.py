@@ -103,18 +103,21 @@ def check_run_pk(run_pk, tracers):
 
 def warn_unused(d, flux_limit_mesh):
     """Warn about each key that is given in d (the evaluated inputs) but not
-    used, with the reason. flux_limit_mesh: whether min_flux is a mesh."""
+    used, with the reason. flux_limit_mesh: whether min_flux is a mesh.
+    A smoothing length whose switch is given as False does not warn: the
+    user switched the smoothing off and may switch it on again. It warns if
+    the switch is not given at all, since then it was probably forgotten."""
     given = {key for key, value in d.items() if value is not None}
     by_wavelength = "lambda_restframe" in given  # the line is given by its rest wavelength
     unused = [
         # (the key, whether it is unused, why)
-        ("dlambda", not d.get("do_spectral_smooth"), "do_spectral_smooth is not True"),
-        ("dnu", not d.get("do_spectral_smooth"), "do_spectral_smooth is not True"),
+        ("dlambda", "do_spectral_smooth" not in given, "do_spectral_smooth: True is not given"),
+        ("dnu", "do_spectral_smooth" not in given, "do_spectral_smooth: True is not given"),
         ("dlambda", d.get("do_spectral_smooth") and not by_wavelength,
          "the line is given by nu_restframe, so the smoothing length is dnu"),
         ("dnu", d.get("do_spectral_smooth") and by_wavelength,
          "the line is given by lambda_restframe, so the smoothing length is dlambda"),
-        ("sigma_beam", not d.get("do_angular_smooth"), "do_angular_smooth is not True"),
+        ("sigma_beam", "do_angular_smooth" not in given, "do_angular_smooth: True is not given"),
         ("limit_ngal", "min_flux" in given, "min_flux is given and sets the flux limit"),
         ("nu_restframe", by_wavelength, "lambda_restframe is given and sets the line"),
         ("selection_function", not flux_limit_mesh,

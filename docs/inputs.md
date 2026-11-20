@@ -89,9 +89,11 @@ The rules, the same as in SIMPLE except where a rule says otherwise:
   file write `RSD: False` without quotes; the top-level string `'False'`
   also works, since strings are evaluated.
 * **A key that is given but not used gives a warning:** `dlambda` or `dnu`
-  without `do_spectral_smooth: True`, or the one of the two that does not
-  belong to the way the line is given; `sigma_beam` without
-  `do_angular_smooth: True`; `limit_ngal` together with `min_flux`;
+  when `do_spectral_smooth` is not given, or the one of the two that does
+  not belong to the way the line is given; `sigma_beam` when
+  `do_angular_smooth` is not given (a smoothing switched off with
+  `do_..._smooth: False` gives no warning); `limit_ngal` together with
+  `min_flux`;
   `nu_restframe` together with `lambda_restframe`; `selection_function`
   without a `min_flux` mesh. The mock is made as before.
 * **The settings are fixed.** An `IntensityMock` cannot be changed after it

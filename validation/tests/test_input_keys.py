@@ -31,9 +31,10 @@ IntensityMock (or SIMPLE's class, or the model, on top of it).
   with min_flux, nu_restframe with lambda_restframe and selection_function
   without a min_flux mesh each give a warning that names the key.
 * test_used_keys_do_not_warn: the same keys where they are used, the audit's
-  reference input give no warning and no error.
-* test_validation_configs_load: every validation config loads, with no
-  warning but "given but not used" for dlambda and sigma_beam.
+  reference input, and dlambda, dnu and sigma_beam with their switch given
+  as False give no warning and no error.
+* test_validation_configs_load: every validation config loads without a
+  warning.
 """
 import os
 import warnings
@@ -201,15 +202,15 @@ def mesh_inputs():
 
 
 # the changes of the reference input, the unused key, and a part of the reason
-UNUSED = [({"dlambda": 5 * u.angstrom}, "dlambda", "do_spectral_smooth is not True"),
-          ({"dlambda": 5 * u.angstrom, "do_spectral_smooth": False}, "dlambda", "do_spectral_smooth is not True"),
-          ({"dnu": 1 * u.GHz}, "dnu", "do_spectral_smooth is not True"),
+UNUSED = [({"dlambda": 5 * u.angstrom}, "dlambda", "do_spectral_smooth: True is not given"),
+          ({"dlambda": 5 * u.angstrom, "do_spectral_smooth": None}, "dlambda", "do_spectral_smooth: True is not"),
+          ({"dnu": 1 * u.GHz}, "dnu", "do_spectral_smooth: True is not given"),
           ({"dnu": 1 * u.GHz, "dlambda": 5 * u.angstrom, "do_spectral_smooth": True}, "dnu",
            "the line is given by lambda_restframe"),
           ({"lambda_restframe": DROP, "nu_restframe": 115.27 * u.GHz, "sigma_noise": DROP,
             "dnu": 1 * u.GHz, "dlambda": 5 * u.angstrom, "do_spectral_smooth": True}, "dlambda",
            "the line is given by nu_restframe"),
-          ({"sigma_beam": 6 * u.arcsec}, "sigma_beam", "do_angular_smooth is not True"),
+          ({"sigma_beam": 6 * u.arcsec}, "sigma_beam", "do_angular_smooth: True is not given"),
           ({"limit_ngal": 1e-4 / u.Mpc**3}, "limit_ngal", "min_flux is given"),
           ({"nu_restframe": 115.27 * u.GHz}, "nu_restframe", "lambda_restframe is given"),
           ({"selection_function": os.path.join(VALIDATION_DIR, "inputs", "selection_function.csv")},
@@ -232,19 +233,21 @@ def test_used_keys_do_not_warn():
     make_without_warning(lambda_restframe=DROP, nu_restframe=115.27 * u.GHz, sigma_noise=DROP,
                          dnu=1 * u.GHz, do_spectral_smooth=True)
     make_without_warning(min_flux=DROP, limit_ngal=1e-4 / u.Mpc**3)
+    # a smoothing that is switched off with its switch
+    make_without_warning(dlambda=5 * u.angstrom, dnu=1 * u.GHz, do_spectral_smooth=False,
+                         sigma_beam=6 * u.arcsec, do_angular_smooth=False)
     mock = make_without_warning(**mesh_inputs())
     assert mock.p_table is not None  # the detection probability is used
 
 
 @pytest.mark.parametrize("name", CONFIGS)
 def test_validation_configs_load(name):
-    # no error, and no warning but "given but not used" (the configs give
-    # dlambda and sigma_beam also where they switch the smoothing off)
+    # no error and no warning (the configs give dlambda and sigma_beam also
+    # where they switch the smoothing off, with do_..._smooth: False)
     from simple_jax.mock import IntensityMock
     if name.startswith("realspace_paper_") and "small" not in name and not os.path.exists(
             os.path.join(VALIDATION_DIR, "inputs", "hetdex_like_mask_311.h5")):
         pytest.skip("the 311^3 inputs are not made (python -m validation.paper)")
-    with warnings.catch_warnings(record=True) as record:
-        warnings.simplefilter("always")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
         IntensityMock(load_config(name))
-    assert all("is given but not used: do_" in str(w.message) for w in record), [str(w.message) for w in record]

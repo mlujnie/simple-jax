@@ -634,8 +634,10 @@ re-opened for this page.
     truth value of what was given, and SIMPLE does so in `if` statements,
     so the text `'no'` or `'false'` switched the option on;
   * a key that is given but not used gives a warning: `dlambda` or `dnu`
-    without `do_spectral_smooth`, or the one that does not belong to the
-    way the line is given; `sigma_beam` without `do_angular_smooth`;
+    when `do_spectral_smooth` is not given (with `do_spectral_smooth:
+    False` the user switched the smoothing off, and there is no warning),
+    or the one that does not belong to the way the line is given;
+    `sigma_beam` when `do_angular_smooth` is not given;
     `limit_ngal` with `min_flux`; `nu_restframe` with `lambda_restframe`;
     `selection_function` without a `min_flux` mesh.
   A saved mock file is not checked in this way: SIMPLE's `save_to_file`
