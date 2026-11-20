@@ -931,14 +931,16 @@ intensity mesh) with `LognormalIntensityMock` is shown in
 `simple_jax.model.Power_Spectrum_Model` is SIMPLE's class of the same name
 (`simple/pk_3d_model.py`): a subclass of the mock with SIMPLE's
 constructor (`input_dict`, `do_model_shot_noise`, `out_filename`,
-`galaxy_mask`, `intensity_mask`), `from_file`, `get_model`, `get_models`,
+`galaxy_mask`, `intensity_mask`, and the new `lognormal_P` and
+`rsd_cell_factor`), `from_file`, `get_model`, `get_models`,
 `get_intensity_model`, `get_n_gal_model`, `get_cross_model` and
 `model_shot_noise`, and SIMPLE's output file (step P13). It computes the
 model with `simple_jax.pk_model`, in float64 except the float32 window
 convolutions (P16); on the stored setups of
 `validation/tests/test_model_regression.py` (configs 1, 2, 3 with all
 three selections, top-hat smoothing with the sky-subtracted tracers, a
-min_flux mesh with a detection probability, and RSD) its monopole and
+min_flux mesh with a detection probability, and RSD with
+`rsd_cell_factor=False`) its monopole and
 quadrupole are SIMPLE's to at most 7e-7 of |signal P0| + |noise P0|, which
 is SIMPLE's float32 rounding (signal 3.7e-7 after P16, 7.0e-7 before). It differs from SIMPLE a064a48's class in
 these ways:
@@ -951,6 +953,24 @@ these ways:
   `limit_ngal` is hardly used). Here the model passes the same comparisons
   with the expectation as for the other configs
   (`test_signal_matches_jax_model`, `test_noise_matches_jax_model`).
+* **`rsd_cell_factor`.** A new constructor argument (default True). With
+  RSD the signal is (b + f μ² sinc(k_par Δ))² P_lin, Δ the cell size along
+  the line of sight; SIMPLE's model has the Kaiser formula
+  (b + f μ²)² P_lin, which `rsd_cell_factor=False` gives. The mocks of both
+  codes have the factor in the part that is linear in the galaxies' shifts, because
+  every galaxy of a cell gets the cell's velocity and is painted in the
+  nearest cell of the same grid (found by the pre-publication audit of
+  simple-jax c48cfd5, finding W2). In the nearly Gaussian case of
+  `validation/tests/test_rsd_model.py` (cells of 8 Mpc/h, input 0.05 P_lin,
+  240 mocks) the mocks agree with the default model below k_N/2 and are up
+  to 4 % (monopole) and 30 % (quadrupole) below the Kaiser formula there.
+  With a realistic amplitude neither form describes the quadrupole of the
+  mocks to 10 % above k ≈ 0.18 h/Mpc. The derivation, what the factor
+  leaves out, and mocks against both forms for cells of 8, 4 and 2 Mpc/h:
+  [Redshift space](rsd.md). The stored model reference of the RSD setup
+  (`pk_model_rsd_full.h5`, SIMPLE's model) is compared with
+  `rsd_cell_factor=False`. The same change is proposed for SIMPLE's model
+  (SIMPLE pull request, link in simple-jax's pull request of this change).
 * **`lognormal_P`.** A new constructor argument (default False, SIMPLE's
   model). With `lognormal_P=True` the signal uses P_LN, the power spectrum
   that the lognormal generator gives on its grid, in place of b² P_lin

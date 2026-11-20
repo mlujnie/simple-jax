@@ -195,6 +195,9 @@ What this means when you compare P0 and P2 with a model:
 `simple_jax.model.Power_Spectrum_Model` gives the matching model P0 and P2
 with these effects included, as SIMPLE's class of that name does (see the
 [SIMPLE-interface tutorial](https://github.com/mlujnie/simple-jax/blob/main/examples/simple-interface-tutorial.ipynb)).
+In redshift space the model is linear and the mocks are not: how far the
+two agree, and the factor sinc(k_par Δ) that the model puts on the velocity
+term, is in [Redshift space](rsd.md).
 
 The defaults, if not given: `kmin` 0, `kmax` π min(N_mesh) / max(L) (the
 smallest Nyquist frequency π N/L of the three axes or below it, as in SIMPLE), and `nkbin` such
