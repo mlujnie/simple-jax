@@ -182,7 +182,10 @@ P0, P2 stay numbers, in h/Mpc and in the units above.
 astropy quantity in physical units: the P0, P2 and the two meshes
 multiplied by `mean_intensity` (squared for the intensity P0, P2) in
 float64, k in h/Mpc ([Units](units.md), "The power spectra are in units of
-the mean intensity").
+the mean intensity"). Values that are quantities already are converted
+with their own unit and not multiplied again. For the P(k) of a
+`LognormalIntensityMock`, which come without `mean_intensity`:
+`lim.in_physical_units(dict(lim.run(), mean_intensity=lim.mean_intensity))`.
 
 ### The catalog of a compiled mock
 

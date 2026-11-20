@@ -113,7 +113,9 @@ tables are turned into the forms the JAX steps use, once, in __init__:
 SIMPLE evaluates a function where it needs it; the two tables of functions
 are the approximations here, see N_LF and N_Z for their accuracy. A function
 of z is called with one redshift at a time and must return a quantity, as
-SIMPLE's limit_ngal(z). A key that is not known raises an error, a switch
+SIMPLE's limit_ngal(z). A string is read as an expression or a quantity
+without Python's eval (simple_jax.inputs.evaluate; SIMPLE uses eval). A key
+that is not known raises an error, a switch
 (such as RSD) must be True or False, and a key that is given but not used
 gives a warning (simple_jax.inputs). verbose, calc_pk_lognormal and
 output_galidx are accepted, but ignored: simple-jax prints nothing.
@@ -184,23 +186,6 @@ N_LF = 100000
 N_Z = 1000
 
 
-def evaluate(value, cosmo):
-    """A config entry written as Python, like '1215.67 * u.angstrom' or
-    'np.array([512, 512, 512]) * u.Mpc / cosmo.h', or as a quantity, like
-    '9 arcmin', evaluated as SIMPLE does. Other values, and strings that are
-    neither (file names), are returned unchanged."""
-    if not isinstance(value, str):
-        return value
-    try:
-        return eval(value, {"np": np, "u": u, "const": const, "cosmo": cosmo})
-    except Exception:
-        try:
-            return u.Quantity(value)
-        except Exception:
-            return value
-
-
-
 def values_of_z(function, z, unit):
     """The numbers in `unit` of a function of the redshift that returns
     quantities, at the redshifts z, calling it once per redshift."""
@@ -252,10 +237,9 @@ class IntensityMock:
         elif isinstance(astropy_cosmo, str):
             astropy_cosmo = Cosmology.read(astropy_cosmo, format="ascii.ecsv")
         self.astropy_cosmo = astropy_cosmo
-        # the inputs evaluated; SIMPLE's output names (simple_interface) are file
-        # names, kept as given, never evaluated as a unit
-        d = {key: value if key in ("out_dir", "outfile_prefix") else evaluate(value, astropy_cosmo)
-             for key, value in d.items()}
+        # the strings that are expressions or quantities, read without eval
+        # (inputs.evaluate); the names of files and folders are kept as given
+        d = {key: inputs.evaluate(key, value, astropy_cosmo) for key, value in d.items()}
         self.input_dict = d  # the evaluated inputs, which simple_jax.files saves
         # the switches and the tracers of run_pk must be True or False, and the tracers known
         inputs.check_switches(d)
@@ -903,30 +887,51 @@ class IntensityMock:
         1.2e-38 (see Precision in the module docstring). With a
         first axis of mocks (run_batch), each mock is multiplied by its own
         I_mean. P.to(self.unit**2 * u.Mpc**3) gives a P(k) in Mpc^3 without h.
-        Raises a ValueError if a key needs mean_intensity and it is not in
-        `results`."""
+        Values that are astropy quantities already (those of
+        LognormalIntensityMock, or of an earlier call) are converted with
+        their own unit and not multiplied again: a P(k) or a map to the
+        physical unit above (an astropy UnitConversionError if its unit does
+        not allow it), mean_intensity, k, n_gal_mesh and the catalog columns
+        to the units of the steps. Raises a ValueError that names the key if
+        a key needs mean_intensity and it is not in `results`, or if, with
+        one mean per mock, its first axes are not those of mean_intensity."""
         unit = self.units()
         out = {}
+        I_mean = results.get("mean_intensity")
+        if isinstance(I_mean, u.Quantity):
+            I_mean = I_mean.to_value(self.unit)
+        if I_mean is not None:
+            I_mean = np.asarray(I_mean, dtype=float)
         for key, value in results.items():
-            value = np.asarray(value)
             is_P = key.endswith(("_P0", "_P2"))
             # the power of I_mean that the numbers are in units of
             n = 1 if key in ("intensity_mesh", "noise_mesh") else 0
             if is_P:
                 n = 2 if key[:-3].endswith("intensity") else 1 if "cross" in key else 0
-            if n > 0 and "mean_intensity" not in results:
-                raise ValueError(f"{key} is in units of the mean intensity, so `results` must hold mean_intensity")
-            if n > 0:  # float64; one mean per mock, along the first axis if there is one
-                I_mean = np.asarray(results["mean_intensity"], dtype=float)
-                value = value.astype(float) * I_mean.reshape(I_mean.shape + (1,) * (value.ndim - I_mean.ndim))**n
+            # the unit of the result
             if is_P:
-                out[key] = value * (self.unit**n * self.Mpch**3)
+                target = self.unit**n * self.Mpch**3
             elif n > 0:
-                out[key] = value * self.unit
-            elif key == "k":
-                out[key] = value / self.Mpch
+                target = self.unit
             else:
-                out[key] = value * unit[key] if key in unit else value
+                target = 1 / self.Mpch if key == "k" else unit.get(key)
+            if isinstance(value, u.Quantity):  # has a unit: convert, do not multiply by I_mean
+                if target is not None:
+                    value = value.astype(float).to(target) if n > 0 else value.to(target)
+                out[key] = value
+                continue
+            value = np.asarray(value)
+            if key == "mean_intensity":
+                value = I_mean
+            if n > 0 and I_mean is None:
+                raise ValueError(f"{key} is in units of the mean intensity, so `results` must hold mean_intensity")
+            if n > 0:  # float64; one mean per mock, along the first axes if there are any
+                if value.ndim <= I_mean.ndim or value.shape[:I_mean.ndim] != I_mean.shape:
+                    raise ValueError(f"{key} has the shape {value.shape}; with mean_intensity of shape "
+                                     f"{I_mean.shape} (one mean per mock) it must have that shape in front "
+                                     "of its own axes")
+                value = value.astype(float) * I_mean.reshape(I_mean.shape + (1,) * (value.ndim - I_mean.ndim))**n
+            out[key] = value if target is None else value * target
         return out
 
     def padded(self, cat, keys):
