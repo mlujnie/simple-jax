@@ -330,6 +330,33 @@ def test_model_class_matches_reference(setup, tmp_path):
                 f"{tracer} {written_key}"
 
 
+@pytest.mark.parametrize("setup", SETUPS)
+def test_model_class_noise(setup):
+    # Power_Spectrum_Model.get_noise(tracer), the documented way to the
+    # model's noise (fix plan PR 7d): the noise monopole and quadrupole per k
+    # bin and the levels P_shot and S_bar against the references, with the
+    # tolerances above; get_model's monopole minus the noise is the stored
+    # signal; and the three attributes of the other noise model stay None
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.model import Power_Spectrum_Model
+
+    stored, _ = load_model_reference(setup)
+    model = Power_Spectrum_Model(model_config(setup), rsd_cell_factor=False)  # as the stored models
+    for tracer, expected in stored.items():
+        noise = model.get_noise(tracer)
+        assert sorted(noise) == ["P0", "P2", "P_shot", "S_bar", "k"]
+        scale = np.abs(expected["signal_P0"]) + np.abs(expected["noise_P0"])
+        np.testing.assert_allclose(noise["k"], expected["k"], rtol=RTOL, atol=0)
+        for key in ["P_shot", "S_bar"]:
+            assert isinstance(noise[key], float)
+            np.testing.assert_allclose(noise[key], expected[key], rtol=JAX_RTOL, atol=0, err_msg=f"{tracer} {key}")
+        for ell in ["P0", "P2"]:
+            assert np.all(np.abs(noise[ell] - expected["noise_" + ell]) <= MULTIPOLE_RTOL * scale), f"{tracer} {ell}"
+        k, P0, P2 = model.get_model(tracer)
+        assert np.all(np.abs(P0 - noise["P0"] - expected["signal_P0"]) <= MULTIPOLE_RTOL * scale), tracer
+    assert model.im_shot_noise_model is None  # only set with do_model_shot_noise
+
+
 @pytest.mark.parametrize("setup", ["realspace_paper_small_detected", "realspace_probabilistic"])
 def test_model_class_means(setup):
     # the model's SIMPLE names for its means give the expected ones it uses

@@ -180,4 +180,10 @@ section "Interface differences").
 `simple_jax.model.Power_Spectrum_Model`, SIMPLE's model class, is a
 subclass of `LognormalIntensityMock` (see
 [Differences from SIMPLE](differences_from_simple.md), "The power spectrum
-model").
+model"). Its methods for a user: `get_model(tracer)` (k, P0, P2 of signal
+plus noise), `get_noise(tracer)` (the noise P0 and P2 per k bin and the
+levels `P_shot` and `S_bar` of the Poisson and the pixel noise; not in
+SIMPLE) and `slice_inputs()` (what the model uses per slice along the
+line of sight: I(z)/⟨I⟩, the Poisson noise of the intensity and of the
+cross power, n̄ and ⟨I⟩); see [Outputs](outputs.md), "The noise in the
+power spectra".

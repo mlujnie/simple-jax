@@ -1164,6 +1164,10 @@ these ways:
 * **Return values.** `get_model` takes `return_3d` too; the 3D model is
   real (SIMPLE: complex, with the rounding of its convolution as the
   imaginary part). `get_models` returns nothing, as in SIMPLE.
+* **`get_noise`.** New: `get_noise(tracer)` returns the noise part of the
+  model's P0 and P2 per k bin and the levels `P_shot` and `S_bar`, which
+  SIMPLE only writes to the model's output file
+  ([Outputs](outputs.md), "The noise in the power spectra").
 * **`from_file`.** Loads the mock with `LognormalIntensityMock.from_file`
   and keeps the meshes named in `only_meshes` (none with `only_params`);
   the model itself needs only the inputs. The catalog is always kept, as in

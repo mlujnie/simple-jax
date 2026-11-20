@@ -21,6 +21,14 @@ term, S_bar times the box volume) and n_modes.
 With do_model_shot_noise, the Poisson noise is instead that of random
 catalogs painted like the mock (model_shot_noise), as in SIMPLE.
 
+get_noise(tracer) returns the noise of the model: its monopole and
+quadrupole per k bin and the levels P_shot and S_bar. slice_inputs() returns
+what the model uses per slice along the line of sight (I(z) / <I>, the
+Poisson noise of the intensity and of the cross power, n_bar and <I>).
+The attributes im_shot_noise_model, ngal_shot_noise_model and
+cross_shot_noise_model belong to do_model_shot_noise and are None without
+it.
+
 With RSD the signal is the Kaiser (b + f mu^2 c)^2 P_lin with
 c = sinc(k_par Delta), Delta the cell size along the line of sight, on the
 velocity term (not in SIMPLE): the mocks of the built-in generator have this
@@ -101,7 +109,8 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         # is the mesh (cubic cells, checked by IntensityMock.__init__)
         self.lognormal_P, self.P_LN = lognormal_P, None  # P_LN is computed when first needed
         self.do_model_shot_noise, self.out_filename = do_model_shot_noise, out_filename
-        # the Poisson noise of model_shot_noise, (Mpc/h)^3 on the rfft half grid
+        # the Poisson noise of model_shot_noise, (Mpc/h)^3 on the rfft half grid: set
+        # only with do_model_shot_noise (get_noise gives the model's noise in every case)
         self.im_shot_noise_model = self.ngal_shot_noise_model = self.cross_shot_noise_model = None
         ones = np.ones(self.N_mesh)
         self.galaxy_mask = ones if galaxy_mask is None else np.asarray(galaxy_mask, dtype=float)
@@ -175,8 +184,9 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         return I / I_mean, P_shot, c, n_bar, I_mean
 
     def tracer_model(self, tracer, I_over_mean, P_shot_I, c, n_bar, I_mean):
-        """The model of `tracer` on the rfft half grid (signal plus noise, in
-        (Mpc/h)^3), and its P_shot and S_bar as SIMPLE writes them. The other
+        """The model of `tracer` on the rfft half grid, as its signal and its
+        noise (the model is their sum, in (Mpc/h)^3), and its P_shot and
+        S_bar as SIMPLE writes them (get_noise describes them). The other
         arguments are the inputs per slice from slice_inputs."""
         k, mu, _ = power_spectrum.k_grid(self.N_mesh, self.box)
         k_par, k_perp = smoothing.wavevectors(self.N_mesh, self.box)
@@ -226,7 +236,7 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         else:
             noise = pk_model.galaxy_noise(removed, W_g, n_bar)
             P_shot = jnp.mean(W_g**2 / n_bar[:, None, None])
-        return signal + noise, P_shot, S_bar
+        return signal, noise, P_shot, S_bar
 
     def grid_lognormal_power(self):
         """P_LN of the galaxies on the rfft half grid, (Mpc/h)^3, computed
@@ -314,7 +324,8 @@ class Power_Spectrum_Model(LognormalIntensityMock):
             raise ValueError("Tracer must be intensity, n_gal, cross, sky_subtracted_intensity "
                              "or sky_subtracted_cross.")
         inputs = self.slice_inputs()
-        model, P_shot, S_bar = self.tracer_model(tracer, *inputs)
+        signal, noise, P_shot, S_bar = self.tracer_model(tracer, *inputs)
+        model = signal + noise
         k, mu, w = power_spectrum.k_grid(self.N_mesh, self.box)
         mean_k, P0, P2, n_modes = [np.asarray(x) for x in power_spectrum.bin_multipoles(
             model, k, mu, w, self.kmin, self.kmax, self.nkbin)]
@@ -324,6 +335,43 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         if return_3d:
             return np.asarray(model), mean_k, P0, P2
         return mean_k, P0, P2
+
+    def get_noise(self, tracer):
+        """The noise in the model of `tracer` (as get_model's tracers), as a
+        dictionary:
+        * k: the mean k of each bin (h/Mpc), as get_model's;
+        * P0, P2: the noise part of get_model's monopole and quadrupole in
+          each k bin (get_model's are the signal plus these): the Poisson
+          (shot) noise and, for the intensity, the pixel noise, with the
+          smoothing, the sky subtraction and the masks applied;
+        * P_shot: the level of the Poisson noise before the smoothing, the
+          mean over the cells of W^2 P_shot(z) (intensity), W_g W c(z)
+          (cross) or W_g^2 / n_bar(z) (n_gal), with the masks W, W_g and
+          the values per slice of slice_inputs;
+        * S_bar: the level of the pixel noise, the mean over the cells of
+          W^2 (sigma_noise / <I>)^2 V_cell, with V_cell the cell volume in
+          (Mpc/h)^3; 0 for cross and n_gal and without sigma_noise.
+        All are in the units of get_model's P0: (Mpc/h)^3 times <I>^2
+        (intensity), <I> (cross) or 1 (n_gal); multiply by
+        self.mean_intensity**2 or self.mean_intensity for the map unit.
+        P_shot and S_bar are what get_model writes to out_filename. Without
+        smoothing and mask the noise is P_shot + S_bar at every mode that the
+        estimator keeps (see docs/conventions.md, section 3).
+        With do_model_shot_noise, P_shot is the Poisson noise of the random
+        catalogs on the rfft half grid (an array; model_shot_noise), also
+        kept in im_shot_noise_model, ngal_shot_noise_model and
+        cross_shot_noise_model, which are None otherwise."""
+        if tracer not in ["intensity", "n_gal", "cross", "sky_subtracted_intensity",
+                          "sky_subtracted_cross"]:
+            raise ValueError("Tracer must be intensity, n_gal, cross, sky_subtracted_intensity "
+                             "or sky_subtracted_cross.")
+        _, noise, P_shot, S_bar = self.tracer_model(tracer, *self.slice_inputs())
+        k, mu, w = power_spectrum.k_grid(self.N_mesh, self.box)
+        mean_k, P0, P2, _ = [np.asarray(x) for x in power_spectrum.bin_multipoles(
+            noise, k, mu, w, self.kmin, self.kmax, self.nkbin)]
+        P_shot = np.asarray(P_shot)
+        return {"k": mean_k, "P0": P0, "P2": P2, "S_bar": float(S_bar),
+                "P_shot": float(P_shot) if P_shot.ndim == 0 else P_shot}
 
     def save_model(self, tracer, mean_k, P0, P2, P_shot, S_bar, n_modes, I_mean):
         """Write the model of `tracer` to out_filename, replacing it if it is
