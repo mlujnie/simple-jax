@@ -132,9 +132,13 @@ def save_to_file(mock, results, filename, catalog_filename=None, seed=None):
     the seed_lognormal of the results, written instead of the inputs' one
     (IntensityMock takes the seed as an argument, so its inputs may hold
     another seed or none). Raises a ValueError, and writes nothing, if what
-    it would write of `results` holds NaN (refuse_nan)."""
+    it would write of `results` holds NaN (refuse_nan) or an intensity or
+    noise mesh comes without mean_intensity."""
     written = ["mean_intensity"] + MESHES + (CATALOG_KEYS if catalog_filename is not None else [])
     refuse_nan({key: results[key] for key in written if key in results})
+    for key in MESHES[:2]:  # checked before the file is opened, so that nothing is written
+        if np.ndim(results.get(key)) == 3 and results.get("mean_intensity") is None:
+            raise ValueError(f"{key} is in units of mean_intensity, so `results` must hold mean_intensity too")
     unit = units(mock)
     inputs = dict(mock.input_dict) if seed is None else dict(mock.input_dict, seed_lognormal=seed)
     with h5py.File(filename, "w") as f:
@@ -200,8 +204,6 @@ def save_to_file(mock, results, filename, catalog_filename=None, seed=None):
             # the intensity and noise meshes are in units of the mean intensity:
             # that is their unit, written as text with all its digits
             # (str(unit) would keep six), as in save_power_spectra
-            if results.get("mean_intensity") is None:
-                raise ValueError(f"{key} is in units of mean_intensity, so `results` must hold mean_intensity too")
             f[key] = np.asarray(results[key])
             f[key].attrs["unit"] = str(float(results["mean_intensity"]) * unit["mean_intensity"])
     if catalog_filename is not None:

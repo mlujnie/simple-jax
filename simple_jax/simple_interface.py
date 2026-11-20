@@ -17,7 +17,9 @@ adds only what SIMPLE's class has on top of the pipeline:
   intensity and noise meshes are quantities in units of the mean intensity:
   their values are of order one and their unit is mean_intensity (e.g.
   3.7e-23 erg/s/cm^2/arcsec^2/AA), so mesh.value is the map divided by the
-  mean intensity and mesh.to(lim.unit) the map in the map unit;
+  mean intensity and mesh.to(lim.unit) the map in the map unit (float32, as
+  the mesh: mesh.astype(np.float64).to(lim.unit) before squaring an I_lambda
+  map, whose squares are below the float32 range);
 * SIMPLE's step methods (run_lognormal_simulation, assign_*,
   get_galaxy_indices, apply_selection_function, paint_*_mesh,
   get_intensity_noise_cube, Pk_multipoles, run): each calls the pure steps of
@@ -184,7 +186,11 @@ class LognormalIntensityMock:
         measured mean of the intensity mesh on the instance (0 without one).
         For the mesh that paint_intensity_mesh or from_file made, that is the
         mean it was divided by, which is kept, since the mean of the divided
-        mesh is 1 only to float32 rounding."""
+        mesh is 1 only to float32 rounding. It is kept as long as
+        self.intensity_mesh is that array: after a change of the array in
+        place (lim.intensity_mesh[:8] = 0) this is still the painted mean,
+        not the mean of the changed mesh; assign a new array
+        (lim.intensity_mesh = ...) to have its mean measured."""
         if self.mock.S_lim_mesh is None:
             return float(self.mock.I_mean()) * self.mock.unit
         if self.intensity_mesh is None:
@@ -321,6 +327,10 @@ class LognormalIntensityMock:
         (nothing is done without sigma_noise)."""
         if self.mock.sigma_noise is not None:
             I_mean = self.mean_intensity
+            if not I_mean.value > 0:  # no unit can be made of it
+                raise ValueError(f"the mean intensity is {I_mean}, so the noise cannot be given in units of it: "
+                                 "with a min_flux mesh it is the mean of intensity_mesh, so call "
+                                 "paint_intensity_mesh first")
             noise_I = self.mock.noise_cube(self.seed_lognormal, I_mean.value)  # in units of I_mean
             self.noise_mesh = np.asarray(noise_I) * u.Unit(I_mean)
 

@@ -44,12 +44,14 @@ have shape (4, nkbin), the meshes (4, *N_mesh), and `mean_intensity`,
 intensity and noise maps are returned divided by Ī, so their numbers are of
 order one, and `mean_intensity` gives Ī in the map unit:
 
-    I = np.asarray(results["intensity_mesh"]) * float(results["mean_intensity"])  # the map in mock.unit
+    I = np.asarray(results["intensity_mesh"], np.float64) * float(results["mean_intensity"])  # the map in mock.unit
 
-Do this multiplication in numpy, which makes float64 of it, if you go on
-to square the map: an I_λ map is about 1e-23 erg/s/cm²/arcsec²/Å, and its
-square, 1e-46, is below the smallest float32 number, so the variance of a
-float32 map in that unit comes out as 0.
+The `np.float64` matters if you go on to square the map: without it the
+product is float32, as the returned map (numpy keeps the dtype of a
+float32 array that is multiplied by a Python float). An I_λ map is about
+1e-23 erg/s/cm²/arcsec²/Å, and its square, 1e-46, is below the smallest
+float32 number, so the variance of a float32 map in that unit comes out as
+0.
 
 Ī is the *expected* mean intensity, computed from the luminosity function
 and the selection and averaged over the slices along the line of sight. So
@@ -79,12 +81,42 @@ redshift-space position.
 
 **A catalog that did not fit.** JAX needs the number of catalog rows before
 it runs, so `simulate` makes room for a number of galaxies a little above
-the expected number. If the generator makes more, every key of that mock
-except `N_galaxies` is NaN (`k` and `mean_intensity` too), and
-`N_galaxies` is larger than the rows. `run_batch` notices this and runs
-the batch again with enough rows; `simulate` does not. The saving
-functions of `simple_jax.files` refuse such a mock: they raise a
-ValueError and write nothing.
+the expected number. If the generator makes more:
+
+* `run_batch` notices it and runs the batch again with enough rows;
+* `simulate(seed)` called directly (not compiled) raises a `ValueError`
+  that gives the number of rows the seed needs, for
+  `simulate(seed, rows=...)`;
+* a compiled `simulate` (`jax.jit(mock.simulate)`, or under `jax.vmap`)
+  cannot raise an error that depends on a value, so every key of that mock
+  except `N_galaxies` is NaN (`k` and `mean_intensity` too), and
+  `N_galaxies` is larger than the rows. The saving functions of
+  `simple_jax.files` refuse such a mock: they raise a ValueError and write
+  nothing.
+
+Do not average your own `jax.jit(mock.simulate)` results with
+`numpy.nanmean` or by leaving out the NaN mocks: the mocks that did not fit
+are those with the most galaxies, the most clustered ones, so the mean of
+the others is biased low (measured in one setup, by the independent check
+of PR 137 at simple-jax 8758b27, JAX 0.12.0.1: n_gal and intensity, 5 ×
+the linear P(k) of `rsd_full`, bias 2, 200 Mpc/h box, 64³ cells, z = 2.22,
+real space, no mask, smoothing, noise or flux limit, default k bins, seeds
+1-40, of which 7 did not fit in the default rows. Without those 7 the mean
+number of galaxies is 1.04 % lower and the mean P0 of n_gal, intensity
+and cross 14 % to 38 % lower over the 31 bins; project files
+`pr-checks/simple-jax-pr137/clustered_setup_8758b27.log`; not derived). Run those
+seeds again with more rows, as `run_batch` does:
+
+```python
+import jax
+from simple_jax import catalog, lognormal_catalog
+
+simulate = jax.jit(mock.simulate, static_argnums=1)  # rows is a fixed number for JAX
+rows = lognormal_catalog.catalog_rows(mock.N_gal)     # the default number of rows
+results = simulate(seed, rows)
+if int(results["N_galaxies"]) > rows:                 # the catalog did not fit
+    results = simulate(seed, catalog.padded_size(int(results["N_galaxies"])))
+```
 
 **Empty k bins** (no Fourier mode in the bin, for example a first bin
 from kmin > 0 to below the fundamental mode 2π/L) give NaN in `k`, P0 and
@@ -129,6 +161,16 @@ a file), in the units of the table above: the intensity and noise meshes
 in units of the mean intensity. A noise mesh that you give to
 `run_from_catalog` is an input, in the map unit like `sigma_noise`; it
 comes back in `noise_mesh` divided by Ī.
+
+So `noise_mesh` has two units: the map unit where it is an input of
+`run_from_catalog` or `padded_run`, and Ī where it is a result and where
+`multipoles` takes it. Do not give a returned `noise_mesh` back to
+`run_from_catalog`: nothing can tell the two apart, and the noise would be
+too large or too small by the factor 1/Ī in the map unit (for an I_λ map,
+1/Ī is about 1e22 and the intensity P0 comes out as `inf`; for an I_ν map
+in Jy/sr, where Ī can be of order 1e3, the noise would be that much too
+small and the P(k) finite). Multiply it by `mean_intensity` first, in
+float32 as the map.
 
 `mock.units()` gives the unit of `mean_intensity`, the galaxy mesh and the
 catalog columns with a unit (`Position`, `RSD_Position`, `Velocity`,
@@ -239,7 +281,7 @@ and astropy quantities in the units above:
 | Attribute | What it is |
 | --- | --- |
 | `lim.cat` | the catalog, a dictionary of the columns of the table above |
-| `lim.intensity_mesh`, `lim.noise_mesh` | the intensity and noise meshes, as in SIMPLE quantities in units of Ī: `.value` is the map divided by Ī, and the unit is Ī itself (e.g. 3.7e-23 erg/s/cm²/arcsec²/Å), so `.to(lim.unit)` gives the map in the map unit |
+| `lim.intensity_mesh`, `lim.noise_mesh` | the intensity and noise meshes, as in SIMPLE quantities in units of Ī: `.value` is the map divided by Ī, and the unit is Ī itself (e.g. 3.7e-23 erg/s/cm²/arcsec²/Å), so `.to(lim.unit)` gives the map in the map unit, in float32 as the mesh: use `lim.intensity_mesh.astype(np.float64).to(lim.unit)` before squaring an I_λ map (see above) |
 | `lim.n_gal_mesh` | the galaxy mesh |
 | `lim.mean_intensity` | Ī, a quantity in the map unit |
 | `lim.matter_mesh` | the generator's lognormal matter density δ_m, with `run_lognormal_simulation(output_matter=True)`; None otherwise |
