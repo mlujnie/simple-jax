@@ -101,8 +101,8 @@ def test_needs_mean_intensity():
 def test_file_unit_attribute(tmp_path):
     import astropy.units as u
     import h5py
+    mock = small_mock("rsd")  # skips the test if JAX is not installed
     from simple_jax import files
-    mock = small_mock("rsd")
     results = {key: np.asarray(value) for key, value in mock.simulate(3).items()}
     q = mock.in_physical_units(results)
     files.save_power_spectra(mock, results, tmp_path / "pk.h5")
