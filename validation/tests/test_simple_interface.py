@@ -425,3 +425,21 @@ def test_settings_cannot_change():
     new = copy.deepcopy(lim)
     assert new.mock is not lim.mock and new.box == lim.box and new.seed_lognormal == 2
     np.testing.assert_array_equal(new.S_lim_mesh, lim.S_lim_mesh)
+
+
+def test_empty_intensity_map_is_refused(tmp_path):
+    """An intensity map without galaxies has the mean intensity 0, so it
+    cannot be given in units of it (fix plan PR 7a): paint_intensity_mesh
+    raises a ValueError that says so, where the division would give NaN and
+    astropy's unit of scale 0 a UnitScaleError. The setup of
+    test_flux_limit_range.py with a flux limit above the flux of Lmax
+    (1e-14 erg/s/cm^2; Lmax = 1e44 erg/s has 3.3e-15 at z = 2) and the
+    detected galaxies in the intensity map."""
+    interface = pytest.importorskip("simple_jax.simple_interface")
+    from validation.tests.test_flux_limit_range import FLUX, both, config
+    lim = interface.LognormalIntensityMock(config(
+        Lmax=1e44 * u.erg / u.s, min_flux=1e-14 * FLUX, galaxy_selection=both("detected"),
+        run_pk={"intensity": True}, seed_lognormal=1, out_dir=str(tmp_path)))
+    with pytest.raises(ValueError, match="mean intensity is 0"):
+        lim.run(save_results=False)
+    assert lim.N_gal_detected == 0 and lim.intensity_mesh is None

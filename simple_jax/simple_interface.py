@@ -146,9 +146,15 @@ class LognormalIntensityMock:
         if mesh is None:
             return None
         I_mean = self.mean_intensity
+        if not I_mean.value > 0:  # no unit can be made of it
+            raise ValueError(f"the mean intensity is {I_mean}, so a mesh cannot be given in units of it: "
+                             "with a min_flux mesh it is the mean of intensity_mesh, which must be painted "
+                             "and not empty")
         if mesh.unit == u.Unit(I_mean):
             return mesh.value
-        return np.asarray(mesh.to_value(self.mock.unit), np.float32) / np.float32(I_mean.value)
+        # the same JAX division as padded_run's, so that both give the same float32 numbers
+        return np.asarray(jnp.asarray(mesh.to_value(self.mock.unit), jnp.float32)
+                          / jnp.asarray(I_mean.value).astype(jnp.float32))
 
     def meshes(self, tracers):
         """The intensity, n_gal and noise meshes as numbers (the intensity and
@@ -292,6 +298,10 @@ class LognormalIntensityMock:
         position = position or ("RSD_Position" if self.mock.RSD else "Position")
         cat = self.mock.padded(self.cat, [position, "luminosity", "cosmo_redshift", "detected"])
         I, I_mean = self.mock.intensity_map(cat, self.mock.cells(cat[position]))
+        if not float(I_mean) > 0:  # the mesh would be 0 / 0, and no unit can be made of 0
+            raise ValueError(f"the mean intensity is {float(I_mean)} {self.mock.unit}, so the intensity mesh "
+                             "cannot be given in units of it: no galaxy is in the intensity map "
+                             "(see galaxy_selection and the flux limit)")
         self.intensity_mesh = np.asarray(I) * u.Unit(float(I_mean) * self.mock.unit)
         self._painted = (self.intensity_mesh, float(I_mean))
         return self.intensity_mesh

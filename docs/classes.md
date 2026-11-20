@@ -51,7 +51,7 @@ median of 3 calls after the first; project files `mock-split/`). For the same se
 and P(k) of `run_from_catalog` on `run_lognormal_simulation`'s catalog
 (`test_batch.py`). `run()` makes the same catalog and gives the same P(k)
 (on `rsd_full`, seed 1, no difference, at simple-jax main 2fbc1e5 with fix
-plan PR 7a, JAX 0.12.1, x86-64 CPU; `test_run` in
+plan PR 7a, JAX 0.12.0.1 and 0.12.1, x86-64 CPU; `test_run` in
 `test_simple_interface.py` checks 1e-12 of the largest |P|). Compiled (`jax.jit(simulate)`, `run_batch`), a seed gave the same
 mock in every check (CPU, JAX 0.12.0.1: `run_batch` at 64³ on
 `realspace_paper_small_all`, seeds 1-50, P0 within 2.1e-7 of the largest;

@@ -316,7 +316,8 @@ every galaxy is detected.
   entry 11). If the intensity map's selection then has no galaxies in the
   whole box (e.g. `undetected` with S_lim below the flux of `Lmin`
   everywhere), `mean_intensity` is 0 and the map (which is divided by
-  it) and its power spectra are NaN (0/0). In the galaxy map of the mock, a slice with n̄ = 0 is set to
+  it) and its power spectra are NaN (0/0); `LognormalIntensityMock`'s
+  `paint_intensity_mesh` raises a ValueError instead. In the galaxy map of the mock, a slice with n̄ = 0 is set to
   δ = 0, as in SIMPLE (`simple/simple.py`, `Pk_multipoles`), so its power
   spectra stay finite. The model (`Power_Spectrum_Model`) does not describe
   such a map: it divides by n̄ of each slice, and returns `inf` for the
