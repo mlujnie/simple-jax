@@ -564,6 +564,54 @@ re-opened for this page.
   pre-publication audit of simple-jax c48cfd5 (finding M23, project files
   `simple-jax-audit-fable/repro/R1/t2_edge.py`).
 
+### 15. The default k bins
+
+* **What.** Without `kmin`, `kmax` and `nkbin`, SIMPLE (25add5b,
+  simple/simple.py lines 927 to 955; read, not run) bins from kmin = 0 to
+  kmax = π min(N_mesh) / max(box_size) in bins as wide as the fundamental
+  mode k_F = 2π / min(box_size): the edges are i k_F. simple-jax had the
+  same defaults up to 499b0ed. Now its default bins have the edges
+  (i + ½) w, from w / 2 up to the largest edge that is not above the
+  Nyquist frequency k_N = π / (cell size), with w = k_F for a cubic box
+  (N/2 − 1 bins for N cells per side if N is even; (N − 1)/2 bins, the last
+  edge at k_N, if N is odd). For a box that is not
+  cubic, w is the largest odd multiple of k_0 = 2π / (D M) that is not
+  above the fundamental mode of the shortest side (D the cell size, M the
+  least common multiple of `N_mesh`; `docs/inputs.md`, "Power spectra").
+  Given `kmin`, `kmax` and `nkbin` are used as before, and `kmin: 0` gives
+  SIMPLE's edges for a cubic box.
+* **Why.** The modes on the axes have |k| = n k_F, exactly on SIMPLE's
+  default edges, so the last bit of the floating-point |k| decides whether
+  such a mode is in the bin above or below its edge, and other modes with
+  |k|² / k_F² a square number (3² + 4² = 5²) likewise. On the new edges no
+  mode can lie: |k|² / k_F² is a whole number and (i + ½)² is not, and for
+  a box that is not cubic the same holds with k_0 and an odd multiple of it
+  (`simple_jax.power_spectrum.default_bin_width`). SIMPLE's first default
+  bin holds only the k = 0 mode, whose value V ⟨δ_1⟩⟨δ_2⟩ says nothing
+  about clustering; the new first bin starts above it (decision D13 of the
+  pre-publication fix plan, agreed by Maja on 2026-11-16; the rule for a
+  box that is not cubic is this pull request's).
+* **Size.** With the old default bins at simple-jax 361ffc7
+  (`simple_jax.power_spectrum.k_grid` and `bin_index`, JAX 0.12.0.1 on an
+  x86-64 CPU), of the modes k = n k_F on the x axis, n = 1 to N/2 − 1, 22
+  of 29 were in the bin below their edge for N = 60 cells in a 500 Mpc/h
+  box and 16 of 23 for N = 48 in 700 Mpc/h; none of 31 for N = 64 in 512
+  Mpc/h and none of 154 for N = 311 in 622 Mpc/h (project file
+  `simple-jax-audit-fable/repro/lead/default_bins_edge_modes.py`). In which
+  bin SIMPLE puts them was not measured. Had the new edges been
+  (i + ½) times the fundamental mode of the shortest side for every box,
+  672 of the 34154 modes with |k| ≤ k_N of a 64 × 32 × 32 mesh and 252 of
+  24970 of a 60 × 40 × 20 mesh would lie on an edge (counted in whole
+  numbers; project file `simple-jax-fix-pkg1/default_bin_edges.py`); with
+  the odd multiple none does, for these and for the other meshes of
+  `test_no_mode_on_an_edge`. A power spectrum measured with default bins
+  has other bins than before, so its values cannot be compared bin by bin
+  with SIMPLE's default output; every config of `validation/configs/`
+  gives its bins, and no stored reference changes.
+* **Source.** `simple_jax/power_spectrum.py` (`default_bin_width`),
+  `simple_jax/mock.py` (`__init__`),
+  `validation/tests/test_default_bins.py`.
+
 ## Not translated yet
 
 Nothing since steps P13 and P14b: simple-jax reads every input form and
@@ -618,7 +666,8 @@ is made, where SIMPLE calls them where it needs them:
   steps unless `verbose` is False).
 
 On four input dictionaries (`validation/simple_input_forms.py`: voxel_length,
-SIMPLE's default k bins and dk, Planck18 by name and a FlatwCDM dict, the
+SIMPLE's default k bins (simple-jax's defaults were SIMPLE's then; entry 15)
+and dk, Planck18 by name and a FlatwCDM dict, the
 tutorial's luminosity function and min_flux, limit_ngal and sigma_noise as
 functions and tables) the box, k bins, cosmology, n̄, slice means, flux limit,
 σ per slice and the detections of 20,000 test galaxies agree with SIMPLE

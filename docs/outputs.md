@@ -71,15 +71,18 @@ ValueError and write nothing.
 from kmin > 0 to below the fundamental mode 2π/L) give NaN in `k`, P0 and
 P2. `save_power_spectra` writes them as they are.
 
-**The first bin with kmin = 0** (the default) is not empty: it holds only
-the k = 0 mode, so `k[0]` is 0 and P0[0] = V ⟨δ_1⟩⟨δ_2⟩, the product of the
-mean contrasts of the two maps (P2[0] = -2.5 P0[0], since μ = 0 there).
-This bin says nothing about clustering; leave it out. It is not small for
-the galaxy map, whose contrast is taken relative to the expected n̄(z), not
+**The k = 0 mode** is in no bin with the default bins, which start at half
+the bin width (see "Power spectra" in [inputs](inputs.md)). With `kmin: 0` the
+first bin holds it, and if the bin is narrower than the first modes, only
+it: then `k[0]` is 0 and P0[0] = V ⟨δ_1⟩⟨δ_2⟩, the product of the mean
+contrasts of the two maps (P2[0] = -2.5 P0[0], since μ = 0 there). Such a
+bin says nothing about clustering; leave it out. It is not small for the
+galaxy map, whose contrast is taken relative to the expected n̄(z), not
 the measured mean: on simple-jax 7eff61b, config `realspace_unsmoothed`
-(64³ cells, 512 Mpc/h box) with kmin, kmax and nkbin left at their
-defaults (0, 0.393 h/Mpc, 32 bins), seed 1, `n_gal_P0[0]` is 469 (Mpc/h)³.
-This binning is SIMPLE's.
+(all galaxies, real space, no mask, noise or smoothing; 64³ cells, 512
+Mpc/h box) with the bins that were the default then (kmin 0, kmax
+0.393 h/Mpc, 32 bins, SIMPLE's default), seed 1, `n_gal_P0[0]` is
+469 (Mpc/h)³.
 
 ### `run_from_catalog` and `multipoles`
 
@@ -199,9 +202,11 @@ In redshift space the model is linear and the mocks are not: how far the
 two agree, and the factor sinc(k_par Δ) that the model puts on the velocity
 term, is in [Redshift space](rsd.md).
 
-The defaults, if not given: `kmin` 0, `kmax` π min(N_mesh) / max(L) (the
-smallest Nyquist frequency π N/L of the three axes or below it, as in SIMPLE), and `nkbin` such
-that the bins are about as wide as the fundamental mode 2π / min(L).
+The defaults, if not given: bins as wide as the fundamental mode 2π / L of
+a cubic box, with edges at (i + ½) times that, from half of it up to the
+largest edge that is not above the Nyquist frequency. No mode lies on such
+an edge, and the k = 0 mode is in no bin. For a box that is not cubic, and
+for how this differs from SIMPLE, see "Power spectra" in [inputs](inputs.md).
 
 ## `LognormalIntensityMock`
 

@@ -10,7 +10,7 @@
   min_flux mesh, here a random 16^3 mesh instead of the 64^3 one), with the
   same noise.
 
-Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
+Both with the default k bins (fundamental-mode wide, from half of it up to k_N).
 
 * test_simulate_is_run_from_catalog: simulate(seed) gives exactly the maps
   and P(k) of run_from_catalog on run_lognormal_simulation's catalog for
@@ -99,7 +99,7 @@ pytestmark = pytest.mark.fast
 
 SMALL = {"box_size": "np.array([128, 128, 128]) * u.Mpc / cosmo.h", "N_mesh": [16, 16, 16],
          "obs_mask": None, "sigma_noise": "4.25e-12 * u.erg / u.s / u.cm**2 / u.sr / u.AA",
-         "kmin": None, "kmax": None, "nkbin": None}  # SIMPLE's default k bins
+         "kmin": None, "kmax": None, "nkbin": None}  # the default k bins
 
 
 def small_mock(name, simple_interface=False):

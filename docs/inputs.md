@@ -419,9 +419,9 @@ lengths are computed at z_mid and used for the whole box.
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
 | `run_pk` | dict of tracer: bool | none | which power spectra to compute |
-| `kmin` | number in h/Mpc, or 1/length | 0 | the lower edge of the first k bin |
-| `kmax` | number in h/Mpc, or 1/length | π min(N_mesh) / max(box_size) | the upper edge of the last k bin |
-| `nkbin` | integer | (kmax − kmin) / (2π / min(box_size)), rounded | the number of k bins, linear in k |
+| `kmin` | number in h/Mpc, or 1/length | w / 2 (w: below) | the lower edge of the first k bin |
+| `kmax` | number in h/Mpc, or 1/length | kmin + n w, the largest that is not above k_N | the upper edge of the last k bin |
+| `nkbin` | integer | (kmax − kmin) / w, rounded | the number of k bins, linear in k |
 | `dk` | number in h/Mpc, or 1/length | none | deprecated: used only without `nkbin`, as nkbin = floor((kmax − kmin) / dk) − 1, with a `FutureWarning` |
 
 * The tracers in `run_pk` are `intensity`, `n_gal`, `cross` (intensity ×
@@ -432,11 +432,42 @@ lengths are computed at z_mid and used for the whole box.
   Nyquist frequency of the mesh, k_N = π / (cell size), gives a warning:
   the bins above k_N hold only the modes towards the corners of the
   Fourier grid, and the bins above √3 k_N are empty (NaN).
-* The default `kmax` is SIMPLE's. For a cubic box it is the Nyquist
-  frequency k_N = π N / L. For a box that is not cubic, it can be below
-  every axis's Nyquist frequency.
-* The default `nkbin` makes the bins as wide as the fundamental mode
-  2π / min(box_size), as SIMPLE does.
+* **The default bins** have the width w and the edges (i + ½) w for
+  i = 0, 1, 2, ..., up to the largest edge that is not above the Nyquist
+  frequency k_N. For a cubic box of side L with N cells per side, w is the
+  fundamental mode k_F = 2π / L: the bins run from k_F / 2 to
+  (N/2 − ½) k_F for even N, N/2 − 1 of them, and from k_F / 2 to
+  (N/2) k_F = k_N for odd N, (N − 1)/2 of them; bin i holds the modes
+  around (i + 1) k_F. The k = 0 mode is in no bin. No mode lies on an edge:
+  every mode has |k|² / k_F² equal to a whole number, and (i + ½)² =
+  i² + i + ¼ is never one. So round-off cannot move a mode from one bin to
+  the next. These are not SIMPLE's default bins (kmin = 0, edges i k_F,
+  where the modes on the axes lie; see
+  [Differences from SIMPLE](differences_from_simple.md), entry 15). Give
+  `kmin: 0` for SIMPLE's edges.
+* **In a box that is not cubic** the modes have |k|² = K k_0² with whole
+  K, where k_0 = 2π / (D M), D is the cell size and M the least common
+  multiple of the three `N_mesh`. An edge (i + ½) w with w = m k_0 can hold
+  a mode only if m is even (derivation in
+  `simple_jax.power_spectrum.default_bin_width`). The fundamental mode of
+  the shortest side is (M / min(N_mesh)) k_0; w is that if M / min(N_mesh)
+  is odd and one k_0 less if it is even. Examples: 48 × 32 × 40 cells:
+  M = 480, w = 15 k_0, the fundamental mode of the shortest side;
+  64 × 32 × 32 cells: M = 64, the shortest side's fundamental mode is
+  2 k_0, and w = k_0, the fundamental mode of the longest side. The cost
+  of the narrower bins in such a box is fewer modes per bin: the first
+  four default bins of a 64 × 32 × 32 mesh hold 2, 14, 30 and 54 modes of
+  the full Fourier grid (half as many independent ones, since the modes k
+  and −k of a real field are complex conjugates: the first bin is one
+  independent mode), where bins of width 2 k_0 with edges
+  (i + ½) 2 k_0 would hold 28, 112, 212 and 404 (with modes on their
+  edges), and the first four default bins of a cubic box hold 18, 62, 98
+  and 210. Give `kmin`, `kmax` and `nkbin` for wider bins.
+* A given `kmin` that leaves no room for one bin of width w below k_N
+  raises an error, unless `kmax` is given too.
+* If `kmin` is given and `kmax` is not, the default `kmax` is `kmin` + n w
+  with the largest whole n for which it is not above k_N. If `kmax` is
+  given and `nkbin` is not, the bins are only about w wide.
 
 ## Seed, output files and logging
 
