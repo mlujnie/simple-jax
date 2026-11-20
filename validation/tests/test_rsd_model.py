@@ -46,7 +46,27 @@ sinc(k Delta) at this level (found by the independent check of simple-jax
 #130: test_linear_limit passes with that change); the argument of the sinc
 is tested by test_model_uses_the_cell_factor.
 
-Cost: 240 mocks of 32^3 cells, 14 s on a 4-core CPU.
+Three more tests (fix plan PR 5b). The last two do not use the model; the
+first uses it in its main assertion and not in its control:
+
+* test_two_grids: the same setup with 64^3 cells (Delta = 4 Mpc/h, 96
+  mocks) in the same k bins. The mocks of the two grids differ by what the
+  two models with the factor differ, in all 8 bins; and, without any model,
+  they do differ, so one Kaiser formula cannot describe both.
+* test_expected_counts: on one mock, the map painted in redshift space
+  against equation (1) of docs/rsd.md, cell by cell, with the binomial
+  variance of the galaxies that change cell (chi^2 per cell 1.007 for the
+  29,526 cells with a variance of at least 0.1; 1.130 without the term in
+  |s|; the standard deviation of chi^2 per cell is 0.012).
+* test_plane_wave: the catalog stage alone, without the generator. Evenly
+  spread galaxies with the velocity A sin(k x) give a density wave of the
+  amplitude 2 J_1(s_0 k) sinc(k Delta / 2) with s_0 = A (1 + z) / H(z) from
+  astropy, and of the sign of -ds/dx, for two cosmologies and three
+  redshifts (to 6e-5). The velocity is not constant in a cell here, and
+  there is no factor sinc(k Delta).
+
+Cost: 240 mocks of 32^3 cells and 96 of 64^3, 46 s on a 4-core CPU for the
+whole file.
 """
 import numpy as np
 import pytest
@@ -136,6 +156,41 @@ def test_kaiser_formula_alone_fails(results, ell):
     assert np.max(np.abs(d)) > 2, f"{ell}: (mock - Kaiser) / tolerance = {d}"
 
 
+@pytest.mark.parametrize("ell", ["P0", "P2"])
+def test_two_grids(results, tmp_path, ell):
+    # The same box and input P(k) with 64^3 cells (Delta = 4 Mpc/h, 96 mocks,
+    # seeds 1 to 96) and the same k bins: all of their modes are on both
+    # grids. The mocks of the two grids differ, and by what the two models
+    # differ: sinc(k_par Delta) is 0.62 for Delta = 8 Mpc/h and 0.90 for
+    # 4 Mpc/h at k_par = 0.2 h/Mpc. In all 8 bins,
+    #   |(mean_32 - mean_64) - (model_32 - model_64)| < tolerance,
+    # 3 standard errors of the difference of the means plus 1 % of the
+    # 32^3 model's monopole (measured with the P_lin of main 499b0ed: at
+    # most 0.67 of it for P0, 0.56 for P2). Control: the difference of the
+    # means itself is more than 1.5 tolerances in at least one bin (measured:
+    # up to 2.1 for P0, 3.1 for P2), so the mocks are not converged in the cell size, and the Kaiser
+    # formula, the same for both grids, cannot describe both.
+    from simple_jax.mock import IntensityMock
+    from simple_jax.model import Power_Spectrum_Model
+
+    if "fine" not in RESULTS:
+        inputs = dict(setup(tmp_path), N_mesh=[2 * N_CELLS] * 3)
+        mock = IntensityMock(inputs)
+        runs = [mock.run_batch(SEEDS[i:i + 16]) for i in range(0, 96, 16)]
+        np.testing.assert_allclose(runs[0]["k"][0], results["k"], rtol=2e-3)  # the same bins
+        _, P0, P2 = Power_Spectrum_Model(inputs).get_model("n_gal")
+        RESULTS["fine"] = {"model": {"P0": P0, "P2": P2}}
+        for name in ("P0", "P2"):
+            RESULTS["fine"][name] = np.concatenate([np.asarray(run["n_gal_" + name]) for run in runs])
+    coarse, fine = results[ell], RESULTS["fine"][ell]
+    difference = coarse.mean(axis=0) - fine.mean(axis=0)
+    error = np.sqrt(coarse.var(axis=0, ddof=1) / len(coarse) + fine.var(axis=0, ddof=1) / len(fine))
+    tolerance = 3 * error + 0.01 * results["model"]["P0"]
+    model = results["model"][ell] - RESULTS["fine"]["model"][ell]
+    assert np.all(np.abs(difference - model) < tolerance), (difference - model) / tolerance
+    assert np.max(np.abs(difference / tolerance)) > 1.5, difference / tolerance  # control
+
+
 def test_rsd_cell_factor():
     # sinc(k_par Delta) = sin(k_par Delta) / (k_par Delta): 1 at k_par = 0,
     # 0 at the Nyquist frequency pi / Delta, where the generator's velocity
@@ -187,3 +242,157 @@ def test_alias_sums():
         sinc2 = (np.sin(y) / y)**2
         np.testing.assert_allclose(np.sum(sinc2), 1, rtol=0, atol=3e-7)
         np.testing.assert_allclose(np.sum(2 * y / cell * sinc2), np.sin(k * cell) / cell, rtol=1e-5)
+
+
+def generator_catalog(inputs, seed):
+    """The generator's catalog for the mock inputs and seed: positions and
+    velocities (N, 3), the velocity grid (n, n, n, 3) in km/s and aH."""
+    from simple_jax import gaussian_power, lognormal_catalog
+    from simple_jax.mock import IntensityMock
+
+    mock = IntensityMock(inputs)
+    (k, P), f_table, aH, _ = mock.generator_inputs()
+    tables = gaussian_power.gaussian_power_tables(k, P, BIAS)
+    _, x, v, fields = lognormal_catalog.from_tables(tables, (N_CELLS,) * 3, [BOX] * 3, mock.N_gal,
+                                                    seed, f_table, aH)
+    return mock, x, v, np.asarray(fields["velocity"]), aH
+
+
+def test_expected_counts(tmp_path):
+    # Equation (1) of docs/rsd.md on one mock (seed 1 of the setup above, in
+    # which every shift is smaller than a cell): the map painted in redshift
+    # space against its expectation over the galaxies' positions in their
+    # cells, given the generator's counts N and shifts s per cell,
+    #   E[N'_j] = N_j + [(N s)_{j-1} - (N s)_{j+1}] / (2 Delta)
+    #                 + [(N |s|)_{j-1} - 2 (N |s|)_j + (N |s|)_{j+1}] / (2 Delta),
+    # j along the line of sight (periodic). A galaxy of cell i lands in cell
+    # i + 1 or i - 1 with probability p = |s_i| / Delta, independently of
+    # the others, so the count that leaves cell i is binomial and
+    #   Var[N'_j] = sum over i = j - 1, j, j + 1 of the N_i p_i (1 - p_i) that
+    #               concern j (cell j itself, and the neighbour that moves towards j).
+    # chi^2 = sum_j (N'_j - E_j)^2 / Var_j over n cells has the mean n. The
+    # counts that change cell are far from Gaussian (about 0.3 per cell), so
+    # the standard deviation of chi^2 is not sqrt(2 n): a cell with the
+    # variance v contributes (x - mean)^2 / v, whose variance is 2 + 1 / v
+    # for a Poisson x (fourth central moment 3 v^2 + v). So
+    #   sd = sqrt(sum_j (2 + 1 / Var_j)) / n
+    # is taken as the standard deviation of chi^2 / n (an approximation: the
+    # counts are sums of binomials, and neighbouring cells share galaxies),
+    # and only the cells with Var_j >= 0.1 are used, since cells with a tiny
+    # variance would dominate it (found by the independent check of
+    # simple-jax #131). Measured for seeds 1 to 12 at simple-jax 04bb36e:
+    # chi^2 / n from 0.988 to 1.020 (mean 1.007, standard deviation 0.010)
+    # with sd = 0.012 and n = 29,100 to 30,500 of the 32,768 cells.
+    # Over 60 seeds the independent check of #131 measured a standard
+    # deviation of 0.0152, so sd is about a quarter too small. Tolerance:
+    # 5 sd (0.06). Control: without the term in |s| chi^2 / n is 1.10 to
+    # 1.14 for seeds 1 to 12; required: more than 1 + 5 sd (about 1.06).
+    # Measured for seed 1 with the P_lin of main 499b0ed: chi^2 / n = 1.0067
+    # for n = 29,526, sd = 0.0123; without the term in |s| 1.130.
+    # The size of the shift is not tested here (a shift 2 % too large
+    # passes); that is test_plane_wave's job.
+    from astropy.cosmology import Planck18
+
+    inputs = setup(tmp_path)
+    mock, x, v, velocity, aH = generator_catalog(inputs, seed=1)
+    cell = BOX / N_CELLS
+    s = velocity[..., 0].astype(float) / aH  # the shift of each cell along the line of sight, Mpc/h
+    assert np.max(np.abs(s)) < cell
+    # the generator's counts: the galaxies' real-space cells
+    index = np.floor(x.astype(float) / cell).astype(int) % N_CELLS
+    # every galaxy of a cell has the cell's velocity. The exception are the
+    # few galaxies whose float32 position was rounded up onto the cell's upper
+    # edge, which floor() puts in the next cell (1 of 237,347 here): left out
+    same = v[:, 0] == velocity[..., 0][tuple(index.T)]
+    assert np.sum(~same) <= 3
+    x, v, index = x[same], v[same], index[same]
+    N = np.zeros((N_CELLS,) * 3)
+    np.add.at(N, tuple(index.T), 1)
+    # the painted map, as counts: n_gal_mesh is in 1/Mpc^3
+    result = mock.run_from_catalog(x, seed=1, velocity=v)
+    V_cell = (cell / Planck18.h)**3
+    painted = np.asarray(result["n_gal_mesh"], float) * V_cell
+    np.testing.assert_allclose(painted.sum(), N.sum(), rtol=1e-6)
+
+    Ns, Na = N * s, N * np.abs(s)
+    before, after = (lambda a: np.roll(a, 1, axis=0)), (lambda a: np.roll(a, -1, axis=0))  # a_{j-1}, a_{j+1}
+    linear = (before(Ns) - after(Ns)) / (2 * cell)
+    absolute = (before(Na) - 2 * Na + after(Na)) / (2 * cell)
+    # variance: cell j's own leavers, and the neighbours' leavers that move towards j
+    p = np.abs(s) / cell
+    leavers = N * p * (1 - p)
+    variance = leavers + before(leavers * (s > 0)) + after(leavers * (s < 0))
+    ok = variance >= 0.1
+    n = np.sum(ok)
+    sd = np.sqrt(np.sum(2 + 1 / variance[ok])) / n  # of chi^2 / n, see above
+
+    def chi2(expected):  # per cell
+        return np.sum((painted - expected)[ok]**2 / variance[ok]) / n
+
+    assert n > 28000 and sd < 0.015
+    # where nothing can change cell, the painted counts are the generator's
+    np.testing.assert_allclose((painted - N - linear - absolute)[variance == 0], 0, atol=1e-3)
+    assert abs(chi2(N + linear + absolute) - 1) < 5 * sd, (chi2(N + linear + absolute), sd)
+    assert chi2(N + linear) > 1 + 5 * sd, (chi2(N + linear), sd)  # control: without the term in |s|
+
+
+def test_plane_wave():
+    # The catalog stage alone, without the generator: galaxies spread evenly
+    # along the line of sight x with the velocity v_x = A sin(k x), so that
+    # the velocity is not constant in a cell. A galaxy at x moves to
+    # x + s_0 sin(k x), s_0 = A (1 + z) / H(z). For a continuous density the
+    # Fourier coefficient of the moved density at k is the mean of
+    # e^{-i k (x + s_0 sin(k x))} over x, which is -J_1(s_0 k) (the Bessel
+    # function's integral, J_n(a) = mean of e^{i (n t - a sin t)} over t,
+    # with n = -1 and J_{-1} = -J_1), and painting in the nearest cell
+    # multiplies it by the cell's window sinc(k Delta / 2). So the painted
+    # density contrast is -a cos(k x) at the cell centres with
+    #   a = 2 J_1(s_0 k) sinc(k Delta / 2)
+    # (= s_0 k sinc(k Delta / 2) to first order; no sinc(k Delta)), and the
+    # galaxies pile up where the velocity converges. This checks the size,
+    # unit and sign of the shift against astropy's H(z), for two cosmologies
+    # and three redshifts, with A = 30 km/s and k = 2 k_F. Measured a over
+    # the expectation with 16 galaxies per cell along x: 1.00002, 0.99994,
+    # 0.99996; tolerance 2e-4. With 8 per cell the regular spacing of the galaxies gives up to
+    # 5e-4 (found by the independent check of simple-jax #131). A shift that
+    # is 0.5 % too large fails this test; test_expected_counts does not see
+    # 2 %.
+    import astropy.units as u
+    from astropy.cosmology import FlatwCDM, Planck18
+    from scipy.special import j1
+    from simple_jax.mock import IntensityMock
+
+    sub, n, A = 16, 2, 30.0  # galaxies per cell along x, the wave's number of periods in the box, km/s
+    cell, k = BOX / N_CELLS, 2 * np.pi * n / BOX
+    for cosmo, z in [(Planck18, 2.0), (Planck18, 0.5),
+                     (FlatwCDM(H0=80, Om0=0.25, w0=-0.7, Ob0=0.04, Tcmb0=2.7255), 1.0)]:
+        h = cosmo.h
+        inputs = {"cosmology": cosmo, "redshift": z, "single_redshift": True, "RSD": True, "bias": 1.0,
+                  "box_size": np.array([BOX] * 3) * u.Mpc / h, "N_mesh": [N_CELLS] * 3,
+                  "luminosity_function": schechter, "luminosity_unit": 1e42 * u.erg / u.s,
+                  "Lmin": 2e41 * u.erg / u.s, "Lmax": np.inf * u.erg / u.s,
+                  "lambda_restframe": 1215.67 * u.angstrom,
+                  "galaxy_selection": {"intensity": "all", "n_gal": "all"}, "run_pk": {"n_gal": True},
+                  "kmin": np.pi / BOX, "kmax": np.pi * N_CELLS / BOX, "nkbin": 8,
+                  "input_pk_filename": "validation/inputs/example_pk.dat", "n_s": 0.96, "lnAs": 3.0}
+        mock = IntensityMock(inputs)
+        fine = (np.arange(N_CELLS * sub) + 0.5) * cell / sub
+        x = np.stack(np.meshgrid(fine, fine[::sub], fine[::sub], indexing="ij"), -1).reshape(-1, 3)
+        # each of the N_CELLS^2 lines along x is offset by another fraction of
+        # the step, so that the galaxies fill the cells evenly along x
+        line = np.tile(np.arange(N_CELLS**2), N_CELLS * sub)  # index of the line (y, z) of each galaxy
+        x[:, 0] += ((line + 0.5) / N_CELLS**2 - 0.5) * cell / sub
+        v = np.zeros_like(x)
+        v[:, 0] = A * np.sin(k * x[:, 0])
+        result = mock.run_from_catalog(x, np.full(len(x), 1e42), seed=1, velocity=v)
+        counts = np.asarray(result["n_gal_mesh"], float)
+        delta = counts / counts.mean() - 1
+        # delta = -a cos(k x_j) at the centres x_j = (j + 1/2) Delta has the
+        # coefficient -(a / 2) e^{+i k Delta / 2} at the wave number n (the
+        # FFT's phase is e^{-i k j Delta}), so it is turned back by e^{-i k Delta / 2}
+        coefficient = np.fft.fftn(delta)[n, 0, 0] / delta.size * np.exp(-1j * k * cell / 2)
+        a = -2 * coefficient.real
+        s_0 = A * (1 + z) / (cosmo.H(z).value / h)  # Mpc/h, from astropy alone
+        expected = 2 * j1(s_0 * k) * np.sin(k * cell / 2) / (k * cell / 2)
+        assert abs(coefficient.imag) < 1e-4 * expected
+        np.testing.assert_allclose(a, expected, rtol=2e-4)
