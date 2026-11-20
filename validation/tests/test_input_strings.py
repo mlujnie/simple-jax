@@ -235,7 +235,7 @@ def test_astropy_quantity_that_is_python_syntax():
     assert_identical(inputs.evaluate("limit_ngal", "1e-3 / Mpc**3"), u.Quantity(1e-3, u.Mpc**-3), "limit_ngal")
     with pytest.raises(ValueError, match="'Mpcc' is not allowed"):  # parse's reason, if astropy refuses too
         inputs.evaluate("limit_ngal", "1e-3 / Mpcc**3")
-    # only a bare name is tried as a quantity: astropy would read '7 % 2' as 14 percent
+    # only a bare name is tried as a quantity: astropy would read '7 % 2' as 7 percent squared (0.0007)
     with pytest.raises(ValueError, match="'7 % 2' is not allowed"):
         inputs.evaluate("kmin", "7 % 2")
 

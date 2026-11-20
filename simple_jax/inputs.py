@@ -208,7 +208,7 @@ class UnknownName(ValueError):
     """A bare name in an expression (Mpc, input). Only then is the string
     also tried as an astropy quantity ('1e-3 / Mpc**3'); for anything else
     that parse refuses, astropy could read another meaning into Python
-    syntax ('7 % 2' would be 14 percent)."""
+    syntax ('7 % 2' would be 7 percent squared, 0.0007)."""
 
 
 def parse(expression, cosmo=None):
