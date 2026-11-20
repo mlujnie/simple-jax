@@ -201,7 +201,8 @@ what the expansion misses.
 
 How far this was checked (`docs/figures/rsd_abs_shift_term.py`; the first
 case of the figure below with other amplitudes, 8 bins from k_F/2 to k_N,
-P_|s| computed for a Gaussian s on the grid): with the input 0.01 P_lin
+P_|s| computed for a Gaussian s on the grid; run at simple-jax 9c6dc4e,
+before simple-jax #127 changed P_lin by about 1 %): with the input 0.01 P_lin
 (⟨|s|⟩ / Δ = 0.02, 960 mocks) the quadrupole of the mocks is 12, 12, 18 and
 105 % above the model in the four bins above k_N/2 (2.3, 1.6, 1.2 and 3.0
 standard errors); with the fluctuation part added it is within 1.5
