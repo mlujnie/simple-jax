@@ -182,7 +182,10 @@ def assert_simple_units(mock, config, results, filenames):
     for filename in filenames:
         with h5py.File(filename, "r") as h:
             for key, unit in dict(SIMPLE_UNITS, **map_unit).items():
-                if key in h:
+                if key == "n_gal_mesh" and key in h:
+                    # (h/Mpc)^3 = h^3 Mpc^-3, as the number h^3 with all its digits times Mpc-3
+                    assert h[key].attrs["unit"] == f"{mock.astropy_cosmo.h**3} Mpc-3"
+                elif key in h:
                     assert u.Unit(h[key].attrs["unit"]) == unit, key
                     factor = 1 / mock.astropy_cosmo.h if "Position" in key else 1
                     np.testing.assert_allclose(h[key][()], results[key] * factor, rtol=1e-15, err_msg=key)
@@ -418,7 +421,7 @@ def assert_simple_agrees(simple, mock, results):
     simple.pop("seed_lognormal", None)
     assert list(simple.pop("differ")) == []
     np.testing.assert_allclose(simple.pop("mean_intensity"), results["mean_intensity"], rtol=1e-7)
-    n_bar = np.asarray(mock.n_bar())
+    n_bar = np.asarray(mock.n_bar()) * mock.astropy_cosmo.h**3  # in 1/Mpc^3, as SIMPLE's here
     np.testing.assert_allclose(simple.pop("n_gal_per_slice"), n_bar, rtol=1e-7)
     assert sorted(simple) == sorted(key for key in results if key == "k" or key[-3:] in ["_P0", "_P2"])
     for key in simple:

@@ -37,6 +37,7 @@ docs/differences_from_simple.md for the differences from SIMPLE's class.
 """
 from functools import partial
 
+import astropy.units as u
 import h5py
 import jax
 import numpy as np
@@ -161,22 +162,17 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         * c, the cross noise in (Mpc/h)^3: I(z) / <I> of the galaxies that are
           in both maps, divided by n_bar;
         * n_bar, the expected number density of the galaxy map in (h/Mpc)^3,
-          the one the mock divides the n_gal map by;
+          the one the mock divides the n_gal map by (IntensityMock.n_bar);
         * <I>, the mean over the slices of I(z), in self.unit."""
         z, h, selection = self.slice_redshifts(), self.astropy_cosmo.h, self.galaxy_selection
         I = self.mean_intensity_per_slice(selection["intensity"])
         I_mean = jnp.mean(I)
         rho_L, rho_L2 = [self.luminosity_moment(selection["intensity"], m) for m in (1, 2)]
         P_shot = pk_model.intensity_shot_noise_per_slice(I / I_mean, rho_L, rho_L2) * h**3
-        if self.S_lim_mesh is not None:
-            n_bar = self.mesh_n_bar(z)
-        else:
-            n_bar = mean_intensity.mean_per_redshift(z, "n_gal", selection["n_gal"], self.lf,
-                                                     self.cosmo, self.flux_limit(z))
+        n_bar = self.n_bar()  # (h/Mpc)^3
         both = pk_model.common_selection(selection["intensity"], selection["n_gal"])
-        c = jnp.zeros(len(z)) if both is None else \
-            self.mean_intensity_per_slice(both) / I_mean / n_bar * h**3
-        return I / I_mean, P_shot, c, n_bar / h**3, I_mean
+        c = jnp.zeros(len(z)) if both is None else self.mean_intensity_per_slice(both) / I_mean / n_bar
+        return I / I_mean, P_shot, c, n_bar, I_mean
 
     def tracer_model(self, tracer, I_over_mean, P_shot_I, c, n_bar, I_mean):
         """The model of `tracer` on the rfft half grid (signal plus noise, in
@@ -280,12 +276,12 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         cat = self.catalog(position, self.luminosities(self.seed_lognormal, N), jnp.zeros((N, 3)),
                            self.seed_lognormal)
         cells = self.cells(position)
-        I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell)
+        I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell_Mpc3)
         # divided by I_mean before painting, so that no float32 mesh is in SIMPLE's
         # I_nu unit (about 1e-34, near float32's smallest normal number 1.2e-38;
         # see "Precision" in the docstring of simple_jax.mock)
         I = painting.paint(cells, self.selected(cat, "intensity") * I / I_mean, self.N_mesh)
-        n_gal = self.galaxy_map(cat, cells) / self.astropy_cosmo.h**3  # in (h/Mpc)^3, as n_bar
+        n_gal = self.galaxy_map(cat, cells)  # in (h/Mpc)^3, as n_bar
         W, W_g = self.windows()
         n_slices, n_perp = self.N_mesh[0], self.N_mesh[1] * self.N_mesh[2]
         P = {"intensity": 0.0, "n_gal": 0.0, "cross": 0.0}
@@ -331,8 +327,10 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         maps are divided by their mean, so the unit of the intensity is the
         mean intensity <I>, written as a number times self.unit)."""
         I = I_mean.to(I_mean)  # SIMPLE's mean_intensity: 1 in a unit of <I>
-        unit = {"intensity": I**2 * self.Mpch**3, "cross": I * self.Mpch**3,
-                "n_gal": self.Mpch**3}[tracer.replace("sky_subtracted_", "")]
+        # Mpc/h written as a number times Mpc, which astropy reads back (not self.Mpch's name)
+        Mpch = u.Unit(u.Mpc / self.astropy_cosmo.h)
+        unit = {"intensity": I**2 * Mpch**3, "cross": I * Mpch**3,
+                "n_gal": Mpch**3}[tracer.replace("sky_subtracted_", "")]
         with h5py.File(self.out_filename, "a") as f:
             if tracer in f:
                 del f[tracer]
@@ -340,7 +338,7 @@ class Power_Spectrum_Model(LognormalIntensityMock):
                                ("P_shot", P_shot), ("S_bar", S_bar), ("n_modes", n_modes)]:
                 f[f"{tracer}/{key}"] = value
                 if key != "n_modes":
-                    f[f"{tracer}/{key}"].attrs["unit"] = str(1 / self.Mpch if key == "k_bins" else unit)
+                    f[f"{tracer}/{key}"].attrs["unit"] = str(1 / Mpch if key == "k_bins" else unit)
 
     def get_intensity_model(self, sky_subtraction=False, return_3d=False):
         """get_model of the intensity, or with sky_subtraction of the sky-subtracted intensity."""

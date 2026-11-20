@@ -346,7 +346,7 @@ def test_model_class_means(setup):
     I_over_mean, _, _, n_bar, I_mean = model.slice_inputs()
     h = model.astropy_cosmo.h
     I = model.mean_intensity_per_redshift_mesh[:, 0, 0].to_value(model.unit)
-    n = model.mean_ngal_per_redshift_mesh[:, 0, 0].to_value(u.Mpc**-3) / h**3  # (h/Mpc)^3
+    n = model.mean_ngal_per_redshift_mesh[:, 0, 0].to_value(u.Mpc**-3) / h**3  # (h/Mpc)^3, converted here by hand
     np.testing.assert_allclose(I, np.asarray(I_over_mean * I_mean), rtol=1e-12)
     np.testing.assert_allclose(n, np.asarray(n_bar), rtol=1e-12)
     np.testing.assert_allclose(model.mean_intensity.to_value(model.unit), float(I_mean), rtol=1e-12)

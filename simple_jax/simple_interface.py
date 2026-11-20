@@ -169,7 +169,7 @@ class LognormalIntensityMock:
                 raise ValueError(f"the P(k) of {', '.join(tracers)} need {paint}() first")
         I, noise = [self.in_mean_intensity(mesh) if needs_I else None
                     for mesh in (self.intensity_mesh, self.noise_mesh)]
-        n_gal = None if self.n_gal_mesh is None else self.n_gal_mesh.to_value(u.Mpc**-3)
+        n_gal = None if self.n_gal_mesh is None else self.n_gal_mesh.to_value(self.mock.Mpch**-3)
         return [np.zeros(self.mock.N_mesh) if mesh is None else mesh for mesh in [I, n_gal, noise]]
 
     @property
@@ -312,7 +312,7 @@ class LognormalIntensityMock:
         and return it."""
         position = position or ("RSD_Position" if self.mock.RSD else "Position")
         cat = self.mock.padded(self.cat, [position, "detected"])
-        self.n_gal_mesh = np.asarray(self.mock.galaxy_map(cat, self.mock.cells(cat[position]))) * u.Mpc**-3
+        self.n_gal_mesh = np.asarray(self.mock.galaxy_map(cat, self.mock.cells(cat[position]))) * self.mock.Mpch**-3
         return self.n_gal_mesh
 
     def get_intensity_noise_cube(self):
@@ -519,7 +519,7 @@ class LognormalIntensityMock:
 
     @property
     def voxel_volume(self):
-        """The volume of a cell, in (Mpc/h)^3 (V_cell is the same in Mpc^3)."""
+        """The volume of a cell, in (Mpc/h)^3 (the mock's V_cell with its unit)."""
         L = self.voxel_length
         return L[0] * L[1] * L[2]
 
@@ -577,13 +577,13 @@ class LognormalIntensityMock:
     # the means
     @property
     def n_bar_gal_mesh(self):
-        """The mean of the n_gal mesh in 1/Mpc^3 (None without it)."""
-        return None if self.n_gal_mesh is None else np.mean(self.n_gal_mesh).to(u.Mpc**-3)
+        """The mean of the n_gal mesh in (h/Mpc)^3 (None without it)."""
+        return None if self.n_gal_mesh is None else np.mean(self.n_gal_mesh).to(self.mock.Mpch**-3)
 
     @property
     def n_gal_detected(self):
-        """The number density of the detected galaxies in the catalog, in 1/Mpc^3."""
-        return (self.N_gal_detected / self.mock.box_volume).to(u.Mpc**-3)
+        """The number density of the detected galaxies in the catalog, in (h/Mpc)^3."""
+        return (self.N_gal_detected / self.mock.box_volume).to(self.mock.Mpch**-3)
 
     def intensity_per_luminosity_density(self, redshifts):
         """The map (self.mock.unit) that a luminosity density of 1 erg/s/Mpc^3 gives at redshifts z."""
@@ -602,7 +602,7 @@ class LognormalIntensityMock:
     def mean_intensity_per_redshift(self, redshifts, galaxy_selection="all", tracer="intensity",
                                     use_mesh_means=True):
         """The expected mean intensity I(z) (tracer 'intensity', in self.mock.unit) or
-        n_bar(z) ('n_gal', in 1/Mpc^3) of the selection at `redshifts`. With a
+        n_bar(z) ('n_gal', in (h/Mpc)^3) of the selection at `redshifts`. With a
         min_flux mesh it is the measured mean of each slice of the painted mesh
         if use_mesh_means, else the expected one from the mesh and p(r) (as
         step 4), and `redshifts` must be the slice redshifts."""
@@ -625,12 +625,13 @@ class LognormalIntensityMock:
             rho_L = mean * self.mock.lf["unit"]  # erg/s/Mpc^3 (for the intensity)
         elif tracer == "n_gal":
             mean = mean_intensity.mean_per_redshift(z, "n_gal", galaxy_selection, self.mock.lf, self.mock.cosmo,
-                                                    self.mock.flux_limit(z))
+                                                    self.mock.flux_limit(z))  # 1/Mpc^3
         else:
             rho_L = mean_intensity.luminosity_density(z, galaxy_selection, self.mock.lf, self.mock.cosmo,
                                                       self.mock.flux_limit(z))
         if tracer == "n_gal":
-            return np.asarray(mean) * u.Mpc**-3
+            # the luminosity function gives it in 1/Mpc^3; n in (h/Mpc)^3 = n in 1/Mpc^3 / h^3
+            return np.asarray(mean) / self.mock.astropy_cosmo.h**3 * self.mock.Mpch**-3
         return np.asarray(self.mock.intensity(rho_L, z, 1.0)) * self.mock.unit  # the intensity of rho_L in 1 Mpc^3
 
     @property

@@ -32,7 +32,7 @@ Jy/sr for an I_ν map and μK for a T_b map ([Units](units.md)).
 | `<tracer>_P2` | (nkbin,) | float64 | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal); u_I = Ī | quadrupole of the tracer's power spectrum in each k bin |
 | `intensity_mesh` | N_mesh | float32 | Ī = `mean_intensity` | line intensity of the galaxies in each cell, smoothed, without noise, divided by Ī |
 | `noise_mesh` | N_mesh, or () without `sigma_noise` | float32 | Ī = `mean_intensity` | pixel noise of each cell divided by Ī (0 without `sigma_noise`) |
-| `n_gal_mesh` | N_mesh | float32 | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map in each cell |
+| `n_gal_mesh` | N_mesh | float32 | (h/Mpc)³ | number density of the galaxies of the galaxy map in each cell: their number in the cell over the cell volume `mock.V_cell` in (Mpc/h)³. Times h³ it is in Mpc⁻³ ([Units](units.md), "Where h is") |
 | `mean_intensity` | () | float64 | map unit | mean intensity Ī that the intensity and noise maps are in units of (below): the mean over the slices along the line of sight, not I(z_mid) ([Conventions](conventions.md)) |
 | `N_galaxies` | () | int64 | none | number of galaxies the generator made |
 

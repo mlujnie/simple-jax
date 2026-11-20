@@ -260,7 +260,7 @@ units, each with a first axis of one row per seed:
 
 The intensity and noise maps are in units of `mean_intensity`, which is in
 the map unit `mock.unit` (erg/s/cm²/arcsec²/Å for I_λ, Jy/sr for I_ν, μK
-for T_b), and n_gal is in 1/Mpc³; [Outputs](outputs.md)
+for T_b), and n_gal is in (h/Mpc)³; [Outputs](outputs.md)
 has every key with its shape and unit. Most numpy functions accept JAX
 arrays, and `np.asarray` turns one into a numpy array. A JAX array cannot
 be changed in place (`P0[0] = 1` raises a `TypeError`), so convert it

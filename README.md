@@ -114,7 +114,7 @@ per seed (`np.asarray` turns one into a numpy array):
 | `<tracer>_P0`, `<tracer>_P2` | (seeds, nkbin) | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal) | monopole and quadrupole of the power spectrum, with u_I = Ī = `mean_intensity` |
 | `intensity_mesh` | (seeds, *N_mesh) | Ī = `mean_intensity` | line intensity in each cell divided by Ī, smoothed, without noise |
 | `noise_mesh` | (seeds, *N_mesh) | Ī = `mean_intensity` | pixel noise in each cell divided by Ī; (seeds,) of zeros without `sigma_noise` |
-| `n_gal_mesh` | (seeds, *N_mesh) | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map |
+| `n_gal_mesh` | (seeds, *N_mesh) | (h/Mpc)³ | number density of the galaxies of the galaxy map |
 | `mean_intensity` | (seeds,) | map unit | mean intensity Ī that the maps are in units of (expected from the luminosity function; see Outputs). `intensity_mesh` times `mean_intensity` is the map in the map unit |
 | `N_galaxies` | (seeds,) | | number of galaxies drawn |
 
