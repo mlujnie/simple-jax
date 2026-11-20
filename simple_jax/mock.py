@@ -73,8 +73,9 @@ unless its N needs a new size. The other steps take catalogs of any number
 of rows. simulate cannot wait for N, which JAX must know before it runs: its
 catalog (draw_catalog) has a fixed number of rows, by default
 lognormal_catalog.catalog_rows(N_gal) (a margin above N_gal that is too
-small in some setups), and the maps and P(k) are NaN if N is larger;
-run_batch then runs again with enough rows.
+small in some setups). If N is larger, simulate raises an error op by op
+and, compiled, returns NaN maps and P(k); run_batch then runs again with
+enough rows.
 
 The mean intensity I(z) of a slice is the intensity that the luminosity
 density rho_L(z) of the selected galaxies gives, i.e. a galaxy's painting
@@ -748,9 +749,18 @@ class IntensityMock:
         sigma_noise), n_gal_mesh (1/Mpc^3), mean_intensity (self.unit), k
         (nkbin bin means, h/Mpc), <tracer>_P0 and <tracer>_P2 ((Mpc/h)^3)
         for each tracer in run_pk, and N_galaxies = N. If N is larger than
-        the rows (galaxies dropped, see catalog_rows), every key but
-        N_galaxies is NaN."""
+        the rows (galaxies dropped, see catalog_rows): op by op, where N is
+        a number, a ValueError that says how many rows the seed needs;
+        compiled (jax.jit, jax.vmap), where an error cannot depend on a
+        value, every key but N_galaxies is NaN, so check N_galaxies or the
+        NaN before you average such mocks (run_batch does, and runs again)."""
         cat, N = self.draw_catalog(seed, rows)
+        rows = len(cat["real"])
+        if not isinstance(N, jax.core.Tracer) and int(N) > rows:  # op by op: N is a number
+            raise ValueError(
+                f"seed {seed} draws {int(N)} galaxies, more than the {rows} rows of the padded catalog, so "
+                f"galaxies would be dropped. Call simulate({seed}, rows={catalog.padded_size(int(N))}), or use "
+                "run_batch, which runs again with enough rows.")
         _, maps, P = self.padded_run(cat, seed)
         results = {key: jnp.where(N <= len(cat["real"]), value, jnp.nan) for key, value in (maps | P).items()}
         return results | {"N_galaxies": N}

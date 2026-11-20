@@ -60,12 +60,35 @@ redshift-space position.
 
 **A catalog that did not fit.** JAX needs the number of catalog rows before
 it runs, so `simulate` makes room for a number of galaxies a little above
-the expected number. If the generator makes more, every key of that mock
-except `N_galaxies` is NaN (`k` and `mean_intensity` too), and
-`N_galaxies` is larger than the rows. `run_batch` notices this and runs
-the batch again with enough rows; `simulate` does not. The saving
-functions of `simple_jax.files` refuse such a mock: they raise a
-ValueError and write nothing.
+the expected number. If the generator makes more:
+
+* `run_batch` notices it and runs the batch again with enough rows;
+* `simulate(seed)` called directly (not compiled) raises a `ValueError`
+  that gives the number of rows the seed needs, for
+  `simulate(seed, rows=...)`;
+* a compiled `simulate` (`jax.jit(mock.simulate)`, or under `jax.vmap`)
+  cannot raise an error that depends on a value, so every key of that mock
+  except `N_galaxies` is NaN (`k` and `mean_intensity` too), and
+  `N_galaxies` is larger than the rows. The saving functions of
+  `simple_jax.files` refuse such a mock: they raise a ValueError and write
+  nothing.
+
+Do not average your own `jax.jit(mock.simulate)` results with
+`numpy.nanmean` or by leaving out the NaN mocks: the mocks that did not fit
+are those with the most galaxies, the most clustered ones, so the mean of
+the others is biased low. Run those seeds again with more rows, as
+`run_batch` does:
+
+```python
+import jax
+from simple_jax import catalog, lognormal_catalog
+
+simulate = jax.jit(mock.simulate, static_argnums=1)  # rows is a fixed number for JAX
+rows = lognormal_catalog.catalog_rows(mock.N_gal)     # the default number of rows
+results = simulate(seed, rows)
+if int(results["N_galaxies"]) > rows:                 # the catalog did not fit
+    results = simulate(seed, catalog.padded_size(int(results["N_galaxies"])))
+```
 
 **Empty k bins** (no Fourier mode in the bin, for example a first bin
 from kmin > 0 to below the fundamental mode 2π/L) give NaN in `k`, P0 and

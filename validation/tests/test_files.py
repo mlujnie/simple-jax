@@ -336,12 +336,14 @@ def test_nan_is_refused(tmp_path):
 
 
 def test_compiled_overflow_is_refused(tmp_path):
-    """simulate with fewer catalog rows than galaxies returns NaN maps and
+    """A compiled simulate with fewer catalog rows than galaxies returns NaN maps and
     P(k) (test_batch.py::test_too_many_galaxies), which are not saved."""
     files = pytest.importorskip("simple_jax.files")
     from validation.tests.test_batch import small_mock
     mock = small_mock("rsd")  # about 56,000 galaxies
-    results = {key: np.asarray(value) for key, value in mock.simulate(3, rows=1024).items()}
+    import jax
+    results = {key: np.asarray(value)
+               for key, value in jax.jit(mock.simulate, static_argnums=1)(3, 1024).items()}
     assert int(results["N_galaxies"]) > 1024 and np.isnan(results["intensity_mesh"]).all()
     with pytest.raises(ValueError, match="NaN"):
         files.save_to_file(mock, results, tmp_path / "mock.h5")
