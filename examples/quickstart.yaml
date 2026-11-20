@@ -11,8 +11,9 @@
 # "6 * u.arcsec", is evaluated with numpy as np, astropy.units as u,
 # astropy.constants as const and the cosmology below as cosmo. Quantities
 # need their unit. A file name is relative to the folder Python runs in
-# (quickstart_yaml.py makes it relative to examples/). Unknown or misspelled
-# keys are ignored without a warning.
+# (quickstart_yaml.py makes it relative to examples/). An unknown or
+# misspelled key raises an error (SIMPLE ignores it), and a switch must be
+# True or False, without quotes.
 
 # ---- Cosmology and the input matter power spectrum ----
 

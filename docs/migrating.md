@@ -279,7 +279,12 @@ in the same Python session, which is slow on many GPUs; give it
 ### What is not there
 
 * `calc_pk_lognormal` is ignored: lognormal_galaxies' own P(k) of the
-  galaxies is not computed.
+  galaxies is not computed. `calc_pk_lognormal: True` and `verbose: True`
+  give a warning that says so.
+* An input key that simple-jax does not know raises an error that names it
+  and the closest known key, and so does a switch such as `RSD` that is not
+  True or False. SIMPLE ignores an unknown key and takes `RSD: 'no'` as
+  True ([Differences from SIMPLE](differences_from_simple.md), entry 16).
 * SIMPLE's Fourier grids and the helpers that use them (`kspec`, `muspec`,
   `k_par`, `k_perp`, `get_sky_background`, the prepared meshes
   `prepared_*_ft`, `bin_scipy`, ...) are made inside the compiled steps and
