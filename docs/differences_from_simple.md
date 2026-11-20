@@ -638,6 +638,10 @@ re-opened for this page.
     way the line is given; `sigma_beam` without `do_angular_smooth`;
     `limit_ngal` with `min_flux`; `nu_restframe` with `lambda_restframe`;
     `selection_function` without a `min_flux` mesh.
+  A saved mock file is not checked in this way: SIMPLE's `save_to_file`
+  also writes attributes of its class that are not inputs, so
+  `simple_jax.files.from_file` keeps the known input keys of the file and
+  drops the rest, the three dropped keys included.
 * **Why.** A misspelled key silently gave the default: in the audit of
   simple-jax c48cfd5, `sigma_nosie` gave a mock without noise, `min_flx`
   one without a flux limit, `Rsd: True` a real-space mock,

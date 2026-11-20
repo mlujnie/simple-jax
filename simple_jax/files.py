@@ -65,6 +65,7 @@ import numpy as np
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
+from simple_jax.inputs import KNOWN_KEYS
 from simple_jax.mock import FLUX_UNIT, TRACERS
 from simple_jax.simple_interface import LognormalIntensityMock
 
@@ -213,6 +214,12 @@ def from_file(filename, catalog_filename=None):
                 d[key] = item[()]
             elif key not in MESHES + ["mean_intensity"] and "unit" in item.attrs:
                 d[key] = read_quantity(item)  # box_size, a min_flux or sigma_noise mesh
+        # SIMPLE's save_to_file also writes the attributes of its class that are
+        # not inputs (the cell size, the output subfolder, ...), and its class
+        # ignores them when the file is loaded. Here an unknown key raises
+        # (simple_jax.inputs), so only the inputs are kept (without the keys
+        # that simple-jax dropped, such as verbose, which do nothing)
+        d = {key: value for key, value in d.items() if key in KNOWN_KEYS}
         mock = LognormalIntensityMock(d)
         unit = units(mock)
         results = {key: read_quantity(f[key]).to_value(unit[key])

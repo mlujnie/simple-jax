@@ -38,6 +38,12 @@ nothing is drawn except the detections with a detection probability (seed 7).
   empty k bin (NaN k and P(k)) is saved and read back as NaN.
 * test_compiled_overflow_is_refused (JAX, runs in CI): the NaN maps and
   P(k) of simulate with fewer catalog rows than galaxies are not saved.
+* test_other_attributes_are_not_inputs (JAX, runs in CI): a file that also
+  holds what SIMPLE's save_to_file writes besides the inputs (attributes of
+  its class such as space, a dataset with a unit such as k_Nyquist, and
+  verbose: True) loads without an error or a warning and gives the same
+  mock; without the filter in from_file the unknown keys raise
+  (simple_jax.inputs, fix plan PR 6a).
 * test_simple_reads_jax_file and test_jax_reads_simple_file: SIMPLE loads a
   file of simple_jax.files, and simple_jax.files loads a file of SIMPLE's
   save_to_file. SIMPLE runs in the Python named by SIMPLE_PYTHON
@@ -407,6 +413,25 @@ def assert_simple_agrees(simple, mock, results):
     assert sorted(simple) == sorted(key for key in results if key == "k" or key[-3:] in ["_P0", "_P2"])
     for key in simple:
         assert_close(simple[key], results[key], MESH_RTOL, key)
+
+
+def test_other_attributes_are_not_inputs(tmp_path):
+    import warnings
+    files = pytest.importorskip("simple_jax.files")
+    lim, results = jax_run(RUNS[0])
+    files.save_to_file(lim, results, tmp_path / "mock.h5")
+    with h5py.File(tmp_path / "mock.h5", "a") as f:  # as SIMPLE's save_to_file (simple/simple.py, 25add5b)
+        f.attrs.update({"space": "realspace", "voxel_volume": "512.0 Mpc3", "N_gal": 20000, "verbose": True})
+        f["k_Nyquist"] = np.full(3, np.pi / 8.0)
+        f["k_Nyquist"].attrs["unit"] = "1 / Mpc"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        new, loaded = files.from_file(tmp_path / "mock.h5")
+    # the inputs come back, but for the keys simple-jax dropped (verbose, calc_pk_lognormal)
+    dropped = pytest.importorskip("simple_jax.inputs").DROPPED_KEYS
+    assert sorted(new.mock.input_dict) == sorted(key for key in lim.mock.input_dict if key not in dropped)
+    assert "verbose" in lim.mock.input_dict and "space" not in new.mock.input_dict
+    np.testing.assert_array_equal(loaded["intensity_mesh"], results["intensity_mesh"])
 
 
 @pytest.mark.parametrize("name", RUNS)
