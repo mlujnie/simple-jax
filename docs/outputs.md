@@ -76,8 +76,15 @@ the expected number. If the generator makes more:
 Do not average your own `jax.jit(mock.simulate)` results with
 `numpy.nanmean` or by leaving out the NaN mocks: the mocks that did not fit
 are those with the most galaxies, the most clustered ones, so the mean of
-the others is biased low. Run those seeds again with more rows, as
-`run_batch` does:
+the others is biased low (measured in one setup, by the independent check
+of PR 137 at simple-jax 8758b27, JAX 0.12.0.1: n_gal and intensity, 5 ×
+the linear P(k) of `rsd_full`, bias 2, 200 Mpc/h box, 64³ cells, z = 2.22,
+real space, no mask, smoothing, noise or flux limit, default k bins, seeds
+1-40, of which 7 did not fit in the default rows. Without those 7 the mean
+number of galaxies is 1.04 % lower and the mean P0 of n_gal, intensity
+and cross 14 % to 38 % lower over the 31 bins; project files
+`pr-checks/simple-jax-pr137/clustered_setup_8758b27.log`; not derived). Run those
+seeds again with more rows, as `run_batch` does:
 
 ```python
 import jax
