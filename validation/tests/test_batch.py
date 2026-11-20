@@ -199,7 +199,10 @@ def test_steps_under_one_jit(name):
     mesh, I_mean = intensity_mesh(3)
     simulated = jax.jit(mock.simulate)(3)
     np.testing.assert_array_equal(mesh, simulated["intensity_mesh"])
-    np.testing.assert_array_equal(I_mean, simulated["mean_intensity"])
+    # the mean intensity is a float64 that the two compiled functions may round differently in the
+    # last bit (seen with JAX 0.12.0.1 on an x86-64 CPU for "rsd": 1.5e-16), which does not change
+    # the float32 mean that the mesh is divided by (the meshes above are equal bit for bit)
+    np.testing.assert_allclose(I_mean, simulated["mean_intensity"], rtol=1e-15, atol=0)
 
 
 # The compiled path, PR B (test plan B1-B4): jax.jit(simulate) and run_batch
