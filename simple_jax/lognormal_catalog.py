@@ -165,7 +165,8 @@ def catalog_rows(N_gal):
     64^3 cells, N was above the rows in 4 of 20 seeds (up to 11 % above
     N_gal). So these rows are only a first guess: if N is
     larger, galaxies, from_tables and mock.run_batch draw again with
-    padded_size(N) rows, and mock.simulate gives NaN."""
+    padded_size(N) rows, and mock.simulate raises an error op by op and
+    gives NaN compiled."""
     return padded_size(int(1.01 * N_gal + 10 * np.sqrt(N_gal)) + 1)
 
 
