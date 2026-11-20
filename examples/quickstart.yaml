@@ -7,10 +7,11 @@
 # file explains the ones used here, and says for each whether it is
 # required or what its default is.
 #
-# How values are read (as in SIMPLE): a value written as Python, such as
-# "6 * u.arcsec", is evaluated with numpy as np, astropy.units as u,
-# astropy.constants as const and the cosmology below as cosmo. Quantities
-# need their unit. A file name is relative to the folder Python runs in
+# How values are read: a value written as Python, such as "6 * u.arcsec",
+# is an expression of numbers, + - * / **, np.array([...]), np.inf, np.pi,
+# astropy's units (u.) and constants (const.) and cosmo.h, the h of the
+# cosmology below. It is read without Python's eval (SIMPLE uses eval), so
+# anything else in it raises an error. Quantities need their unit. A file name is relative to the folder Python runs in
 # (quickstart_yaml.py makes it relative to examples/). An unknown or
 # misspelled key raises an error (SIMPLE ignores it), and a switch must be
 # True or False, without quotes.

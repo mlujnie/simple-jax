@@ -42,7 +42,8 @@ import h5py
 import numpy as np
 
 from simple_jax import catalog, gaussian_power, linear_power, lognormal_catalog, mean_intensity, tools
-from simple_jax.mock import FLUX_UNIT, GALAXY_TRACERS, TRACERS, IntensityMock, evaluate
+from simple_jax import inputs
+from simple_jax.mock import FLUX_UNIT, GALAXY_TRACERS, TRACERS, IntensityMock
 
 import jax.numpy as jnp  # noqa: E402 (after simple_jax, which sets float64)
 
@@ -76,6 +77,11 @@ class LognormalIntensityMock:
         self.out_dir = input_dict.get("out_dir", "./data")
         self.outfile_prefix = input_dict.get("outfile_prefix", "example")
         self.seed_lognormal = input_dict.get("seed_lognormal")
+        if isinstance(self.seed_lognormal, str):  # a YAML string: 'None' (as in SIMPLE's test file) or '7'
+            seed = inputs.evaluate("seed_lognormal", self.seed_lognormal)
+            if seed is not None and (isinstance(seed, bool) or not np.isscalar(seed) or seed != int(seed)):
+                raise ValueError(f"seed_lognormal = {self.seed_lognormal!r} must be a whole number or None")
+            self.seed_lognormal = None if seed is None else int(seed)
         if self.seed_lognormal is None:
             self.seed_lognormal = np.random.randint(2**32 - 1)
         self.mock = IntensityMock(dict(input_dict, seed_lognormal=self.seed_lognormal,
@@ -308,8 +314,9 @@ class LognormalIntensityMock:
     @classmethod
     def from_file(cls, filename, catalog_filename=None):
         """The mock of a file of save_to_file or of SIMPLE's save_to_file, with
-        its meshes, and its catalog from catalog_filename if given. Only load
-        files you trust: text attributes are evaluated with eval, as in SIMPLE."""
+        its meshes, and its catalog from catalog_filename if given. Text
+        attributes are read as numbers, quantities or file names, never as
+        Python expressions (SIMPLE reads them with eval)."""
         from simple_jax import files
 
         lim, results = files.from_file(filename, catalog_filename)
@@ -455,7 +462,7 @@ class LognormalIntensityMock:
 
     def _convert_input_dictionary(self, data):
         """The string values of `data` evaluated, as in __init__ (in place, and returned)."""
-        data.update({key: evaluate(value, self.mock.astropy_cosmo) for key, value in data.items()})
+        data.update({key: inputs.evaluate(key, value, self.mock.astropy_cosmo) for key, value in data.items()})
         return data
 
     # the box
