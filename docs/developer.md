@@ -21,6 +21,7 @@ for changes.
       prepare.py         sky subtraction, noise, slice means and mask applied to the meshes, as SIMPLE's _get_prepared_intensity_mesh and _get_prepared_n_gal_mesh
       pk_model.py        the power spectrum model (signal and noise) as pure functions, as in SIMPLE's Power_Spectrum_Model
       model.py           Power_Spectrum_Model, used as SIMPLE's class of that name, on top of pk_model.py
+      inputs.py          checks of the input dictionary: unknown keys, switches that are not booleans, keys that are given but not used
       mock.py            IntensityMock: the pure, jittable pipeline from the seed (or a catalog) to the power spectra, with simulate() and run_batch()
       simple_interface.py  LognormalIntensityMock, used as SIMPLE's class of that name on top of IntensityMock: the step methods, run() and the files
       files.py           save and load the mock, its meshes, catalog and P(k) in SIMPLE's file formats

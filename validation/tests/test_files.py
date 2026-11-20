@@ -38,6 +38,17 @@ nothing is drawn except the detections with a detection probability (seed 7).
   empty k bin (NaN k and P(k)) is saved and read back as NaN.
 * test_compiled_overflow_is_refused (JAX, runs in CI): the NaN maps and
   P(k) of simulate with fewer catalog rows than galaxies are not saved.
+* test_other_attributes_are_not_inputs (JAX, runs in CI): a file that also
+  holds what SIMPLE's save_to_file writes besides the inputs (attributes of
+  its class such as space, a dataset with a unit such as k_Nyquist, and
+  verbose: True) loads without an error or a warning and gives the same
+  mock; without the filter in from_file the unknown keys raise
+  (simple_jax.inputs, fix plan PR 6a).
+* test_loading_a_file_does_not_warn (JAX, runs in CI): a file that holds
+  limit_ngal and the min_flux computed from it, and one with SIMPLE's
+  nu_restframe attribute next to lambda_restframe (a stand-in), load
+  without the warning "given but not used", which the same keys give
+  when the user gives them.
 * test_simple_reads_jax_file and test_jax_reads_simple_file: SIMPLE loads a
   file of simple_jax.files, and simple_jax.files loads a file of SIMPLE's
   save_to_file. SIMPLE runs in the Python named by SIMPLE_PYTHON
@@ -469,6 +480,54 @@ def assert_simple_agrees(simple, mock, results):
     assert sorted(simple) == sorted(key for key in results if key == "k" or key[-3:] in ["_P0", "_P2"])
     for key in simple:
         assert_close(simple[key], results[key], MESH_RTOL, key)
+
+
+def test_other_attributes_are_not_inputs(tmp_path):
+    import warnings
+    files = pytest.importorskip("simple_jax.files")
+    lim, results = jax_run(RUNS[0])
+    files.save_to_file(lim, results, tmp_path / "mock.h5")
+    with h5py.File(tmp_path / "mock.h5", "a") as f:  # as SIMPLE's save_to_file (simple/simple.py, 25add5b)
+        f.attrs.update({"space": "realspace", "voxel_volume": "512.0 Mpc3", "N_gal": 20000, "verbose": True})
+        f["k_Nyquist"] = np.full(3, np.pi / 8.0)
+        f["k_Nyquist"].attrs["unit"] = "1 / Mpc"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        new, loaded = files.from_file(tmp_path / "mock.h5")
+    # the inputs come back, but for the keys simple-jax dropped (verbose, calc_pk_lognormal)
+    dropped = pytest.importorskip("simple_jax.inputs").DROPPED_KEYS
+    assert sorted(new.mock.input_dict) == sorted(key for key in lim.mock.input_dict if key not in dropped)
+    assert "verbose" in lim.mock.input_dict and "space" not in new.mock.input_dict
+    np.testing.assert_array_equal(loaded["intensity_mesh"], results["intensity_mesh"])
+
+
+def test_loading_a_file_does_not_warn(tmp_path):
+    # A file holds values that the saved mock derived next to the inputs they
+    # came from, which as inputs would warn "given but not used": the min_flux
+    # computed from limit_ngal (simple-jax's and SIMPLE's files), and in
+    # SIMPLE's files nu_restframe = c / lambda_restframe (simple/simple.py
+    # 25add5b sets self.nu_restframe for a brightness temperature; read, not
+    # run; here added to a simple-jax file). Loading either must not warn.
+    import warnings
+    import astropy.constants as const
+    files = pytest.importorskip("simple_jax.files")
+    for name, extra in [("detected_limit_ngal", {}),
+                        (RUNS[0], {"nu_restframe": str((const.c / (1215.67 * u.angstrom)).to(u.Hz))})]:
+        lim, results = jax_run(name)
+        files.save_to_file(lim, results, tmp_path / "mock.h5")
+        with h5py.File(tmp_path / "mock.h5", "a") as f:
+            f.attrs.update(extra)
+            both = ["limit_ngal", "min_flux"] if not extra else ["lambda_restframe", "nu_restframe"]
+            assert all(key in f.attrs or key in f for key in both)  # the file holds both keys
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            new, loaded = files.from_file(tmp_path / "mock.h5")
+        assert new.mock.lambda_0 == pytest.approx(lim.mock.lambda_0, rel=1e-6)  # the line is still lambda_restframe's
+        np.testing.assert_array_equal(loaded["intensity_mesh"], results["intensity_mesh"])
+    # the same inputs given by the user do warn
+    with pytest.warns(UserWarning, match="the input 'limit_ngal' is given but not used"):
+        pytest.importorskip("simple_jax.simple_interface").LognormalIntensityMock(dict(
+            lim.mock.input_dict, limit_ngal=1e-4 / u.Mpc**3, min_flux=3e-17 * u.erg / u.s / u.cm**2))
 
 
 @pytest.mark.parametrize("name", RUNS)

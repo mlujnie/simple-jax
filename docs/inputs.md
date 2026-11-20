@@ -72,8 +72,35 @@ The rules, the same as in SIMPLE except where a rule says otherwise:
   `out_dir` and `outfile_prefix` are never evaluated (SIMPLE evaluates
   them too).
 * **File names** are relative to the directory Python runs in.
-* **Unknown keys are ignored without a warning.** A misspelled key, such as
-  `nkbins` instead of `nkbin`, is not caught, and the default is used.
+* **Unknown keys raise an error** (not as in SIMPLE, which ignores them).
+  A key that is not on this page, such as `nkbins` instead of `nkbin`,
+  raises a `ValueError` that names it and the closest known key, when the
+  mock is made. The same holds for the tracers in `run_pk` and the two maps
+  in `galaxy_selection`. The keys that simple-jax dropped from SIMPLE
+  (`verbose`, `calc_pk_lognormal`, `output_galidx`) are accepted, so that an
+  input written for SIMPLE still loads; set to True they give a warning,
+  since simple-jax does not do what they ask for
+  ([Differences from SIMPLE](differences_from_simple.md), entry 16).
+* **Switches are True or False.** `RSD`, `single_redshift`,
+  `brightness_temperature`, the three `do_..._smooth` keys and the entries
+  of `run_pk` must be booleans. Text such as `'no'` or `'false'` and the
+  numbers 0 and 1 raise a `ValueError` (Python takes every non-empty string
+  as true, so SIMPLE switches the option on for `RSD: 'no'`). In a YAML
+  file write `RSD: False` without quotes; the top-level string `'False'`
+  also works, since strings are evaluated.
+* **A key that is given but not used gives a warning:** `dlambda` or `dnu`
+  when `do_spectral_smooth` is not given, or the one of the two that does
+  not belong to the way the line is given; `sigma_beam` when
+  `do_angular_smooth` is not given (a smoothing switched off with
+  `do_..._smooth: False` gives no warning);
+  `do_spectral_tophat_smooth: True` unless `do_spectral_smooth` is True
+  (the top-hat switch only chooses the shape of the smoothing that
+  `do_spectral_smooth` switches on, so without it nothing is smoothed
+  along the line of sight); `limit_ngal` together with `min_flux`;
+  `nu_restframe` together with `lambda_restframe`; `selection_function`
+  without a `min_flux` mesh. The mock is made as before. Loading a saved
+  mock file (`from_file`) gives none of these warnings: a file holds both
+  `limit_ngal` and the `min_flux` computed from it.
 * **The settings are fixed.** An `IntensityMock` cannot be changed after it
   is made: setting an attribute raises an error. Make a new one for new
   inputs.
@@ -481,8 +508,9 @@ argument of `simulate(seed)` or `run_batch(seeds)`, and it writes no files.
 | `seed_lognormal` | integer | a random integer | the seed of the mock: the lognormal field, the luminosities, the noise and the probabilistic detections |
 | `out_dir` | directory name | `./data` | where the files are written, in SIMPLE's layout |
 | `outfile_prefix` | string | `example` | the start of every file name |
-| `verbose` | bool | True | accepted for SIMPLE's inputs; simple-jax prints nothing |
-| `calc_pk_lognormal` | bool | | dropped: ignored, see [Differences from SIMPLE](differences_from_simple.md), "Dropped options" |
+| `verbose` | bool | | dropped: simple-jax prints nothing. Accepted for SIMPLE's inputs; True gives a warning |
+| `calc_pk_lognormal` | bool | | dropped: ignored, see [Differences from SIMPLE](differences_from_simple.md), "Dropped options". True gives a warning |
+| `output_galidx` | bool | | dropped: ignored (in SIMPLE an argument of `run_lognormal_simulation`, not an input key). True gives a warning |
 
 A seed gives a different mock than the same seed in SIMPLE, because the
 random numbers come from `jax.random`
@@ -515,4 +543,8 @@ All of these are listed above. In short:
   and `undetected` without a flux limit raise an error.
 * `cosmo` can be used in any string, and `out_dir` and `outfile_prefix`
   are never evaluated.
-* `verbose` prints nothing, and `calc_pk_lognormal` is ignored.
+* `verbose` prints nothing, and `calc_pk_lognormal` is ignored; set to
+  True they give a warning.
+* An unknown key, an unknown tracer in `run_pk` and a switch that is not
+  True or False raise an error, and a key that is given but not used gives
+  a warning. SIMPLE ignores all of these.
