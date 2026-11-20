@@ -33,7 +33,7 @@ Jy/sr for an I_ν map and μK for a T_b map ([Units](units.md)).
 | `intensity_mesh` | N_mesh | float32 | map unit | line intensity of the galaxies in each cell, smoothed, without noise |
 | `noise_mesh` | N_mesh, or () without `sigma_noise` | float32 | map unit | pixel noise of each cell (0 without `sigma_noise`) |
 | `n_gal_mesh` | N_mesh | float32 | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map in each cell |
-| `mean_intensity` | () | float64 | map unit | mean intensity Ī that the intensity map is divided by (below) |
+| `mean_intensity` | () | float64 | map unit | mean intensity Ī that the intensity map is divided by (below): the mean over the slices along the line of sight, not I(z_mid) ([Conventions](conventions.md)) |
 | `N_galaxies` | () | int64 | none | number of galaxies the generator made |
 
 `run_batch` adds the seed axis in front: for 4 seeds `k` and each P0, P2
