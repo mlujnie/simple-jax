@@ -247,6 +247,12 @@ six (`str(unit)` of astropy), so a mesh from a SIMPLE file is known to
 the file's `mean_intensity`, whatever unit the file has them in (a file
 that simple-jax wrote before 2026-11-20 has them in the map unit).
 
+The galaxy mesh of a mock file holds the numbers in (h/Mpc)³, and its
+`unit` attribute is h³ Mpc⁻³ written as the number h³ with all its digits
+times `Mpc-3`, e.g. `"0.30973906309599997 Mpc-3"` for h = 0.6766 (SIMPLE
+writes the mesh in Mpc⁻³ with the unit `1 / Mpc3`). `from_file` returns
+the mesh in (h/Mpc)³ from either form.
+
 How the two codes read each other's I_ν files:
 
 * **simple-jax reads its own I_ν files: tested.** `test_round_trip` in
