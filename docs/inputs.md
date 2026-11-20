@@ -54,8 +54,13 @@ The rules, the same as in SIMPLE except where a rule says otherwise:
 
 * **Quantities.** An input with a dimension, such as a length, a flux or an
   angle, must be an astropy quantity, or a string that gives one (see below).
-  A plain number raises an error (for example astropy's
-  `UnitConversionError` for `box_size`, `min_flux` and `sigma_noise`). Any
+  A plain number raises a `ValueError` that names the key, what it must
+  be and the value given, for example `Lmin = 2e+41 must be a luminosity:
+  an astropy quantity in a unit such as erg / s. It has no unit: ...`
+  (an array of more than 6 numbers, such as a mesh, is shown by its shape
+  and unit). (A
+  function or table of z that returns plain numbers still stops with
+  astropy's `UnitConversionError`.) Any
   unit of the right dimension is accepted and converted, so Mpc and Mpc/h
   both work for `box_size`. The exceptions are `kmin`, `kmax` and `dk`, where
   a plain number is in h/Mpc.
@@ -152,16 +157,13 @@ These keys must always be given:
 | `luminosity_function`, `luminosity_unit`, `Lmin` | the luminosity function |
 | `galaxy_selection` | which galaxies go into the intensity map and the galaxy map |
 | `lambda_restframe` or `nu_restframe` | the line |
+| `bias` | the linear galaxy bias, not 0 |
+| `n_s` and `lnAs` | the primordial power spectrum, unless both `input_pk_filename` and `f_growth_filename` are given |
 
-To draw mocks from a seed (`simulate`, `run_batch`, or
-`LognormalIntensityMock.run`), these are needed too:
-
-* `bias`;
-* `n_s` and `lnAs`, unless both `input_pk_filename` and `f_growth_filename`
-  are given.
-
-Without them, the mock is still made, but the first draw raises a
-`TypeError`. Without `run_pk`, no power spectrum is computed.
+A missing one raises a `ValueError` that names it when the mock is made
+(`bias`, `n_s` and `lnAs` too: up to simple-jax 2fbc1e5 the mock was made
+without them and the first draw raised a `TypeError`). Without `run_pk`, no
+power spectrum is computed.
 
 ## Cosmology and input P(k)
 
@@ -170,7 +172,7 @@ Without them, the mock is still made, but the first draw raises a
 | `cosmology` | an astropy cosmology; the name of one in `astropy.cosmology` (e.g. `Planck18`); the name of an ECSV file written by astropy; a dict of `FlatwCDM`'s arguments | required | the background cosmology: distances, H(z), and the input P(k) and f(k) if they are not given as files |
 | `n_s` | number | none | the spectral index of the primordial power spectrum |
 | `lnAs` | number | none | ln(10¹⁰ A_s), with A_s at the pivot 0.05/Mpc (**not as in SIMPLE**, see below) |
-| `bias` | number | none | the linear galaxy bias b, constant in k and z. Only b² enters the mock, so give it positive ([Conventions](conventions.md)) |
+| `bias` | number, not 0 | required | the linear galaxy bias b, constant in k and z. Only b² enters the mock, so give it positive ([Conventions](conventions.md)) |
 | `input_pk_filename` | text file | computed | the linear matter P(k) |
 | `f_growth_filename` | text file | computed | the linear growth rate f(k), used for the velocities with RSD |
 
@@ -311,14 +313,14 @@ The map is in erg/s/cm²/arcsec²/Å for I_λ, Jy/sr for I_ν (SIMPLE:
 erg/s/cm²/arcsec²/Hz) and μK for T_b. T_b is the Rayleigh-Jeans
 temperature of I_ν at the observed frequency, with ν_rest = c / λ_rest when
 the line is given by its wavelength. Why I_ν is in Jy/sr: [Units](units.md).
-Without either key, simple-jax raises a `KeyError` (SIMPLE a
-`ValueError`).
+Without either key, simple-jax raises a `ValueError` that names both
+(SIMPLE raises a `ValueError` too).
 
 ## Luminosity function
 
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
-| `luminosity_unit` | luminosity (quantity) | required | the unit of L in the luminosity function |
+| `luminosity_unit` | luminosity (quantity, e.g. `1e42 * u.erg / u.s`), or a unit (`u.Lsun` is `1 * u.Lsun`; not in SIMPLE) | required | the unit of L in the luminosity function |
 | `luminosity_function` | CSV file name; a table or dict; a Python function | required | dn/dL, the number density of galaxies per unit luminosity |
 | `Lmin` | luminosity | required | the faintest galaxy that is drawn; must be below `Lmax` |
 | `Lmax` | luminosity | infinity | the brightest galaxy that is drawn (infinity means 10¹⁰ Lmin, as in SIMPLE) |
@@ -355,12 +357,13 @@ every galaxy is detected.
 | `selection_function` | CSV file name | none | a detection probability, used only when `min_flux` is a mesh |
 
 * **`galaxy_selection`** is checked when the mock is made. Each of these
-  raises a `ValueError`: a value other than `all`, `detected` or
+  raises a `ValueError`: anything but a dictionary (such as the text
+  `all`; the same holds for `run_pk`); a value other than `all`, `detected` or
   `undetected` (such as `detect`); a missing `intensity` or `n_gal` entry;
   and `undetected` for either map without a flux limit (neither `min_flux`
   nor `limit_ngal`), since every galaxy is then detected and the map would
   be empty. An input without `galaxy_selection` at all raises a
-  `KeyError`, as before. SIMPLE raises for an unknown value when it paints
+  `ValueError` that says it is required. SIMPLE raises for an unknown value when it paints
   the map, and makes the empty map without an error.
 * **`min_flux` as a flux** (e.g. `3e-17 * u.erg / u.s / u.cm**2`) is one
   S_lim for the whole box.
@@ -467,7 +470,7 @@ lengths are computed at z_mid and used for the whole box.
   shape raises a `ValueError`. `simple_jax.tools` has SIMPLE's helpers that
   make a cylinder mask and a checker mask.
 * `footprint_radius` is needed for the tracers `sky_subtracted_intensity`
-  and `sky_subtracted_cross`, and raises a `KeyError` if it is missing. The
+  and `sky_subtracted_cross`, and raises a `ValueError` if it is missing. The
   sky background of each cell is the average of the intensity map plus the
   noise over a disc of comoving radius D(z_mid) × `footprint_radius` across
   the LOS, and is subtracted from the intensity map
@@ -562,8 +565,12 @@ with its own velocities; see [Redshift space](rsd.md)).
 All of these are listed above. In short:
 
 * `lnAs` is taken at the pivot 0.05/Mpc, not 0.002/Mpc.
-* `RSD`, `n_s`, `lnAs` and `bias` are not required when the mock is made.
-  SIMPLE requires all four.
+* `RSD` is not required (default False); SIMPLE requires it. `bias` is
+  required, and `n_s` and `lnAs` unless both input files are given; SIMPLE
+  requires all three always.
+* A wrong or missing input raises a `ValueError` that names the key.
+  `N_mesh` must be three whole numbers above 0 (a number that is not whole
+  was rounded down before), and `bias` must not be 0.
 * `dlambda`, `dnu` and `sigma_beam` are read only when their smoothing is on.
 * The input P(k) file must reach k = 100 h/Mpc.
 * A luminosity function or `min_flux` given as a Python function is turned

@@ -365,7 +365,8 @@ def run_injected(config, catalog, pipeline="reference"):
     noise_mesh    the noise added to the intensity map, in I_UNIT (an I_lambda,
                   as sigma_noise_64.h5), shape N_mesh; used only if the config
                   has sigma_noise (an I_nu or T_b map with it stops with a
-                  UnitConversionError, as SIMPLE's run() and the JAX mock do)
+                  UnitConversionError in SIMPLE's run(), and with a ValueError
+                  that names sigma_noise when the JAX mock is made)
 
     Returns a dictionary of numpy arrays: the catalog stage per galaxy
     (cosmo_redshift, flux in erg/s/cm^2, detected, realspace_indices), the

@@ -79,7 +79,8 @@ class LognormalIntensityMock:
         self.seed_lognormal = input_dict.get("seed_lognormal")
         if isinstance(self.seed_lognormal, str):  # a YAML string: 'None' (as in SIMPLE's test file) or '7'
             seed = inputs.evaluate("seed_lognormal", self.seed_lognormal)
-            if seed is not None and (isinstance(seed, bool) or not np.isscalar(seed) or seed != int(seed)):
+            if seed is not None and (isinstance(seed, bool) or not np.isscalar(seed) or not np.isfinite(seed)
+                                     or seed != int(seed)):
                 raise ValueError(f"seed_lognormal = {self.seed_lognormal!r} must be a whole number or None")
             self.seed_lognormal = None if seed is None else int(seed)
         if self.seed_lognormal is None:

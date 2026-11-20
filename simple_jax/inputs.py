@@ -107,8 +107,7 @@ def check_run_pk(run_pk, tracers):
     whose keys are tracers and whose values are True or False."""
     if run_pk is None:
         return
-    if not isinstance(run_pk, dict):
-        raise ValueError(f"run_pk = {run_pk!r} must be a dictionary such as {{'intensity': True}}")
+    dictionary("run_pk", run_pk)
     for tracer, value in run_pk.items():
         if tracer not in tracers:
             raise unknown_key_error(tracer, tracers, "run_pk")
@@ -183,6 +182,8 @@ def evaluate(key, value, cosmo=None):
         return value
     if key in SWITCHES and value.strip() not in ("True", "False", "None"):
         check_bool(key, value)  # raises: text such as 'no' for a switch
+    if key in DICTIONARY_KEYS:
+        dictionary(key, value)  # raises: text for a key that takes a dictionary
     try:
         return parse(value, cosmo)
     except SyntaxError as error:  # not written as Python: a quantity such as '9 arcmin'?
@@ -306,3 +307,81 @@ def text_of(node):
     """The node written out as Python, for the error messages (ast.unparse
     is new in Python 3.9; before, the node's description by ast.dump)."""
     return ast.unparse(node) if hasattr(ast, "unparse") else ast.dump(node)
+
+
+# What each input must be, by the name its error message uses
+MESSAGES = {"cosmology": "the cosmology", "redshift": "the redshift of the middle of the box",
+            "box_size": "the box's three side lengths", "luminosity_function": "the luminosity function",
+            "luminosity_unit": "the unit of L in the luminosity function",
+            "Lmin": "the luminosity of the faintest galaxies",
+            "galaxy_selection": "which galaxies each map holds, e.g. {'intensity': 'all', 'n_gal': 'detected'}",
+            "bias": "the linear galaxy bias", "dlambda": "the spectral smoothing length, with do_spectral_smooth",
+            "dnu": "the spectral smoothing length for a line given by nu_restframe, with do_spectral_smooth",
+            "sigma_beam": "the beam's standard deviation, with do_angular_smooth",
+            "footprint_radius": "the radius of the footprint, for a sky-subtracted tracer"}
+
+
+# the keys that take a dictionary, each with an example
+DICTIONARY_KEYS = {"galaxy_selection": "{'intensity': 'all', 'n_gal': 'detected'}",
+                   "run_pk": "{'intensity': True, 'n_gal': True}"}
+
+
+def dictionary(key, value):
+    """value, or a ValueError that names the key and shows an example if it
+    is not a dictionary (galaxy_selection: 'all' was a TypeError)."""
+    if not isinstance(value, dict):
+        raise ValueError(f"{key} = {value!r} must be a dictionary such as {DICTIONARY_KEYS[key]}")
+    return value
+
+
+def shown(value):
+    """The value as an error message shows it: itself, or for an array of
+    more than 6 numbers (a mesh) its shape and unit, since printing a mesh
+    takes dozens of lines."""
+    if np.size(value) <= 6:
+        return repr(value)
+    unit = f" in {value.unit}" if hasattr(value, "unit") else " without a unit"
+    return f"an array of shape {np.shape(value)}{unit}"
+
+
+def required(d, key):
+    """d[key], or a ValueError that names the key and what it is if it is
+    not given (None counts as not given)."""
+    if d.get(key) is None:
+        raise ValueError(f"the input '{key}' is required ({MESSAGES[key]}), but it is not given")
+    return d[key]
+
+
+def in_unit(key, value, unit, what, like=None, plain_number=False):
+    """The input `key` as a number (or an array of numbers) in `unit`, or a
+    ValueError that names the key, what it must be (`what`, e.g. "a
+    length"), an example unit (`like`; by default `unit` itself) and the
+    value given. plain_number: a number without a unit is in `unit` (kmin,
+    kmax and dk, as in SIMPLE); otherwise it is refused, as astropy refuses
+    to convert it."""
+    try:
+        quantity = u.Quantity(value, unit) if plain_number else u.Quantity(value)
+        return quantity.to_value(unit)
+    except Exception as error:
+        hint = ""
+        if not hasattr(value, "unit") and not isinstance(value, str):
+            hint = " It has no unit: multiply it by an astropy unit."
+        like = u.Unit(unit).to_string() if like is None else like
+        raise ValueError(f"{key} = {shown(value)} must be {what}: an astropy quantity in a unit such as {like}."
+                         f"{hint} (astropy: {error})") from None
+
+
+def number(key, value, what="a number"):
+    """The input `key` as a float, or a ValueError that names the key."""
+    try:
+        return float(value)
+    except Exception:
+        raise ValueError(f"{key} = {shown(value)} must be {what}") from None
+
+
+def three(key, values, what):
+    """The three entries of the input `key` (one per axis, the line of sight
+    first), or a ValueError that names the key if it does not have three."""
+    if np.shape(values) != (3,):
+        raise ValueError(f"{key} = {shown(values)} must have three {what}, one per axis (the line of sight first)")
+    return values

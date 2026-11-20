@@ -100,8 +100,10 @@ noise (`mock.sigma_noise` 0.5 and 0.49999999999999994; project files
 ### `sigma_noise` must have a unit
 
 A `sigma_noise` that is a plain number (e.g. `sigma_noise: 0.5`), a plain
-array, or a function of z that returns plain numbers stops with astropy's
-`UnitConversionError` ("'' (dimensionless) and 'Jy / sr' (surface
+array, or a function of z that returns plain numbers stops with an error:
+a `ValueError` that names `sigma_noise` for a number or an array (since
+fix plan PR 6c), astropy's `UnitConversionError` for a function. Both hold
+astropy's message ("'' (dimensionless) and 'Jy / sr' (surface
 brightness) are not convertible" for an I_ν map). It is never read as a
 number in the map unit. Checked in simple-jax 3b76b04 for an I_ν map
 (project files `units-docs/inu_file_units.py` and `_out.txt`) and, by the
