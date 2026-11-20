@@ -21,6 +21,14 @@ term, S_bar times the box volume) and n_modes.
 With do_model_shot_noise, the Poisson noise is instead that of random
 catalogs painted like the mock (model_shot_noise), as in SIMPLE.
 
+With RSD the signal is the Kaiser (b + f mu^2 c)^2 P_lin with
+c = sinc(k_par Delta), Delta the cell size along the line of sight, on the
+velocity term (not in SIMPLE): the mocks of the built-in generator have this
+factor, because every galaxy of a cell gets the cell's velocity and is
+painted on the same grid (simple_jax.pk_model.rsd_cell_factor,
+docs/rsd.md). rsd_cell_factor=False gives the Kaiser formula itself, as
+SIMPLE's model, e.g. for a catalog with its own velocities.
+
 With lognormal_P (real space only; not in SIMPLE), the signal uses the power
 spectrum P_LN that the lognormal generator gives on its grid in place of
 b^2 P_lin (simple_jax.pk_model.grid_lognormal_power). P_LN is a little below
@@ -46,17 +54,21 @@ class Power_Spectrum_Model(LognormalIntensityMock):
     galaxy_mask and intensity_mask multiply obs_mask in the galaxy and the
     intensity map (None: ones). The model of each tracer is written to
     out_filename (None: not written). With lognormal_P the signal uses the
-    grid-lognormal P_LN in place of b^2 P_lin (real space only)."""
+    grid-lognormal P_LN in place of b^2 P_lin (real space only). With RSD
+    and rsd_cell_factor, the velocity term f mu^2 is multiplied by
+    sinc(k_par Delta), as in the mocks of the built-in generator (False:
+    the Kaiser formula itself)."""
 
     def __init__(self, input_dict, do_model_shot_noise=None, out_filename=None,
-                 galaxy_mask=None, intensity_mask=None, lognormal_P=False):
+                 galaxy_mask=None, intensity_mask=None, lognormal_P=False, rsd_cell_factor=True):
         LognormalIntensityMock.__init__(self, input_dict)
-        self.own_init(do_model_shot_noise, out_filename, galaxy_mask, intensity_mask, lognormal_P)
+        self.own_init(do_model_shot_noise, out_filename, galaxy_mask, intensity_mask, lognormal_P,
+                      rsd_cell_factor)
 
     @classmethod
     def from_file(cls, filename, out_filename, catalog_filename=None, only_params=False,
                   only_meshes=("noise_mesh", "obs_mask"), do_model_shot_noise=None,
-                  galaxy_mask=None, intensity_mask=None, lognormal_P=False):
+                  galaxy_mask=None, intensity_mask=None, lognormal_P=False, rsd_cell_factor=True):
         """The model of a mock saved with save_to_file (simple-jax's or
         SIMPLE's). It gets the mock's inputs, including obs_mask (always,
         unlike SIMPLE, which drops the mask if "obs_mask" is not in
@@ -65,7 +77,7 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         (none with only_params). The model itself needs only the inputs."""
         mock = LognormalIntensityMock.from_file(filename, catalog_filename)
         model = cls(mock.input_dict, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask,
-                    lognormal_P)
+                    lognormal_P, rsd_cell_factor)
         model.cat = mock.cat
         for mesh in ["intensity_mesh", "noise_mesh", "n_gal_mesh"]:
             if mesh in only_meshes and not only_params:
@@ -73,12 +85,14 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         return model
 
     def own_init(self, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask,
-                 lognormal_P=False):
+                 lognormal_P=False, rsd_cell_factor=True):
         """Set the model's own inputs: the masks, the input P_lin(k) and, with
         RSD, the growth rate f(k), interpolated linearly in their tables (from
         input_pk_filename and f_growth_filename, or computed from the
-        cosmology as run_lognormal_simulation does if not given), and whether
-        the signal uses P_LN (lognormal_P)."""
+        cosmology as run_lognormal_simulation does if not given), whether
+        the signal uses P_LN (lognormal_P), and whether the velocity term of
+        the RSD signal gets sinc(k_par Delta) (rsd_cell_factor)."""
+        self.rsd_cell_factor = rsd_cell_factor
         if lognormal_P and self.RSD:
             raise ValueError("lognormal_P is the power spectrum of the lognormal field in real space; "
                              "set RSD to False or lognormal_P to False")
@@ -175,10 +189,13 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         # signal: P_m times D^2 (intensity), D (cross) or 1 (n_gal), D with the
         # sky subtraction factor for a sky-subtracted tracer, through the windows
         f = None if self.f_growth is None else self.f_growth(k)
+        cell_factor = 1.0  # on the velocity term f mu^2: sinc(k_par Delta), Delta the cell size along the LOS
+        if self.RSD and self.rsd_cell_factor:
+            cell_factor = pk_model.rsd_cell_factor(k_par, self.box[0] / self.N_mesh[0])
         if self.lognormal_P:
             P_m = self.grid_lognormal_power()
         else:
-            P_m = pk_model.matter_power(self.Plin(k), mu, self.bias, f)
+            P_m = pk_model.matter_power(self.Plin(k), mu, self.bias, f, cell_factor)
         D = pk_model.damping(k_par, k_perp, self.s_par, self.s_perp, self.tophat)
         base, sky = tracer.replace("sky_subtracted_", ""), None
         if base != tracer:

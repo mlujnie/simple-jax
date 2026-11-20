@@ -33,7 +33,7 @@ Jy/sr for an I_ν map and μK for a T_b map ([Units](units.md)).
 | `intensity_mesh` | N_mesh | float32 | map unit | line intensity of the galaxies in each cell, smoothed, without noise |
 | `noise_mesh` | N_mesh, or () without `sigma_noise` | float32 | map unit | pixel noise of each cell (0 without `sigma_noise`) |
 | `n_gal_mesh` | N_mesh | float32 | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map in each cell |
-| `mean_intensity` | () | float64 | map unit | mean intensity Ī that the intensity map is divided by (below) |
+| `mean_intensity` | () | float64 | map unit | mean intensity Ī that the intensity map is divided by (below): the mean over the slices along the line of sight, not I(z_mid) ([Conventions](conventions.md)) |
 | `N_galaxies` | () | int64 | none | number of galaxies the generator made |
 
 `run_batch` adds the seed axis in front: for 4 seeds `k` and each P0, P2
@@ -198,6 +198,9 @@ What this means when you compare P0 and P2 with a model:
 `simple_jax.model.Power_Spectrum_Model` gives the matching model P0 and P2
 with these effects included, as SIMPLE's class of that name does (see the
 [SIMPLE-interface tutorial](https://github.com/mlujnie/simple-jax/blob/main/examples/simple-interface-tutorial.ipynb)).
+In redshift space the model is linear and the mocks are not: how far the
+two agree, and the factor sinc(k_par Δ) that the model puts on the velocity
+term, is in [Redshift space](rsd.md).
 
 The defaults, if not given: bins as wide as the fundamental mode 2π / L of
 a cubic box, with edges at (i + ½) times that, from half of it up to the

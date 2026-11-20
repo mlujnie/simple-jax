@@ -145,8 +145,8 @@ step](classes.md) names the function of each.
    lognormal_galaxies, which draws other random numbers than the C++ code
    SIMPLE calls.
 1. **Redshifts, luminosities and fluxes.** Each galaxy's redshift follows
-   from its distance along the line of sight, with the box centred at the
-   input redshift. With RSD, its position is moved by its velocity along the
+   from its distance along the line of sight; the input redshift is the
+   middle of the box in redshift ([Conventions](conventions.md)). With RSD, its position is moved by its velocity along the
    line of sight. Its luminosity is drawn from the luminosity function, and
    its line flux follows from the luminosity distance.
 2. **Selection.** A galaxy whose flux is above the flux limit is detected.

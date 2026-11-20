@@ -38,7 +38,8 @@ lnAs: 3.094
 
 # ---- The box ----
 
-# Redshift of the box centre (no unit). Each slice along the line of sight
+# Redshift of the middle of the box in redshift (no unit; this is not the
+# redshift of the box centre in distance, see docs/conventions.md). Each slice along the line of sight
 # (axis 0) gets the redshift of its distance from us, unless
 # single_redshift: True puts the whole box at this redshift. Required.
 redshift: 2.0
