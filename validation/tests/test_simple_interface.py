@@ -8,14 +8,17 @@ simple/simple.py).
   for the detections with a detection probability), SIMPLE's steps
   (assign_*, get_galaxy_indices, apply_selection_function, paint_*_mesh,
   Pk_multipoles) give the catalog and meshes of the pure run_from_catalog
-  exactly, and its P(k) to 1e-12 of the largest |P| (the noise mesh is kept
-  in self.unit, so it is divided by I_mean once more: rounding).
+  exactly, and its P(k) to 1e-12 of the largest |P|. The painted intensity
+  mesh is in units of the mean intensity, as SIMPLE's; the noise mesh is
+  set by hand in self.unit and divided by I_mean for the P(k), as the
+  pipeline does with a given noise mesh.
 * test_run: run() of rsd_full from seed_lognormal = 1 (generator, catalog
   steps, drawn noise) makes the catalog of backends.jax_catalog with the
   config's inputs exactly and gives the P(k) of backends.run_jax, which
-  calls the pure steps on that catalog, to 1e-6 of the largest |P| (run()
-  keeps the drawn noise mesh in self.unit, as float32 since step P16, and
-  divides it by I_mean again: 2.8e-7 measured); it writes SIMPLE's files
+  calls the pure steps on that catalog, to 1e-12 of the largest |P|
+  (measured 0 since fix plan PR 7a, which keeps the drawn noise mesh in
+  units of I_mean, as the pipeline; before, run() kept it in self.unit as
+  float32 and divided it by I_mean again, 2.8e-7); it writes SIMPLE's files
   in out_dir's layout, and from_file of them gives the catalog, the meshes
   and the same P(k). (Painting the loaded catalog again is not exact: its
   positions come back 1e-16 off, see simple_jax.files, which moves a galaxy
@@ -98,9 +101,15 @@ def test_steps_as_run_from_catalog(name):
         lim.noise_mesh = noise * I_UNIT
 
     # the catalog and the meshes exactly, as quantities in the units of lim.units()
-    for key, value in lim.numbers(dict(lim.cat, intensity_mesh=lim.intensity_mesh,
-                                       n_gal_mesh=lim.n_gal_mesh)).items():
+    for key, value in lim.numbers(dict(lim.cat, n_gal_mesh=lim.n_gal_mesh)).items():
         np.testing.assert_array_equal(value, np.asarray(expected[key]), err_msg=key)
+    # the intensity mesh in units of the mean intensity, as SIMPLE's: the same
+    # numbers as the pipeline's, with the mean intensity as its unit
+    np.testing.assert_array_equal(lim.intensity_mesh.value, np.asarray(expected["intensity_mesh"]))
+    assert lim.intensity_mesh.unit == u.Unit(lim.mean_intensity)
+    np.testing.assert_allclose(lim.intensity_mesh.to_value(lim.unit),
+                               np.asarray(expected["intensity_mesh"]) * float(expected["mean_intensity"]),
+                               rtol=1e-6)  # float32
     assert sorted(lim.cat) == sorted(set(expected) & set(lim.cat))
     np.testing.assert_allclose(lim.mean_intensity.to_value(lim.unit), expected["mean_intensity"],
                                rtol=1e-15)
@@ -111,7 +120,7 @@ def test_steps_as_run_from_catalog(name):
     I_z = lim.mean_intensity_per_redshift(z, lim.galaxy_selection["intensity"]).to_value(lim.unit)
     np.testing.assert_allclose(np.mean(I_z), expected["mean_intensity"], rtol=1e-6)  # float32 meshes
     n_bar = lim.mean_ngal_per_redshift_mesh.to_value(u.Mpc**-3)[:, 0, 0]
-    np.testing.assert_allclose(n_bar, lim.means(lim.intensity_mesh.value)[1], rtol=1e-12)
+    np.testing.assert_allclose(n_bar, lim.n_bar(), rtol=1e-12)
     if lim.S_lim_mesh is not None:  # the expected means of a mesh need one redshift per slice
         with pytest.raises(ValueError, match="one per slice"):
             lim.mean_intensity_per_redshift(z[:1], "detected", use_mesh_means=False)
@@ -153,7 +162,7 @@ def test_run(tmp_path):
     np.testing.assert_array_equal(lim.cat["Velocity"].to_value(u.km / u.s), v)
     np.testing.assert_array_equal(P["k"], expected["k"])
     for key in [tracer + P for tracer in lim.tracers for P in ["_P0", "_P2"]]:
-        assert_close(P[key], expected[key], 1e-6, key)  # float32 noise mesh, see the top
+        assert_close(P[key], expected[key], 1e-12, key)  # see the top
 
     # SIMPLE's files in out_dir: lognormal/rsd/<prefix>_lim_instance.h5, the
     # catalog lognormal/<prefix>_lognormal_rlz0.h5 and the P(k) pk/rsd/<prefix>_pk.h5

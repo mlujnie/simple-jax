@@ -382,7 +382,10 @@ re-opened for this page.
   * a flux limit derived from `limit_ngal` is written as `min_flux` (a
     number), where SIMPLE writes a table `<filename>_min_flux.ecsv`;
   * only the input parameters are written, which is all that `from_file`
-    reads; SIMPLE writes every attribute of its instance.
+    reads; SIMPLE writes every attribute of its instance;
+  * the unit attribute of the intensity and noise meshes, which is the
+    mean intensity that they are in units of, has all digits of it; SIMPLE
+    writes six (see [Units](units.md), "Files").
 
   When it reads a luminosity function that SIMPLE saved, simple-jax leaves
   out the subnormal dn/dL (below 2.2e-308) at its far end, since JAX on a
@@ -866,7 +869,9 @@ by step). It differs from SIMPLE a064a48's class in these ways:
   JAX version; both would be draws of the same model, and `test_jitted.py`
   tests the statistics of the compiled mocks. SIMPLE has no such method.
 * **Attributes.** `mean_intensity` is computed on each access (SIMPLE: a
-  cached property); `noise_mesh` is None without `sigma_noise` (SIMPLE: a
+  cached property) and is a number in the map unit (SIMPLE: 1.0 in a unit
+  that is the mean intensity itself); the intensity and noise meshes are
+  in units of it, as in SIMPLE; `noise_mesh` is None without `sigma_noise` (SIMPLE: a
   mesh of zeros, which here would take memory); `cat["luminosity"]` is in
   erg/s (SIMPLE: in `luminosity_unit`); `box` holds the box lengths in
   Mpc/h as numbers next to the quantity `box_size`; an infinite `Lmax`

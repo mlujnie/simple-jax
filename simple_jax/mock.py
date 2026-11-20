@@ -50,15 +50,17 @@ It chains the simple_jax modules:
        with single_redshift). With a min_flux mesh, n_bar(z) is the expected
        mean of each slice from the mesh and p(r) (mesh_mean_per_slice, as
        SIMPLE), but I_mean is the measured mean of the intensity
-       mesh, as SIMPLE's mean_intensity (use_mesh_means=True)
+       mesh, as SIMPLE's mean_intensity (use_mesh_means=True). The
+       intensity mesh is then divided by I_mean
     5. noise (noise): the pixel noise, drawn or given
     6. power spectra (prepare, power_spectrum): the prepared maps and P0, P2
        of each tracer in run_pk, the sky-subtracted ones with the sky
        background of an angular top-hat of radius footprint_radius
 
 The steps are: luminosities, redshifts, cells, catalog (steps 1-2), detect
-(step 2), intensity_map and galaxy_map (step 3, jitted), means (step 4),
-noise_cube (step 5), multipoles (steps 4 and 6, jitted), padded_run (steps
+(step 2), intensity_map (steps 3-4, jitted) and galaxy_map (step 3, jitted),
+I_mean and n_bar (step 4), noise_cube (step 5), multipoles (steps 4 and 6,
+jitted), padded_run (steps
 1-6 on a padded catalog), run_from_catalog (steps 1-6 on a catalog of any
 size), draw_catalog (the generator), simulate (draw_catalog and padded_run)
 and run_batch (simulate for many seeds with jax.vmap).
@@ -124,7 +126,11 @@ about 1e-34, too close to that limit, so I_nu maps are in Jy/sr here
 
 Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3,
 velocities in km/s, luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in
-1/Mpc^3, and the intensity (and the noise) in self.unit:
+1/Mpc^3. The intensity and noise maps are returned in units of the mean
+intensity I_mean (see I_mean), as SIMPLE's (which converts its meshes
+with .to(self.mean_intensity)), so they are numbers of order one;
+mean_intensity is returned next to them in self.unit, and a map times
+mean_intensity is the map in self.unit:
 erg/s/cm^2/arcsec^2/AA (I_UNIT) for I_lambda, Jy/sr (I_NU_UNIT; SIMPLE:
 erg/s/cm^2/arcsec^2/Hz) for I_nu, or uK for T_b. A noise sigma needs a
 unit, as in SIMPLE (a quantity, or a file or function with a unit; a plain
@@ -609,32 +615,46 @@ class IntensityMock:
             self.galaxy_selection[tracer]] * cat.get("real", True)
 
     def intensity_map(self, cat, indices):
-        """Step 3: the smoothed intensity mesh (self.unit) of the catalog's
-        galaxies in the intensity map, painted in the cells `indices`."""
+        """Steps 3 and 4: the smoothed intensity mesh of the catalog's
+        galaxies in the intensity map, painted in the cells `indices`, in
+        units of the mean intensity I_mean, and I_mean (self.unit; see
+        I_mean): the mesh times I_mean is the map in self.unit. The mesh is
+        painted and smoothed in self.unit and then divided by I_mean, both
+        in float32."""
         I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell)
-        return paint_and_smooth(indices, self.selected(cat, "intensity") * I,
-                                self.N_mesh, self.box, self.s_par, self.s_perp, self.tophat)
+        I = paint_and_smooth(indices, self.selected(cat, "intensity") * I,
+                             self.N_mesh, self.box, self.s_par, self.s_perp, self.tophat)  # self.unit
+        I_mean = self.I_mean(I)
+        return I / I_mean.astype(jnp.float32), I_mean
 
     def galaxy_map(self, cat, indices):
         """Step 3: the n_gal mesh (1/Mpc^3) of the catalog's galaxies in the
         galaxy map, painted in the cells `indices`."""
         return painting.paint(indices, self.selected(cat, "n_gal") / self.V_cell, self.N_mesh)
 
-    def means(self, I):
-        """Step 4: I_mean (self.unit) and n_bar (1/Mpc^3, one per slice).
-        I_mean is the mean over the slices of the expected intensity, or, with
-        a min_flux mesh, the mean of the intensity mesh I. n_bar is the
-        expected number density of the galaxy map's galaxies in each slice."""
+    def I_mean(self, I=None):
+        """Step 4: the mean intensity I_mean (self.unit, float64) that the
+        intensity and noise maps are given in units of. It is the expected
+        intensity of each slice from the luminosity function, averaged over
+        the slices, so the map of one mock has a mean near 1, not exactly 1.
+        With a min_flux mesh it is the measured mean of the painted intensity
+        mesh I (in self.unit), as in SIMPLE, so that map has the mean 1 (to
+        float32 rounding); only then is I needed."""
+        if self.S_lim_mesh is not None:
+            return jnp.mean(I, dtype=jnp.float64)  # summed in float64
+        z = self.slice_redshifts()
+        rho_L = mean_intensity.luminosity_density(z, self.galaxy_selection["intensity"],
+                                                  self.lf, self.cosmo, self.flux_limit(z))  # erg/s/Mpc^3
+        return jnp.mean(self.intensity(rho_L, z, 1.0))  # the intensity of rho_L in 1 Mpc^3
+
+    def n_bar(self):
+        """Step 4: n_bar (1/Mpc^3, one per slice), the expected number density
+        of the galaxy map's galaxies in each slice."""
         z = self.slice_redshifts()
         if self.S_lim_mesh is not None:
-            return jnp.mean(I, dtype=jnp.float64), self.mesh_n_bar(z)  # summed in float64
-        S_lim = self.flux_limit(z)
-        rho_L = mean_intensity.luminosity_density(z, self.galaxy_selection["intensity"],
-                                                  self.lf, self.cosmo, S_lim)  # erg/s/Mpc^3
-        I = self.intensity(rho_L, z, 1.0)  # the intensity of rho_L in 1 Mpc^3
-        n_bar = mean_intensity.mean_per_redshift(z, "n_gal", self.galaxy_selection["n_gal"],
-                                                 self.lf, self.cosmo, S_lim)
-        return jnp.mean(I), n_bar
+            return self.mesh_n_bar(z)
+        return mean_intensity.mean_per_redshift(z, "n_gal", self.galaxy_selection["n_gal"],
+                                                self.lf, self.cosmo, self.flux_limit(z))
 
     def mesh_n_bar(self, z):
         """The expected n_bar (1/Mpc^3) of each slice, at the slice redshifts z,
@@ -663,13 +683,15 @@ class IntensityMock:
     def run_from_catalog(self, position, luminosity=None, noise_mesh=None, seed=None, velocity=None):
         """All steps for galaxies at `position` (N, 3), moving with `velocity`
         (N, 3; needed with RSD only). The luminosities (erg/s) and the noise
-        mesh (self.unit) are drawn with `seed` unless given, and so are the
-        detections with a detection probability.
+        mesh are drawn with `seed` unless given, and so are the detections
+        with a detection probability. A given `noise_mesh` is an input and so
+        in self.unit, like sigma_noise.
         Returns a dictionary: the catalog() columns, as numpy arrays of N
         rows (the steps run on the padded catalog, see padded), and, as JAX
-        arrays, intensity_mesh (self.unit, smoothed, without noise),
-        noise_mesh (self.unit; 0 without noise), n_gal_mesh (1/Mpc^3),
-        mean_intensity (self.unit), k and <tracer>_P0, _P2. simple_jax.files
+        arrays, intensity_mesh (smoothed, without noise) and noise_mesh (0
+        without noise), both in units of mean_intensity, n_gal_mesh
+        (1/Mpc^3), mean_intensity (self.unit; see I_mean), k and
+        <tracer>_P0, _P2. simple_jax.files
         saves it in SIMPLE's file format. LognormalIntensityMock.run() does
         the same with SIMPLE's step methods (simple_interface)."""
         if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None
@@ -688,7 +710,7 @@ class IntensityMock:
         """Steps 1-6 on a padded catalog `cat` (see padded): a dictionary with
         Position, "real" and, if not None, Velocity (needed with RSD only) and
         luminosity (drawn with `seed` if missing or None). The noise mesh is
-        drawn with `seed` unless given. A pure function, so JAX can trace it
+        drawn with `seed` unless given (in self.unit). A pure function, so JAX can trace it
         with a traced seed (see simulate). Returns three dictionaries: the
         catalog() columns of all rows; the maps intensity_mesh, noise_mesh,
         n_gal_mesh and mean_intensity; and k and the P(k), as run_from_catalog."""
@@ -696,18 +718,17 @@ class IntensityMock:
         if luminosity is None:  # drawn for all rows: the first N are the same for any number of rows
             luminosity = self.luminosities(seed, len(cat["real"]))
         results = self.catalog(cat["Position"], jnp.asarray(luminosity, dtype=float), cat.get("Velocity"), seed)
-        I = self.intensity_map(dict(results, real=cat["real"]), self.indices(results))
+        I, I_mean = self.intensity_map(dict(results, real=cat["real"]), self.indices(results))
         n_gal = self.galaxy_map(dict(results, real=cat["real"]), self.indices(results))
-        I_mean, n_bar = self.means(I)
-        # the noise mesh in self.unit (float32); power_spectra gets it divided by
-        # I_mean in float32, as in multipoles(), so that multipoles() on the
-        # returned meshes gives the same P(k)
-        I_mean32 = I_mean.astype(jnp.float32)
-        noise_mesh = (self.noise_cube(seed, I_mean) * I_mean32 if noise_mesh is None
-                      else jnp.asarray(noise_mesh, jnp.float32))
+        # the noise mesh in units of I_mean (float32): drawn so, or the given
+        # one (self.unit) divided by I_mean in float32
+        if noise_mesh is None:
+            noise_mesh = jnp.asarray(self.noise_cube(seed, I_mean), jnp.float32)
+        else:
+            noise_mesh = jnp.asarray(noise_mesh, jnp.float32) / I_mean.astype(jnp.float32)
         maps = dict(intensity_mesh=I, noise_mesh=noise_mesh, n_gal_mesh=n_gal, mean_intensity=I_mean)
-        return results, maps, power_spectra(I, n_gal, noise_mesh / I_mean32, I_mean, n_bar, self.mask,
-                                            self.box, self.kmin, self.kmax, self.nkbin, self.tracers, self.sky_R)
+        return results, maps, power_spectra(I, n_gal, noise_mesh, self.n_bar(), self.mask, self.box,
+                                            self.kmin, self.kmax, self.nkbin, self.tracers, self.sky_R)
 
     def draw_catalog(self, seed, rows=None):
         """The JAX generator's catalog for seed_lognormal = seed, with a fixed
@@ -744,8 +765,9 @@ class IntensityMock:
         It is not guaranteed on other platforms or JAX versions, so
         test_jitted.py tests the compiled mocks' statistics. The catalog has `rows` rows (see
         draw_catalog). Returns a dictionary of JAX arrays (docs/outputs.md):
-        intensity_mesh and noise_mesh (self.unit; noise_mesh is 0 without
-        sigma_noise), n_gal_mesh (1/Mpc^3), mean_intensity (self.unit), k
+        intensity_mesh and noise_mesh (in units of mean_intensity; noise_mesh
+        is 0 without sigma_noise), n_gal_mesh (1/Mpc^3), mean_intensity
+        (self.unit; see I_mean), k
         (nkbin bin means, h/Mpc), <tracer>_P0 and <tracer>_P2 ((Mpc/h)^3)
         for each tracer in run_pk, and N_galaxies = N. If N is larger than
         the rows (galaxies dropped, see catalog_rows), every key but
@@ -799,11 +821,10 @@ class IntensityMock:
         """Steps 4 and 6 on given meshes, such as those that
         simple_jax.files.from_file loads: k and <tracer>_P0, _P2 of each
         tracer in `tracers` (default: those in run_pk). The intensity and
-        noise meshes are in self.unit, n_gal in 1/Mpc^3."""
-        I = jnp.asarray(intensity_mesh, jnp.float32)
-        I_mean, n_bar = self.means(I)
-        noise_I = jnp.asarray(noise_mesh, jnp.float32) / I_mean.astype(jnp.float32)
-        return power_spectra(I, n_gal_mesh, noise_I, I_mean, n_bar,
+        noise meshes are in units of the mean intensity, as the steps return
+        them, and n_gal in 1/Mpc^3."""
+        return power_spectra(jnp.asarray(intensity_mesh, jnp.float32), n_gal_mesh,
+                             jnp.asarray(noise_mesh, jnp.float32), self.n_bar(),
                              self.mask, self.box, self.kmin, self.kmax, self.nkbin,
                              self.tracers if tracers is None else tuple(tracers), self.sky_R)
 
@@ -811,8 +832,10 @@ class IntensityMock:
     # expected number of galaxies, the generator's inputs
 
     def units(self):
-        """The units of the meshes and catalog columns (see the module docstring)."""
-        return {"intensity_mesh": self.unit, "noise_mesh": self.unit, "mean_intensity": self.unit,
+        """The units of mean_intensity, the n_gal mesh and the catalog columns
+        (see the module docstring). The intensity and noise meshes have no
+        entry: they are numbers in units of mean_intensity."""
+        return {"mean_intensity": self.unit,
                 "n_gal_mesh": u.Mpc**-3, "Position": self.Mpch, "RSD_Position": self.Mpch,
                 "Velocity": u.km / u.s, "luminosity": u.erg / u.s, "flux": FLUX_UNIT}
 
@@ -904,13 +927,13 @@ def paint_and_smooth(indices, weights, N_mesh, box_size, s_par, s_perp, tophat):
     return smoothing.apply_filter(mesh, D)
 
 
-@partial(jax.jit, static_argnums=(6, 7, 8, 9, 10, 11))
-def power_spectra(I, n_gal, noise_I, I_mean, n_bar, mask, box_size, kmin, kmax, nkbin, tracers,
-                  sky_R=None):
-    """Step 6: k and P0, P2 of each tracer, from the intensity mesh I and its
-    mean I_mean (same unit), the noise in units of I_mean, the n_gal mesh and
-    n_bar per slice (same unit), the mask (None for none) and the sky radius
-    sky_R (Mpc/h) of the sky-subtracted tracers."""
+@partial(jax.jit, static_argnums=(5, 6, 7, 8, 9, 10))
+def power_spectra(I, n_gal, noise_I, n_bar, mask, box_size, kmin, kmax, nkbin, tracers, sky_R=None):
+    """Step 6: k and P0, P2 of each tracer, from the intensity mesh I and the
+    noise, both in units of the mean intensity, the n_gal mesh and n_bar per
+    slice (same unit), the mask (None for none) and the sky radius sky_R
+    (Mpc/h) of the sky-subtracted tracers."""
+    I_mean = 1.0  # I is in units of the mean intensity
     delta_I = prepare.prepared_intensity(I, I_mean, box_size, noise_I, mask)
     delta_g = prepare.prepared_n_gal(n_gal, n_bar, mask)
     pairs = {"intensity": (delta_I, None), "n_gal": (delta_g, None), "cross": (delta_I, delta_g)}

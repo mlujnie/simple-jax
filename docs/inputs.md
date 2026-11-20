@@ -315,8 +315,8 @@ every galaxy is detected.
   function of z, see [Differences from SIMPLE](differences_from_simple.md),
   entry 11). If the intensity map's selection then has no galaxies in the
   whole box (e.g. `undetected` with S_lim below the flux of `Lmin`
-  everywhere), `mean_intensity` is 0 and the map's power spectra are NaN
-  (0/0). In the galaxy map of the mock, a slice with n̄ = 0 is set to
+  everywhere), `mean_intensity` is 0 and the map (which is divided by
+  it) and its power spectra are NaN (0/0). In the galaxy map of the mock, a slice with n̄ = 0 is set to
   δ = 0, as in SIMPLE (`simple/simple.py`, `Pk_multipoles`), so its power
   spectra stay finite. The model (`Power_Spectrum_Model`) does not describe
   such a map: it divides by n̄ of each slice, and returns `inf` for the
@@ -384,8 +384,8 @@ lengths are computed at z_mid and used for the whole box.
 
 * The noise is drawn independently in every cell, as a Gaussian with
   standard deviation σ, from the seed. It is returned as its own mesh,
-  `noise_mesh`, and added to the intensity map only for the power spectra,
-  as in SIMPLE.
+  `noise_mesh` (in units of the mean intensity, like the intensity map),
+  and added to the intensity map only for the power spectra, as in SIMPLE.
 * σ must be a quantity in a unit of the map's dimension, in any unit
   (e.g. SIMPLE's I_ν unit for an I_ν map, which is converted to Jy/sr). A
   plain number raises an error ([Units](units.md), "`sigma_noise` must have

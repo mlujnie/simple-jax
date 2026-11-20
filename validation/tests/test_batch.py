@@ -196,7 +196,10 @@ def test_steps_under_one_jit(name):
     spec.loader.exec_module(example)
 
     intensity_mesh = example.intensity_mesh_function(mock)
-    np.testing.assert_array_equal(intensity_mesh(3), jax.jit(mock.simulate)(3)["intensity_mesh"])
+    mesh, I_mean = intensity_mesh(3)
+    simulated = jax.jit(mock.simulate)(3)
+    np.testing.assert_array_equal(mesh, simulated["intensity_mesh"])
+    np.testing.assert_array_equal(I_mean, simulated["mean_intensity"])
 
 
 # The compiled path, PR B (test plan B1-B4): jax.jit(simulate) and run_batch

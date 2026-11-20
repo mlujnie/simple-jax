@@ -161,10 +161,11 @@ step](classes.md) names the function of each.
 4. **The means.** The mean intensity Ī (one number, averaged over the
    slices along the line of sight) and the mean galaxy density n̄(z) of
    each slice are computed from the luminosity function and the selection
-   (with a flux limit per cell, Ī is the measured mean of the map).
+   (with a flux limit per cell, Ī is the measured mean of the map). The
+   intensity map is returned divided by Ī.
 5. **Noise.** Gaussian pixel noise is drawn in every cell, kept as its own
-   map.
-6. **Power spectra.** The maps are divided by their means. From the
+   map, also in units of Ī.
+6. **Power spectra.** The galaxy map is divided by n̄(z). From the
    intensity map, the sky is subtracted if asked, the noise is added, and
    the mean of each slice along the line of sight is subtracted. The mask
    is applied to both maps, and the monopole and quadrupole of the power

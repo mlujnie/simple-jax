@@ -238,6 +238,10 @@ quantities, with these differences:
   reads `.value` gets others. I_λ maps and brightness temperatures keep
   SIMPLE's units. P(k) is not affected, since the maps are divided by their
   mean.
+* `lim.intensity_mesh` and `lim.noise_mesh` are quantities in units of the
+  mean intensity, as in SIMPLE. `lim.mean_intensity` is that intensity as a
+  number in the map unit (SIMPLE: 1.0 in a unit that is the mean intensity
+  itself), so `.to(unit)` gives the same and `.value` does not.
 * `lim.cat["luminosity"]` is in erg/s (SIMPLE: in `luminosity_unit`).
 * `lim.noise_mesh` is None without `sigma_noise` (SIMPLE: a mesh of zeros).
 
@@ -254,8 +258,9 @@ units, each with a first axis of one row per seed:
 | the number of galaxies | `len(lim.cat["Position"])` | `N_galaxies` |
 | the catalog | `lim.cat` | none (use `LognormalIntensityMock`) |
 
-The maps are in the map unit `mock.unit` (erg/s/cm²/arcsec²/Å for I_λ,
-Jy/sr for I_ν, μK for T_b) and n_gal in 1/Mpc³; [Outputs](outputs.md)
+The intensity and noise maps are in units of `mean_intensity`, which is in
+the map unit `mock.unit` (erg/s/cm²/arcsec²/Å for I_λ, Jy/sr for I_ν, μK
+for T_b), and n_gal is in 1/Mpc³; [Outputs](outputs.md)
 has every key with its shape and unit. Most numpy functions accept JAX
 arrays, and `np.asarray` turns one into a numpy array. A JAX array cannot
 be changed in place (`P0[0] = 1` raises a `TypeError`), so convert it

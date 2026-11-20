@@ -167,10 +167,18 @@ def test_round_trip(name, compiled, tmp_path):
 def assert_simple_units(mock, config, results, filenames):
     """The meshes and catalog columns in the files have SIMPLE's units, and
     the results' values in them: the results' units are those of
-    simple_jax.mock, positions in Mpc/h, so 1/h times them in Mpc."""
+    simple_jax.mock, positions in Mpc/h, so 1/h times them in Mpc. The
+    intensity and noise meshes are in units of the mean intensity, which is
+    their unit attribute, with all its digits."""
     unit = backends.intensity_unit(config)  # SIMPLE's map unit
     unit = u.Jy / u.sr if unit == backends.I_NU_UNIT else unit  # simple-jax's I_nu maps are in Jy/sr
-    map_unit = {key: unit for key in ["intensity_mesh", "noise_mesh", "mean_intensity"]}
+    I_mean = float(results["mean_intensity"]) * unit
+    map_unit = {"intensity_mesh": u.Unit(I_mean), "noise_mesh": u.Unit(I_mean), "mean_intensity": unit}
+    for filename in filenames:
+        with h5py.File(filename, "r") as h:
+            for key in ["intensity_mesh", "noise_mesh"]:
+                if key in h:  # all digits, not the six of str(unit)
+                    assert u.Quantity(h[key].attrs["unit"]).to_value(unit) == I_mean.value
     for filename in filenames:
         with h5py.File(filename, "r") as h:
             for key, unit in dict(SIMPLE_UNITS, **map_unit).items():
@@ -217,17 +225,23 @@ def assert_saved_pk(new, loaded, results, filename, compiled=False):
 
 
 def test_partial_results(tmp_path):
-    """Results of a partial run (only the intensity mesh, no mean intensity)
-    and a seed given to save_to_file, as examples/partial_run.py saves
-    them: only the intensity mesh is written, and the seed instead of the inputs' one."""
+    """Results of a partial run (only the intensity mesh and the mean
+    intensity it is in units of) and a seed given to save_to_file, as
+    examples/partial_run.py saves them: only these two are written, and the
+    seed instead of the inputs' one. Without the mean intensity the mesh is
+    refused, and nothing is written."""
     files = pytest.importorskip("simple_jax.files")
     lim, results = jax_run(RUNS[0])
-    files.save_to_file(lim.mock, {"intensity_mesh": results["intensity_mesh"]}, tmp_path / "mock.h5", seed=5)
+    partial = {key: results[key] for key in ["intensity_mesh", "mean_intensity"]}
+    files.save_to_file(lim.mock, partial, tmp_path / "mock.h5", seed=5)
     new, loaded = files.from_file(tmp_path / "mock.h5")
-    assert new.seed_lognormal == 5 and list(loaded) == ["intensity_mesh"]
+    assert new.seed_lognormal == 5 and sorted(loaded) == ["intensity_mesh", "mean_intensity"]
     np.testing.assert_array_equal(loaded["intensity_mesh"], results["intensity_mesh"])
+    assert loaded["mean_intensity"] == results["mean_intensity"]
     with h5py.File(tmp_path / "mock.h5", "r") as f:
-        assert "mean_intensity" not in f and u.Unit(f["intensity_mesh"].attrs["unit"]) == lim.unit
+        assert u.Unit(f["mean_intensity"].attrs["unit"]) == lim.unit and "n_gal_mesh" not in f
+    with pytest.raises(ValueError, match="mean_intensity"):
+        files.save_to_file(lim.mock, {"intensity_mesh": results["intensity_mesh"]}, tmp_path / "no_mean.h5")
 
 
 @pytest.mark.parametrize("name", SMALL_RUNS)
@@ -282,16 +296,18 @@ def test_partial_results_vmap(tmp_path):
     spec.loader.exec_module(example)
     mock = small_mock("rsd")
     intensity_mesh = example.intensity_mesh_function(mock)  # jitted, seed -> mesh
-    meshes = np.asarray(jax.vmap(intensity_mesh)(np.array(SEEDS)))
+    meshes, I_means = [np.asarray(x) for x in jax.vmap(intensity_mesh)(np.array(SEEDS))]
     assert np.all(np.isfinite(meshes))
     for seed, mesh in zip(SEEDS, meshes):  # each seed's mesh, as with that seed alone
-        np.testing.assert_array_equal(mesh, intensity_mesh(seed))
-    for seed, mesh in zip(SEEDS, meshes):
-        files.save_to_file(mock, {"intensity_mesh": mesh}, tmp_path / f"intensity_mesh_seed{seed}.h5", seed=seed)
-    for seed, mesh in zip(SEEDS, meshes):
+        np.testing.assert_array_equal(mesh, intensity_mesh(seed)[0])
+    for seed, mesh, I_mean in zip(SEEDS, meshes, I_means):
+        files.save_to_file(mock, {"intensity_mesh": mesh, "mean_intensity": I_mean},
+                           tmp_path / f"intensity_mesh_seed{seed}.h5", seed=seed)
+    for seed, mesh, I_mean in zip(SEEDS, meshes, I_means):
         new, loaded = files.from_file(tmp_path / f"intensity_mesh_seed{seed}.h5")
-        assert new.seed_lognormal == seed and list(loaded) == ["intensity_mesh"]
+        assert new.seed_lognormal == seed and sorted(loaded) == ["intensity_mesh", "mean_intensity"]
         np.testing.assert_array_equal(loaded["intensity_mesh"], mesh)
+        assert loaded["mean_intensity"] == I_mean
 
 
 def test_nan_is_refused(tmp_path):
@@ -402,7 +418,7 @@ def assert_simple_agrees(simple, mock, results):
     simple.pop("seed_lognormal", None)
     assert list(simple.pop("differ")) == []
     np.testing.assert_allclose(simple.pop("mean_intensity"), results["mean_intensity"], rtol=1e-7)
-    n_bar = np.asarray(mock.means(results["intensity_mesh"])[1])
+    n_bar = np.asarray(mock.n_bar())
     np.testing.assert_allclose(simple.pop("n_gal_per_slice"), n_bar, rtol=1e-7)
     assert sorted(simple) == sorted(key for key in results if key == "k" or key[-3:] in ["_P0", "_P2"])
     for key in simple:
