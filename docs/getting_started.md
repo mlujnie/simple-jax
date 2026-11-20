@@ -80,7 +80,10 @@ inputs. `run_batch` computes the input P(k) on its first call, compiles the
 whole mock once, and runs it for all seeds together. A seed fixes every random number
 of a mock: the same seed gives the same mock with the same function.
 (`run_batch` and `jax.jit(simulate)` are compiled; they gave the same mock
-as `run()` in every check, but this is not guaranteed on every platform; see [Classes](classes.md).)
+as `run()` in every check, but this is not guaranteed on every platform; see [Classes](classes.md).
+If you compile `jax.jit(mock.simulate)` yourself, a mock with more galaxies
+than its catalog has rows comes back as NaN; do not leave such mocks out of
+an average, see "A catalog that did not fit" in [Outputs](outputs.md).)
 
 **3. The results.** `results` is a dictionary of JAX arrays, each with one
 row per seed: `k`, the power spectra `intensity_P0`, `intensity_P2`,
