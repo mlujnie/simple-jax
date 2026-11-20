@@ -457,7 +457,9 @@ lengths are computed at z_mid and used for the whole box.
   2 k_0, and w = k_0, the fundamental mode of the longest side. The cost
   of the narrower bins in such a box is fewer modes per bin: the first
   four default bins of a 64 × 32 × 32 mesh hold 2, 14, 30 and 54 modes of
-  the full Fourier grid, where bins of width 2 k_0 with edges
+  the full Fourier grid (half as many independent ones, since the modes k
+  and −k of a real field are complex conjugates: the first bin is one
+  independent mode), where bins of width 2 k_0 with edges
   (i + ½) 2 k_0 would hold 28, 112, 212 and 404 (with modes on their
   edges), and the first four default bins of a cubic box hold 18, 62, 98
   and 210. Give `kmin`, `kmax` and `nkbin` for wider bins.
