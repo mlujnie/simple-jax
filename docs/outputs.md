@@ -178,6 +178,11 @@ catalog columns with a unit (`Position`, `RSD_Position`, `Velocity`,
 `LognormalIntensityMock` turns those keys into astropy quantities; the
 intensity and noise meshes (in units of `mean_intensity`), `k` and the
 P0, P2 stay numbers, in h/Mpc and in the units above.
+`mock.in_physical_units(results)` returns every key with a unit as an
+astropy quantity in physical units: the P0, P2 and the two meshes
+multiplied by `mean_intensity` (squared for the intensity P0, P2) in
+float64, k in h/Mpc ([Units](units.md), "The power spectra are in units of
+the mean intensity").
 
 ### The catalog of a compiled mock
 

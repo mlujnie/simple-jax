@@ -302,8 +302,13 @@ class Power_Spectrum_Model(LognormalIntensityMock):
     def get_model(self, tracer, return_3d=False):
         """The model of `tracer` ('intensity', 'n_gal', 'cross',
         'sky_subtracted_intensity' or 'sky_subtracted_cross'): mean k (h/Mpc),
-        monopole and quadrupole ((Mpc/h)^3), preceded by the model on the rfft
-        half grid if return_3d. Also written to out_filename if it is given."""
+        monopole and quadrupole, preceded by the model on the rfft half grid
+        if return_3d. Also written to out_filename if it is given.
+        P0 and P2 are in (Mpc/h)^3 times <I>^2 (intensity), <I> (cross) or 1
+        (n_gal), as the mock's: the model is of the maps divided by their
+        mean, with <I> = self.mean_intensity. With astropy units:
+            k, P0, P2 = model.get_model("intensity")
+            P0 * model.mean_intensity**2 * model.Mpch**3"""
         if tracer not in ["intensity", "n_gal", "cross", "sky_subtracted_intensity",
                           "sky_subtracted_cross"]:
             raise ValueError("Tracer must be intensity, n_gal, cross, sky_subtracted_intensity "

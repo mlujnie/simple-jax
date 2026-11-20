@@ -125,3 +125,16 @@ ax.legend(handles=handles, title=rf"$u_I = \langle I \rangle$ = {u_I:.2g} {unit}
 fig.tight_layout()
 fig.savefig("quickstart_P0.png", dpi=150)
 print("plot saved to quickstart_P0.png")
+
+# the same P(k) in physical units: in_physical_units multiplies P0 and P2 by
+# <I>^2 (intensity) or <I> (cross), in float64, and returns astropy
+# quantities (docs/units.md). Here the first k bin of the first mock's
+# intensity P0, in mock.unit^2 (Mpc/h)^3 and in mock.unit^2 Mpc^3 (without h:
+# 1 (Mpc/h)^3 = h^-3 Mpc^3), at k in h/Mpc and in 1/Mpc
+results_0 = {key: value[0] for key, value in results.items()}  # the first mock
+physical = mock.in_physical_units(results_0)
+k, P0 = physical["k"], physical["intensity_P0"]
+print(f"intensity P0 of seed {seeds[0]} in the first k bin:")
+print(f"  as returned:     {float(results_0['intensity_P0'][0]):.6g} <I>^2 (Mpc/h)^3 at k = {k[0]:.4g}")
+print(f"  physical units:  {P0[0]:.6g}")
+print(f"  without h:       {P0.to(mock.unit**2 * u.Mpc**3)[0]:.6g} at k = {k.to(1 / u.Mpc)[0]:.4g}")
