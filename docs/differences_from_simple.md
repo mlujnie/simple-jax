@@ -612,6 +612,62 @@ re-opened for this page.
   `simple_jax/mock.py` (`__init__`),
   `validation/tests/test_default_bins.py`.
 
+### 16. Unknown keys, switches and unused keys are checked
+
+* **What.** When the mock is made (`simple_jax/inputs.py`, called by
+  `IntensityMock.__init__`, and so in `LognormalIntensityMock` and
+  `Power_Spectrum_Model`):
+  * a key of the input dictionary that simple-jax does not know raises a
+    `ValueError` that names it and the closest known key, and so does an
+    unknown tracer in `run_pk` or an unknown entry of `galaxy_selection`.
+    SIMPLE 25add5b reads the keys it knows with `input_dict[...]` or `in
+    input_dict.keys()` and never looks at the others (read from the code,
+    `simple/simple.py`, not run), and simple-jax did the same up to
+    2fbc1e5;
+  * `verbose`, `calc_pk_lognormal` and `output_galidx`, which simple-jax
+    dropped, are accepted; set to True they give a warning that they are
+    ignored, set to False or None they give none;
+  * the switches `RSD`, `single_redshift`, `brightness_temperature`,
+    `do_spectral_smooth`, `do_spectral_tophat_smooth`, `do_angular_smooth`
+    and the entries of `run_pk` must be True or False (None: not given).
+    Anything else raises a `ValueError`. Before, simple-jax took the
+    truth value of what was given, and SIMPLE does so in `if` statements,
+    so the text `'no'` or `'false'` switched the option on;
+  * a key that is given but not used gives a warning: `dlambda` or `dnu`
+    when `do_spectral_smooth` is not given (with `do_spectral_smooth:
+    False` the user switched the smoothing off, and there is no warning),
+    or the one that does not belong to the way the line is given;
+    `do_spectral_tophat_smooth: True` unless `do_spectral_smooth` is True
+    (the top-hat switch only chooses the shape of the smoothing that
+    `do_spectral_smooth` switches on, in SIMPLE 25add5b too, by reading
+    `simple/simple.py`);
+    `sigma_beam` when `do_angular_smooth` is not given;
+    `limit_ngal` with `min_flux`; `nu_restframe` with `lambda_restframe`;
+    `selection_function` without a `min_flux` mesh.
+  A saved mock file is checked less: SIMPLE's `save_to_file` also writes
+  attributes of its class that are not inputs, so
+  `simple_jax.files.from_file` keeps the known input keys of the file and
+  drops the rest, the three dropped keys included. The kept keys go
+  through the checks of the switches and of `run_pk`, but not through the
+  warnings about keys that are given but not used: a file holds values
+  that the saved mock derived next to the inputs they came from (the
+  `min_flux` computed from `limit_ngal`; in SIMPLE's files `nu_restframe`
+  next to `lambda_restframe`), which is not the user's mistake.
+* **Why.** A misspelled key silently gave the default: in the audit of
+  simple-jax c48cfd5, `sigma_nosie` gave a mock without noise, `min_flx`
+  one without a flux limit, `Rsd: True` a real-space mock,
+  `do_spectral_smoth` no smoothing, `nkbins` the default bins and the
+  tracer `intensty` no power spectrum, all without a message (finding M11;
+  decision D14 of the pre-publication fix plan, Maja, 2026-11-16).
+* **Size.** No result changes for an input that is accepted without a
+  warning. An input for SIMPLE that holds a key SIMPLE ignores (a
+  misspelled one, or a note of the user's own) now raises and must be
+  cleaned.
+* **Source.** `simple_jax/inputs.py`;
+  `validation/tests/test_input_keys.py`; the audit's project files
+  `simple-jax-audit-fable/repro/R4/validation_inputs.py` (cases 9 to 9g,
+  18) and `validation_yaml.py`.
+
 ## Not translated yet
 
 Nothing since steps P13 and P14b: simple-jax reads every input form and
@@ -663,7 +719,8 @@ is made, where SIMPLE calls them where it needs them:
   SIMPLE stops with an error (an AttributeError) on a plain `dk` when `kmax` is its default
   (a quantity).
 * **`verbose`** is accepted, but simple-jax prints nothing (SIMPLE logs its
-  steps unless `verbose` is False).
+  steps unless `verbose` is False); `verbose: True` gives a warning that
+  says so (entry 16).
 
 On four input dictionaries (`validation/simple_input_forms.py`: voxel_length,
 SIMPLE's default k bins (simple-jax's defaults were SIMPLE's then; entry 15)
@@ -677,8 +734,10 @@ a064a48 to 4.1e-8, the detections exactly
 ## Dropped options
 
 * **`calc_pk_lognormal`.** lognormal_galaxies' own P(k) of all galaxies is
-  not computed; the option is dropped without a deprecation message (Maja,
-  2026-11-02, master plan).
+  not computed. The key is accepted, and `calc_pk_lognormal: True` gives a
+  warning that it is ignored (entry 16; decision D14 of the
+  pre-publication fix plan, Maja, 2026-11-16, which replaces "dropped
+  without a deprecation message" of 2026-11-02).
 
 ## Kept as in SIMPLE
 

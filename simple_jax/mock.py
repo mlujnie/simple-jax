@@ -111,7 +111,10 @@ tables are turned into the forms the JAX steps use, once, in __init__:
 SIMPLE evaluates a function where it needs it; the two tables of functions
 are the approximations here, see N_LF and N_Z for their accuracy. A function
 of z is called with one redshift at a time and must return a quantity, as
-SIMPLE's limit_ngal(z). verbose is accepted, but simple-jax prints nothing.
+SIMPLE's limit_ngal(z). A key that is not known raises an error, a switch
+(such as RSD) must be True or False, and a key that is given but not used
+gives a warning (simple_jax.inputs). verbose, calc_pk_lognormal and
+output_galidx are accepted, but ignored: simple-jax prints nothing.
 
 Precision: the meshes, their Fourier transforms, the positions and
 velocities and P(k) on the grid are float32; the other catalog columns, the
@@ -143,7 +146,7 @@ import numpy as np
 from astropy.cosmology import Cosmology, FlatwCDM, realizations
 from astropy.table import Table
 
-from simple_jax import (catalog, cosmology, gaussian_power, linear_power, lognormal_catalog,
+from simple_jax import (catalog, cosmology, gaussian_power, inputs, linear_power, lognormal_catalog,
                         lognormal_field, mean_intensity, noise, painting, power_spectrum, prepare,
                         selection, smoothing, tools)
 
@@ -227,6 +230,7 @@ class IntensityMock:
         if isinstance(input_dict, str):  # the name of a YAML file, as in SIMPLE
             input_dict = tools.yaml_file_to_dictionary(input_dict)
         d = dict(input_dict)
+        inputs.check_keys(d)  # an unknown key (a misspelled one) raises
 
         # cosmology: an astropy cosmology, the name of one in astropy.cosmology
         # (e.g. Planck18), an ECSV file of one, or a dict of FlatwCDM's parameters
@@ -243,6 +247,9 @@ class IntensityMock:
         d = {key: value if key in ("out_dir", "outfile_prefix") else evaluate(value, astropy_cosmo)
              for key, value in d.items()}
         self.input_dict = d  # the evaluated inputs, which simple_jax.files saves
+        # the switches and the tracers of run_pk must be True or False, and the tracers known
+        inputs.check_switches(d)
+        inputs.check_run_pk(d.get("run_pk"), TRACERS)
         # Mpc/h as a unit: in a recent astropy u.Mpc / h is a quantity in Mpc, and
         # u.Unit makes it a unit, so that positions in Mpc/h keep their values
         self.Mpch = Mpch = u.Unit(u.Mpc / astropy_cosmo.h)
@@ -360,6 +367,9 @@ class IntensityMock:
         # checked here, not when the maps are painted. Without a flux limit every
         # galaxy is detected, so a map of the undetected ones would be empty
         no_limit = self.S_lim is None and self.S_lim_table is None and self.S_lim_mesh is None
+        for key in self.galaxy_selection:
+            if key not in ("intensity", "n_gal"):
+                raise inputs.unknown_key_error(key, ["intensity", "n_gal"], "galaxy_selection")
         for tracer in ("intensity", "n_gal"):
             if tracer not in self.galaxy_selection:
                 raise ValueError(f"galaxy_selection needs the key '{tracer}'")
@@ -472,6 +482,8 @@ class IntensityMock:
         else:  # bins of the default width w (exactly, if kmax is the default too)
             self.nkbin = int(np.round((self.kmax - self.kmin) / w))
 
+        # a key that is given but not used gives a warning
+        inputs.warn_unused(d, flux_limit_mesh=self.S_lim_mesh is not None)
         # the values that steps compute on first use and keep (generator_grids, run_batch)
         self._cache = {}
         # the settings' numpy arrays as read-only copies, so that an in-place change raises

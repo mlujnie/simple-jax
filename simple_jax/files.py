@@ -58,6 +58,7 @@ Differences from SIMPLE's save_to_file, so that a loaded mock is the same mock:
 Units in the results dictionary are those of simple_jax.mock.
 """
 import os
+import warnings
 
 import astropy.units as u
 import h5py
@@ -65,6 +66,7 @@ import numpy as np
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
+from simple_jax.inputs import KNOWN_KEYS
 from simple_jax.mock import FLUX_UNIT, TRACERS
 from simple_jax.simple_interface import LognormalIntensityMock
 
@@ -213,7 +215,21 @@ def from_file(filename, catalog_filename=None):
                 d[key] = item[()]
             elif key not in MESHES + ["mean_intensity"] and "unit" in item.attrs:
                 d[key] = read_quantity(item)  # box_size, a min_flux or sigma_noise mesh
-        mock = LognormalIntensityMock(d)
+        # SIMPLE's save_to_file also writes the attributes of its class that are
+        # not inputs (the cell size, the output subfolder, ...), and its class
+        # ignores them when the file is loaded. Here an unknown key raises
+        # (simple_jax.inputs), so only the inputs are kept (without the keys
+        # that simple-jax dropped, such as verbose, which do nothing)
+        d = {key: value for key, value in d.items() if key in KNOWN_KEYS}
+        # A file also holds values that the saved mock derived (the min_flux
+        # that it computed from limit_ngal; in SIMPLE's files nu_restframe next
+        # to lambda_restframe), so the warnings about keys that are given but
+        # not used would blame the user for what the file's writer did: they
+        # are switched off while the file's inputs are read. The errors (a
+        # switch that is not a boolean, an unknown tracer) stay.
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="the input '.*' is given but not used")
+            mock = LognormalIntensityMock(d)
         unit = units(mock)
         results = {key: read_quantity(f[key]).to_value(unit[key])
                    for key in MESHES + ["mean_intensity"] if key in f}
