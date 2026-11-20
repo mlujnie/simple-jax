@@ -436,8 +436,9 @@ lengths are computed at z_mid and used for the whole box.
   i = 0, 1, 2, ..., up to the largest edge that is not above the Nyquist
   frequency k_N. For a cubic box of side L with N cells per side, w is the
   fundamental mode k_F = 2π / L: the bins run from k_F / 2 to
-  (N/2 − ½) k_F (N even), N/2 − 1 of them, and bin i holds the modes around
-  (i + 1) k_F. The k = 0 mode is in no bin. No mode lies on an edge:
+  (N/2 − ½) k_F for even N, N/2 − 1 of them, and from k_F / 2 to
+  (N/2) k_F = k_N for odd N, (N − 1)/2 of them; bin i holds the modes
+  around (i + 1) k_F. The k = 0 mode is in no bin. No mode lies on an edge:
   every mode has |k|² / k_F² equal to a whole number, and (i + ½)² =
   i² + i + ¼ is never one. So round-off cannot move a mode from one bin to
   the next. These are not SIMPLE's default bins (kmin = 0, edges i k_F,
@@ -453,7 +454,15 @@ lengths are computed at z_mid and used for the whole box.
   is odd and one k_0 less if it is even. Examples: 48 × 32 × 40 cells:
   M = 480, w = 15 k_0, the fundamental mode of the shortest side;
   64 × 32 × 32 cells: M = 64, the shortest side's fundamental mode is
-  2 k_0, and w = k_0, the fundamental mode of the longest side.
+  2 k_0, and w = k_0, the fundamental mode of the longest side. The cost
+  of the narrower bins in such a box is fewer modes per bin: the first
+  four default bins of a 64 × 32 × 32 mesh hold 2, 14, 30 and 54 modes of
+  the full Fourier grid, where bins of width 2 k_0 with edges
+  (i + ½) 2 k_0 would hold 28, 112, 212 and 404 (with modes on their
+  edges), and the first four default bins of a cubic box hold 18, 62, 98
+  and 210. Give `kmin`, `kmax` and `nkbin` for wider bins.
+* A given `kmin` that leaves no room for one bin of width w below k_N
+  raises an error, unless `kmax` is given too.
 * If `kmin` is given and `kmax` is not, the default `kmax` is `kmin` + n w
   with the largest whole n for which it is not above k_N. If `kmax` is
   given and `nkbin` is not, the bins are only about w wide.

@@ -89,8 +89,9 @@ function as a CSV file, a table or a Python function; the flux limit
 min_flux as a number, a mesh (array or HDF5 file), an ECSV table of z or a
 function of z; limit_ngal as a number, an ECSV table of z or a function of
 z; sigma_noise as one quantity, a mesh (a quantity array or HDF5 file), an
-ECSV table of z or a function of z; N_mesh or voxel_length; and SIMPLE's
-defaults for kmin, kmax and nkbin (or the deprecated dk). The functions and
+ECSV table of z or a function of z; N_mesh or voxel_length; and kmin, kmax
+and nkbin (or the deprecated dk), with defaults that are not SIMPLE's (see
+the k bins in __init__). The functions and
 tables are turned into the forms the JAX steps use, once, in __init__:
 
 * the luminosity function f(L): the table of f at N_LF luminosities spaced
@@ -427,7 +428,7 @@ class IntensityMock:
         self.sigma_noise = sigma
 
         # power spectra: tracers and nkbin k bins from kmin to kmax (h/Mpc;
-        # SIMPLE's defaults if not given); the sky radius R (Mpc/h) of the
+        # the defaults below if not given); the sky radius R (Mpc/h) of the
         # footprint, if a tracer is sky-subtracted or footprint_radius is
         # given (for Pk_multipoles of a tracer not in run_pk)
         self.tracers = tuple(t for t in TRACERS if d.get("run_pk", {}).get(t))
@@ -448,6 +449,11 @@ class IntensityMock:
         kmax = kmin + np.floor((k_N - kmin) / w + 1e-9) * w
         self.kmin = kmin
         self.kmax = u.Quantity(d["kmax"] if d.get("kmax") is not None else kmax, 1 / Mpch).to_value(1 / Mpch)
+        if d.get("kmax") is None and not self.kmin < self.kmax:  # n = 0 or below
+            raise ValueError(
+                f"kmin = {self.kmin:.6g} h/Mpc leaves no room for a default k bin of width "
+                f"{w:.6g} h/Mpc below the Nyquist frequency of the mesh, k_N = {k_N:.6g} h/Mpc, "
+                f"where the default kmax ends. Give a smaller kmin, or give kmax (and nkbin).")
         if not self.kmin < self.kmax:
             raise ValueError(f"kmin = {self.kmin:.6g} h/Mpc must be below kmax = {self.kmax:.6g} h/Mpc")
         if self.kmax > k_N * (1 + 1e-9):  # 1e-9: a kmax given as k_N is not above it by round-off

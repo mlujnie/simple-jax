@@ -573,7 +573,8 @@ re-opened for this page.
   same defaults up to 499b0ed. Now its default bins have the edges
   (i + ½) w, from w / 2 up to the largest edge that is not above the
   Nyquist frequency k_N = π / (cell size), with w = k_F for a cubic box
-  (N/2 − 1 bins for N cells per side, N even). For a box that is not
+  (N/2 − 1 bins for N cells per side if N is even; (N − 1)/2 bins, the last
+  edge at k_N, if N is odd). For a box that is not
   cubic, w is the largest odd multiple of k_0 = 2π / (D M) that is not
   above the fundamental mode of the shortest side (D the cell size, M the
   least common multiple of `N_mesh`; `docs/inputs.md`, "Power spectra").

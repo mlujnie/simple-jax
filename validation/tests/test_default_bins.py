@@ -20,8 +20,11 @@ cubic box (default_bin_width for a non-cubic one).
   default bin edge, in whole-number arithmetic and in floating point; with
   the fundamental mode of the shortest side as the width, modes of the
   64 x 32 x 32 mesh do.
+* test_odd_mesh: for an odd number of cells the last edge is k_N itself,
+  also when round-off leaves (k_N - kmin) / w just below a whole number.
 * test_given_bins: kmin, kmax and nkbin that are given are used as before,
-  and a given kmin moves the default kmax along with it.
+  and a given kmin moves the default kmax along with it; a kmin that leaves
+  no room for a default bin below k_N raises an error that says so.
 * test_first_bin_of_a_mock: the first default bin of a mock's power spectrum
   holds the modes around k_F, not k = 0.
 """
@@ -107,6 +110,24 @@ def test_no_mode_on_an_edge(N_mesh):
     assert distance.min() > 1e-6, distance.min()
 
 
+@pytest.mark.parametrize("N", [7, 11, 19, 21, 31, 35, 311])
+def test_odd_mesh(N):
+    # k_N = (N / 2) k_F is the edge ((N - 1) / 2 + 1/2) k_F, so the bins run
+    # from k_F / 2 to k_N, (N - 1) / 2 of them. In floating point
+    # (k_N - kmin) / w can come out just below (N - 1) / 2: for the boxes of
+    # this file's mock(), which are 8 N Mpc/h up to the round-off of the unit
+    # conversion, it is 2.9999999999999996 for N = 7, 8.999999999999998 for
+    # N = 19 and 16.999999999999996 for N = 35 (the first assert). Without the
+    # 1e-9 in mock.py these three lose their last bin
+    from simple_jax import power_spectrum as ps
+    m = mock((N,) * 3)
+    k_F = 2 * np.pi / (8.0 * N)
+    ratio = (np.pi * N / m.box[0] - m.kmin) / ps.default_bin_width(m.N_mesh, m.box)
+    assert (ratio < (N - 1) // 2) == (N in (7, 19, 35))
+    assert m.nkbin == (N - 1) // 2
+    assert (m.kmin, m.kmax) == pytest.approx((0.5 * k_F, np.pi / 8.0), rel=1e-12)
+
+
 def test_given_bins():
     # config 1's own bins are used as given
     m = mock((64, 64, 64), kmin=0.02, kmax=0.39, nkbin=10)
@@ -120,6 +141,14 @@ def test_given_bins():
     # kmax given: kmin = k_F / 2 and bins of about k_F
     m = mock((64, 64, 64), kmax=20.2 * k_F)
     assert m.kmin == pytest.approx(0.5 * k_F, rel=1e-12) and m.nkbin == 20
+    # kmin within one bin width of k_N, or above it, and no kmax: no default bin fits
+    for kmin in [31.7 * k_F, 40 * k_F]:
+        with pytest.raises(ValueError, match="no room for a default k bin") as error:
+            mock((64, 64, 64), kmin=kmin)
+        assert f"kmin = {kmin:.6g} h/Mpc" in str(error.value) and "k_N = 0.392699 h/Mpc" in str(error.value)
+    assert mock((64, 64, 64), kmin=31.7 * k_F, kmax=32 * k_F, nkbin=2).nkbin == 2  # with kmax given: used
+    with pytest.raises(ValueError, match="must be below kmax"):  # the error of a given kmax
+        mock((64, 64, 64), kmin=0.3, kmax=0.2)
     # nkbin given: the default range in that many bins
     m = mock((64, 64, 64), nkbin=5)
     assert (m.kmin, m.kmax) == pytest.approx((0.5 * k_F, 31.5 * k_F), rel=1e-12) and m.nkbin == 5
