@@ -685,7 +685,10 @@ class IntensityMock:
         (N, 3; needed with RSD only). The luminosities (erg/s) and the noise
         mesh are drawn with `seed` unless given, and so are the detections
         with a detection probability. A given `noise_mesh` is an input and so
-        in self.unit, like sigma_noise.
+        in self.unit, like sigma_noise; the noise_mesh that is returned is in
+        units of mean_intensity, so multiply a returned one by its
+        mean_intensity before giving it here again (nothing can tell the two
+        apart; see docs/outputs.md).
         Returns a dictionary: the catalog() columns, as numpy arrays of N
         rows (the steps run on the padded catalog, see padded), and, as JAX
         arrays, intensity_mesh (smoothed, without noise) and noise_mesh (0

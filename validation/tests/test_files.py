@@ -229,7 +229,8 @@ def test_partial_results(tmp_path):
     intensity it is in units of) and a seed given to save_to_file, as
     examples/partial_run.py saves them: only these two are written, and the
     seed instead of the inputs' one. Without the mean intensity the mesh is
-    refused, and nothing is written."""
+    refused, and nothing is written (no file is made); a file that has
+    the mesh without the mean intensity is refused by from_file."""
     files = pytest.importorskip("simple_jax.files")
     lim, results = jax_run(RUNS[0])
     partial = {key: results[key] for key in ["intensity_mesh", "mean_intensity"]}
@@ -242,6 +243,49 @@ def test_partial_results(tmp_path):
         assert u.Unit(f["mean_intensity"].attrs["unit"]) == lim.unit and "n_gal_mesh" not in f
     with pytest.raises(ValueError, match="mean_intensity"):
         files.save_to_file(lim.mock, {"intensity_mesh": results["intensity_mesh"]}, tmp_path / "no_mean.h5")
+    assert not os.path.exists(tmp_path / "no_mean.h5")
+    # and a file that has the mesh but no mean intensity is refused when it is loaded
+    with h5py.File(tmp_path / "mock.h5", "a") as f:
+        del f["mean_intensity"]
+    with pytest.raises(ValueError, match="mean_intensity"):
+        files.from_file(tmp_path / "mock.h5")
+
+
+def test_meshes_in_other_units_load(tmp_path):
+    """from_file returns the intensity and noise meshes in units of the file's
+    mean_intensity whatever unit the file has them in. A file of the run
+    with noise is rewritten in two other forms:
+    * the meshes in the map unit, as simple-jax wrote them before the maps
+      were returned in units of the mean intensity (the dataset times the
+      float32 mean, the unit attribute the map unit): they load back to
+      1e-6 of the largest value of each mesh (float32 rounding of the
+      product and the quotient);
+    * SIMPLE's form, the unit attribute the mean intensity with astropy's
+      six digits (str(unit)): they load back to 2e-6 (the six digits).
+    A from_file that took the datasets' numbers without their unit would
+    return the first form wrong by the factor of the mean intensity (the
+    second form only shows that such a unit is read)."""
+    files = pytest.importorskip("simple_jax.files")
+    lim, results = jax_run(RUNS[0])
+    assert np.ndim(results["noise_mesh"]) == 3
+    I_mean = float(results["mean_intensity"]) * lim.unit
+    files.save_to_file(lim.mock, results, tmp_path / "mock.h5")
+    for form, rtol in [("map unit", 1e-6), ("six digits", 2e-6)]:
+        with h5py.File(tmp_path / "mock.h5", "a") as f:
+            for key in ["intensity_mesh", "noise_mesh"]:
+                if form == "map unit":
+                    f[key][...] = np.asarray(results[key]) * np.float32(I_mean.value)
+                    f[key].attrs["unit"] = str(lim.unit)
+                else:
+                    f[key][...] = np.asarray(results[key])
+                    f[key].attrs["unit"] = str(u.Unit(I_mean))
+                    assert len(f[key].attrs["unit"].split()[0]) <= 12  # e.g. 8.04157e-23: six digits
+        _, loaded = files.from_file(tmp_path / "mock.h5")
+        for key in ["intensity_mesh", "noise_mesh"]:
+            expected = np.asarray(results[key])
+            assert loaded[key].shape == expected.shape
+            np.testing.assert_allclose(loaded[key], expected, rtol=0, atol=rtol * np.max(np.abs(expected)),
+                                       err_msg=f"{form} {key}")
 
 
 @pytest.mark.parametrize("name", SMALL_RUNS)

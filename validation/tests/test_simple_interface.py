@@ -443,3 +443,17 @@ def test_empty_intensity_map_is_refused(tmp_path):
     with pytest.raises(ValueError, match="mean intensity is 0"):
         lim.run(save_results=False)
     assert lim.N_gal_detected == 0 and lim.intensity_mesh is None
+
+
+def test_noise_before_the_map_is_refused():
+    """With a min_flux mesh the mean intensity is the mean of the painted
+    intensity mesh, so the noise, which is in units of it, cannot be drawn
+    before the map is painted: get_intensity_noise_cube raises a ValueError
+    that says so (astropy's unit of scale 0 would raise a UnitScaleError).
+    The 16^3 mock with a min_flux mesh and noise of test_batch.py."""
+    from validation.tests.test_batch import small_mock
+    lim = small_mock("probabilistic", simple_interface=True)
+    assert lim.sigma_noise is not None and lim.intensity_mesh is None
+    with pytest.raises(ValueError, match="paint_intensity_mesh first"):
+        lim.get_intensity_noise_cube()
+    assert lim.noise_mesh is None

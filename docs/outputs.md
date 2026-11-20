@@ -44,12 +44,14 @@ have shape (4, nkbin), the meshes (4, *N_mesh), and `mean_intensity`,
 intensity and noise maps are returned divided by Ī, so their numbers are of
 order one, and `mean_intensity` gives Ī in the map unit:
 
-    I = np.asarray(results["intensity_mesh"]) * float(results["mean_intensity"])  # the map in mock.unit
+    I = np.asarray(results["intensity_mesh"], np.float64) * float(results["mean_intensity"])  # the map in mock.unit
 
-Do this multiplication in numpy, which makes float64 of it, if you go on
-to square the map: an I_λ map is about 1e-23 erg/s/cm²/arcsec²/Å, and its
-square, 1e-46, is below the smallest float32 number, so the variance of a
-float32 map in that unit comes out as 0.
+The `np.float64` matters if you go on to square the map: without it the
+product is float32, as the returned map (numpy keeps the dtype of a
+float32 array that is multiplied by a Python float). An I_λ map is about
+1e-23 erg/s/cm²/arcsec²/Å, and its square, 1e-46, is below the smallest
+float32 number, so the variance of a float32 map in that unit comes out as
+0.
 
 Ī is the *expected* mean intensity, computed from the luminosity function
 and the selection and averaged over the slices along the line of sight. So
@@ -129,6 +131,16 @@ a file), in the units of the table above: the intensity and noise meshes
 in units of the mean intensity. A noise mesh that you give to
 `run_from_catalog` is an input, in the map unit like `sigma_noise`; it
 comes back in `noise_mesh` divided by Ī.
+
+So `noise_mesh` has two units: the map unit where it is an input of
+`run_from_catalog` or `padded_run`, and Ī where it is a result and where
+`multipoles` takes it. Do not give a returned `noise_mesh` back to
+`run_from_catalog`: nothing can tell the two apart, and the noise would be
+too large or too small by the factor 1/Ī in the map unit (for an I_λ map,
+1/Ī is about 1e22 and the intensity P0 comes out as `inf`; for an I_ν map
+in Jy/sr, where Ī can be of order 1e3, the noise would be that much too
+small and the P(k) finite). Multiply it by `mean_intensity` first, in
+float32 as the map.
 
 `mock.units()` gives the unit of `mean_intensity`, the galaxy mesh and the
 catalog columns with a unit (`Position`, `RSD_Position`, `Velocity`,
@@ -239,7 +251,7 @@ and astropy quantities in the units above:
 | Attribute | What it is |
 | --- | --- |
 | `lim.cat` | the catalog, a dictionary of the columns of the table above |
-| `lim.intensity_mesh`, `lim.noise_mesh` | the intensity and noise meshes, as in SIMPLE quantities in units of Ī: `.value` is the map divided by Ī, and the unit is Ī itself (e.g. 3.7e-23 erg/s/cm²/arcsec²/Å), so `.to(lim.unit)` gives the map in the map unit |
+| `lim.intensity_mesh`, `lim.noise_mesh` | the intensity and noise meshes, as in SIMPLE quantities in units of Ī: `.value` is the map divided by Ī, and the unit is Ī itself (e.g. 3.7e-23 erg/s/cm²/arcsec²/Å), so `.to(lim.unit)` gives the map in the map unit, in float32 as the mesh: use `lim.intensity_mesh.astype(np.float64).to(lim.unit)` before squaring an I_λ map (see above) |
 | `lim.n_gal_mesh` | the galaxy mesh |
 | `lim.mean_intensity` | Ī, a quantity in the map unit |
 | `lim.matter_mesh` | the generator's lognormal matter density δ_m, with `run_lognormal_simulation(output_matter=True)`; None otherwise |
