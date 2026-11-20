@@ -283,8 +283,10 @@ def test_expected_counts(tmp_path):
     # simple-jax #131). Measured for seeds 1 to 12 at simple-jax 04bb36e:
     # chi^2 / n from 0.988 to 1.020 (mean 1.007, standard deviation 0.010)
     # with sd = 0.012 and n = 29,100 to 30,500 of the 32,768 cells.
-    # Tolerance: 4 sd. Control: without the term in |s| chi^2 / n is 1.10 to
-    # 1.14 for these seeds; required: more than 1 + 6 sd (about 1.07).
+    # Over 60 seeds the independent check of #131 measured a standard
+    # deviation of 0.0152, so sd is about a quarter too small. Tolerance:
+    # 5 sd (0.06). Control: without the term in |s| chi^2 / n is 1.10 to
+    # 1.14 for seeds 1 to 12; required: more than 1 + 5 sd (about 1.06).
     # Measured for seed 1 with the P_lin of main 499b0ed: chi^2 / n = 1.0067
     # for n = 29,526, sd = 0.0123; without the term in |s| 1.130.
     # The size of the shift is not tested here (a shift 2 % too large
@@ -330,8 +332,8 @@ def test_expected_counts(tmp_path):
     assert n > 28000 and sd < 0.015
     # where nothing can change cell, the painted counts are the generator's
     np.testing.assert_allclose((painted - N - linear - absolute)[variance == 0], 0, atol=1e-3)
-    assert abs(chi2(N + linear + absolute) - 1) < 4 * sd, (chi2(N + linear + absolute), sd)
-    assert chi2(N + linear) > 1 + 6 * sd, (chi2(N + linear), sd)  # control: without the term in |s|
+    assert abs(chi2(N + linear + absolute) - 1) < 5 * sd, (chi2(N + linear + absolute), sd)
+    assert chi2(N + linear) > 1 + 5 * sd, (chi2(N + linear), sd)  # control: without the term in |s|
 
 
 def test_plane_wave():
