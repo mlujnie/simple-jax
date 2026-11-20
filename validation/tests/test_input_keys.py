@@ -94,6 +94,8 @@ def make_without_warning(**changes):
 TYPOS = [("sigma_nosie", 2e-22 * I_LAMBDA, "sigma_noise"),
          ("min_flx", 3e-17 * FLUX, "min_flux"),
          ("Rsd", True, "RSD"),
+         ("rsd", True, "RSD"),  # found only without regard to upper and lower case
+         ("LMIN", 1e41 * u.erg / u.s, "Lmin"),
          ("do_spectral_smoth", True, "do_spectral_smooth"),
          ("nkbins", 7, "nkbin"),
          ("lamda_restframe", 1215.67 * u.angstrom, "lambda_restframe"),
@@ -140,8 +142,12 @@ def test_dropped_keys(key):
         make(**{key: True})
     make_without_warning(**{key: False})
     make_without_warning(**{key: None})
-    with pytest.raises(ValueError, match=f"{key} = 'no' must be True or False"):
-        make(**{key: "no"})
+    # what is not a boolean raises, without the warning before it
+    for value in ("no", 1):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(ValueError, match=f"{key} = {value!r} must be True or False"):
+                make(**{key: value})
 
 
 def test_unknown_tracer():
@@ -210,6 +216,9 @@ UNUSED = [({"dlambda": 5 * u.angstrom}, "dlambda", "do_spectral_smooth: True is 
           ({"lambda_restframe": DROP, "nu_restframe": 115.27 * u.GHz, "sigma_noise": DROP,
             "dnu": 1 * u.GHz, "dlambda": 5 * u.angstrom, "do_spectral_smooth": True}, "dlambda",
            "the line is given by nu_restframe"),
+          ({"do_spectral_tophat_smooth": True}, "do_spectral_tophat_smooth", "do_spectral_smooth is not True"),
+          ({"do_spectral_tophat_smooth": True, "do_spectral_smooth": False, "dlambda": 5 * u.angstrom},
+           "do_spectral_tophat_smooth", "do_spectral_smooth is not True, so nothing is smoothed"),
           ({"sigma_beam": 6 * u.arcsec}, "sigma_beam", "do_angular_smooth: True is not given"),
           ({"limit_ngal": 1e-4 / u.Mpc**3}, "limit_ngal", "min_flux is given"),
           ({"nu_restframe": 115.27 * u.GHz}, "nu_restframe", "lambda_restframe is given"),
@@ -233,6 +242,10 @@ def test_used_keys_do_not_warn():
     make_without_warning(lambda_restframe=DROP, nu_restframe=115.27 * u.GHz, sigma_noise=DROP,
                          dnu=1 * u.GHz, do_spectral_smooth=True)
     make_without_warning(min_flux=DROP, limit_ngal=1e-4 / u.Mpc**3)
+    # the top-hat with its smoothing switched on, and switched off itself
+    assert make_without_warning(dlambda=5 * u.angstrom, do_spectral_smooth=True,
+                                do_spectral_tophat_smooth=True).s_par > 0
+    make_without_warning(do_spectral_tophat_smooth=False)
     # a smoothing that is switched off with its switch
     make_without_warning(dlambda=5 * u.angstrom, dnu=1 * u.GHz, do_spectral_smooth=False,
                          sigma_beam=6 * u.arcsec, do_angular_smooth=False)

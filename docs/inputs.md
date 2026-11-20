@@ -92,10 +92,15 @@ The rules, the same as in SIMPLE except where a rule says otherwise:
   when `do_spectral_smooth` is not given, or the one of the two that does
   not belong to the way the line is given; `sigma_beam` when
   `do_angular_smooth` is not given (a smoothing switched off with
-  `do_..._smooth: False` gives no warning); `limit_ngal` together with
-  `min_flux`;
+  `do_..._smooth: False` gives no warning);
+  `do_spectral_tophat_smooth: True` unless `do_spectral_smooth` is True
+  (the top-hat switch only chooses the shape of the smoothing that
+  `do_spectral_smooth` switches on, so without it nothing is smoothed
+  along the line of sight); `limit_ngal` together with `min_flux`;
   `nu_restframe` together with `lambda_restframe`; `selection_function`
-  without a `min_flux` mesh. The mock is made as before.
+  without a `min_flux` mesh. The mock is made as before. Loading a saved
+  mock file (`from_file`) gives none of these warnings: a file holds both
+  `limit_ngal` and the `min_flux` computed from it.
 * **The settings are fixed.** An `IntensityMock` cannot be changed after it
   is made: setting an attribute raises an error. Make a new one for new
   inputs.

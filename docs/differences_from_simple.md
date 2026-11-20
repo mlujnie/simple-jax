@@ -637,13 +637,22 @@ re-opened for this page.
     when `do_spectral_smooth` is not given (with `do_spectral_smooth:
     False` the user switched the smoothing off, and there is no warning),
     or the one that does not belong to the way the line is given;
+    `do_spectral_tophat_smooth: True` unless `do_spectral_smooth` is True
+    (the top-hat switch only chooses the shape of the smoothing that
+    `do_spectral_smooth` switches on, in SIMPLE 25add5b too, by reading
+    `simple/simple.py`);
     `sigma_beam` when `do_angular_smooth` is not given;
     `limit_ngal` with `min_flux`; `nu_restframe` with `lambda_restframe`;
     `selection_function` without a `min_flux` mesh.
-  A saved mock file is not checked in this way: SIMPLE's `save_to_file`
-  also writes attributes of its class that are not inputs, so
+  A saved mock file is checked less: SIMPLE's `save_to_file` also writes
+  attributes of its class that are not inputs, so
   `simple_jax.files.from_file` keeps the known input keys of the file and
-  drops the rest, the three dropped keys included.
+  drops the rest, the three dropped keys included. The kept keys go
+  through the checks of the switches and of `run_pk`, but not through the
+  warnings about keys that are given but not used: a file holds values
+  that the saved mock derived next to the inputs they came from (the
+  `min_flux` computed from `limit_ngal`; in SIMPLE's files `nu_restframe`
+  next to `lambda_restframe`), which is not the user's mistake.
 * **Why.** A misspelled key silently gave the default: in the audit of
   simple-jax c48cfd5, `sigma_nosie` gave a mock without noise, `min_flx`
   one without a flux limit, `Rsd: True` a real-space mock,

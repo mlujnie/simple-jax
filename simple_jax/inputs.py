@@ -60,14 +60,10 @@ def unknown_key_error(key, known, where="input"):
 def check_keys(d):
     """Raise a ValueError for a key of the input dictionary d that
     simple-jax does not know, naming the closest known key. A key that
-    simple-jax dropped from SIMPLE is accepted; it gives a warning if it is
-    switched on (anything but False or None), since then the user asks for
-    what is not done."""
+    simple-jax dropped from SIMPLE is accepted (check_switches warns if it
+    is switched on)."""
     for key in d:
-        if key in DROPPED_KEYS:
-            if d[key] is not None and d[key] is not False:
-                warnings.warn(f"the input '{key}' is ignored: {DROPPED_KEYS[key]}.")
-        elif key not in KNOWN_KEYS:
+        if key not in KNOWN_KEYS and key not in DROPPED_KEYS:
             raise unknown_key_error(key, KNOWN_KEYS + list(DROPPED_KEYS))
 
 
@@ -76,9 +72,13 @@ def check_switches(d):
     False (or None, as if not given). Text such as 'no' or 'false' is
     refused: Python takes every non-empty string as true, so it would switch
     the option on. Call it on the evaluated inputs, where a YAML string
-    'False' has become False."""
+    'False' has become False. A key that simple-jax dropped from SIMPLE
+    gives a warning if it is switched on, since then the user asks for what
+    is not done."""
     for key in SWITCHES:
         check_bool(key, d.get(key))
+        if key in DROPPED_KEYS and d.get(key):  # True (after check_bool it is a boolean or None)
+            warnings.warn(f"the input '{key}' is ignored: {DROPPED_KEYS[key]}.")
 
 
 def check_bool(name, value):
@@ -106,7 +106,10 @@ def warn_unused(d, flux_limit_mesh):
     used, with the reason. flux_limit_mesh: whether min_flux is a mesh.
     A smoothing length whose switch is given as False does not warn: the
     user switched the smoothing off and may switch it on again. It warns if
-    the switch is not given at all, since then it was probably forgotten."""
+    the switch is not given at all, since then it was probably forgotten.
+    do_spectral_tophat_smooth: True warns unless do_spectral_smooth is True:
+    it only chooses the shape of the smoothing that do_spectral_smooth
+    switches on."""
     given = {key for key, value in d.items() if value is not None}
     by_wavelength = "lambda_restframe" in given  # the line is given by its rest wavelength
     unused = [
@@ -117,6 +120,8 @@ def warn_unused(d, flux_limit_mesh):
          "the line is given by nu_restframe, so the smoothing length is dnu"),
         ("dnu", d.get("do_spectral_smooth") and by_wavelength,
          "the line is given by lambda_restframe, so the smoothing length is dlambda"),
+        ("do_spectral_tophat_smooth", d.get("do_spectral_tophat_smooth") and not d.get("do_spectral_smooth"),
+         "do_spectral_smooth is not True, so nothing is smoothed along the line of sight"),
         ("sigma_beam", "do_angular_smooth" not in given, "do_angular_smooth: True is not given"),
         ("limit_ngal", "min_flux" in given, "min_flux is given and sets the flux limit"),
         ("nu_restframe", by_wavelength, "lambda_restframe is given and sets the line"),
