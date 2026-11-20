@@ -113,7 +113,11 @@ ACCEPTED = [("2", 2), ("-1e-3", -1e-3), ("+2.5", 2.5), ("1 + 2 * 3 - 4 / 8", 6.5
             ("4e-3 / u.Mpc**3", 4e-3 / u.Mpc**3), ("2**0.5 * u.Mpc**-3", 2**0.5 * u.Mpc**-3),
             ("const.c / (1215.67 * u.AA)", const.c / (1215.67 * u.AA)), ("cosmo.h", h),
             ("np.array([512, 256, 256]) * u.Mpc / cosmo.h", np.array([512, 256, 256]) * u.Mpc / h),
-            ("  6 * u.arcsec ", 6 * u.arcsec), ("1e42 * u.erg / u.s", 1e42 * u.erg / u.s)]
+            ("  6 * u.arcsec ", 6 * u.arcsec), ("1e42 * u.erg / u.s", 1e42 * u.erg / u.s),
+            # a list times or divided by a unit or a quantity is the array, as in Python
+            ("[512, 256, 256] * u.Mpc / cosmo.h", [512, 256, 256] * u.Mpc / h),
+            ("(512, 256, 256) * u.Mpc", (512, 256, 256) * u.Mpc), ("u.Mpc * [1, 2]", u.Mpc * [1, 2]),
+            ("[1, 2] / u.Mpc", [1, 2] / u.Mpc), ("[1, 2] * const.c", [1, 2] * const.c)]
 
 
 @pytest.mark.parametrize("expression, value", ACCEPTED)
@@ -132,7 +136,7 @@ REFUSED = [("__import__('os').system('echo hi') or 0.02", "is not allowed"),
            ("u.Quantity(3)", "'u.Quantity(3)' is not allowed"), ("u.Unit", "no unit 'Unit'"),
            ("u.def_unit", "no unit 'def_unit'"), ("u.__dict__", "no unit '__dict__'"),
            ("u.Mpc.to(u.km)", "is not allowed"), ("u.Mpc.__class__", "is not allowed"),
-           ("const.codata2018", "no constant 'codata2018'"), ("cosmo.H0", "'cosmo.H0' is not allowed"),
+           ("const.si", "no constant 'si'"), ("const.Constant", "no constant 'Constant'"), ("cosmo.H0", "'cosmo.H0' is not allowed"),
            ("cosmo.H(2.0)", "is not allowed"), ("cosmo", "'cosmo' is not allowed"), ("np", "'np' is not allowed"),
            ("(1).__class__", "is not allowed"), ("'abc'", "'abc' is not a number"), ("b'abc'", "is not a number"),
            ("1j", "is not a number"), ("np.array([1, 2])[0]", "is not allowed"), ("1 < 2", "is not allowed"),
@@ -141,7 +145,13 @@ REFUSED = [("__import__('os').system('echo hi') or 0.02", "is not allowed"),
            ("7 % 2", "is not allowed"), ("not True", "is not allowed"), ("f'{1}'", "is not allowed"),
            ("9**9**9", "the exponent 9 ** 9 must be a number up to 100"), ("10**400", "the exponent 400"),
            ("2**u.Mpc", "the exponent u.Mpc"), ("2**True", "the exponent True"),
-           ("[0] * 10**9", "arithmetic with the list"), ("[1, 2] + [3]", "arithmetic with the list"),
+           ("2**-400", "the exponent -400"), ("np.ones([3])", "is not allowed"),
+           ("np.array([1], [2])", "is not allowed"),
+           ("[0] * 10**9", "arithmetic with the list"), ("10**9 * [0]", "arithmetic with the list '[0]'"),
+           ("[1, 2] + [3]", "arithmetic with the list"), ("3 * [1, 2] * u.Mpc", "arithmetic with the list"),
+           ("[1, 2] + u.Mpc", "arithmetic with the list"), ("[1, 2] ** u.Mpc", "arithmetic with the list"),
+           ("-[1, 2]", "arithmetic with the list"),
+           ("3e-17 * u.erg / u.s / u.cm^2", "is not a power in Python: write ** for a power"),
            ("(1 == 1) and 2", "is not allowed"), ("x := 3", "invalid syntax")]
 
 
@@ -219,6 +229,29 @@ def test_quantity_strings(tmp_path):
     assert mock.s_perp == pytest.approx(reference.s_perp, rel=1e-12)
 
 
+def test_astropy_quantity_that_is_python_syntax():
+    # '1e-3 / Mpc**3' is Python syntax, but with a name that parse refuses; astropy reads it as a quantity
+    from simple_jax import inputs
+    assert_identical(inputs.evaluate("limit_ngal", "1e-3 / Mpc**3"), u.Quantity(1e-3, u.Mpc**-3), "limit_ngal")
+    with pytest.raises(ValueError, match="'Mpcc' is not allowed"):  # parse's reason, if astropy refuses too
+        inputs.evaluate("limit_ngal", "1e-3 / Mpcc**3")
+    # only a bare name is tried as a quantity: astropy would read '7 % 2' as 14 percent
+    with pytest.raises(ValueError, match="'7 % 2' is not allowed"):
+        inputs.evaluate("kmin", "7 % 2")
+
+
+def test_seed_as_text(tmp_path):
+    # LognormalIntensityMock takes the seed before IntensityMock reads the strings; SIMPLE's own
+    # tests/test_lim_input.yaml has "seed_lognormal: None" (before: the text 'None' was kept as the seed)
+    from simple_jax.simple_interface import LognormalIntensityMock
+    assert LognormalIntensityMock(quickstart("seed_lognormal: 1", "seed_lognormal: '7'", tmp_path)).seed_lognormal == 7
+    drawn = LognormalIntensityMock(quickstart("seed_lognormal: 1", "seed_lognormal: None", tmp_path)).seed_lognormal
+    assert isinstance(drawn, int) and 0 <= drawn < 2**32
+    for text in ("'7.5'", "'[7]'", "'True'", "seven"):
+        with pytest.raises(ValueError, match="seed_lognormal = "):
+            LognormalIntensityMock(quickstart("seed_lognormal: 1", f"seed_lognormal: {text}", tmp_path))
+
+
 def test_text_keys(tmp_path):
     from simple_jax import inputs
     # text that eval would read as an expression stays text
@@ -275,5 +308,5 @@ def test_file_attributes_are_not_expressions(key, text, tmp_path):
         inputs.parse(text)  # an expression that an input may hold
     with h5py.File(filename, "a") as f:
         f.attrs[key] = text
-    with pytest.raises(ValueError, match=f"the attribute {key} = .* of .*mock.h5 is neither a number or a quantity"):
+    with pytest.raises(ValueError, match=f"the attribute {key} = .* of .*mock.h5 is neither a number nor a quantity"):
         files.from_file(filename)

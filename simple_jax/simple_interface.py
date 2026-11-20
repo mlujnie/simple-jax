@@ -77,6 +77,11 @@ class LognormalIntensityMock:
         self.out_dir = input_dict.get("out_dir", "./data")
         self.outfile_prefix = input_dict.get("outfile_prefix", "example")
         self.seed_lognormal = input_dict.get("seed_lognormal")
+        if isinstance(self.seed_lognormal, str):  # a YAML string: 'None' (as in SIMPLE's test file) or '7'
+            seed = inputs.evaluate("seed_lognormal", self.seed_lognormal)
+            if seed is not None and (isinstance(seed, bool) or not np.isscalar(seed) or seed != int(seed)):
+                raise ValueError(f"seed_lognormal = {self.seed_lognormal!r} must be a whole number or None")
+            self.seed_lognormal = None if seed is None else int(seed)
         if self.seed_lognormal is None:
             self.seed_lognormal = np.random.randint(2**32 - 1)
         self.mock = IntensityMock(dict(input_dict, seed_lognormal=self.seed_lognormal,

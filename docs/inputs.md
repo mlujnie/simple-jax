@@ -65,8 +65,15 @@ The rules, the same as in SIMPLE except where a rule says otherwise:
   `'np.array([512, 512, 512]) * u.Mpc / cosmo.h'` (a box of 512 Mpc/h). An
   expression may hold:
   * numbers, `True`, `False` and `None`;
-  * `+ - * / **` and parentheses;
-  * lists, and `np.array([...])` of a list;
+  * `+ - * / **` and parentheses. An exponent is a plain number of at
+    most 100, and a power of a whole number is computed in floating point
+    (`2**3` is 8.0), so that no power can take long (`9**9**9` is
+    refused). Write a power as `**`, not `^`;
+  * lists, and `np.array([...])` of a list. A list takes no arithmetic
+    (`[32] * 3` and `[1, 2] + [3]` are refused; write
+    `np.array([...])`), but times or divided by a unit or a quantity,
+    where it is the array of its entries, as in Python:
+    `[512, 512, 512] * u.Mpc / cosmo.h`;
   * `np.inf` and `np.pi`;
   * astropy's units as `u.<unit>` (`u.Mpc`, `u.erg`) and constants as
     `const.<constant>` (`const.c`);
@@ -77,10 +84,13 @@ The rules, the same as in SIMPLE except where a rule says otherwise:
 
   Anything else, such as another function, another attribute of `np`, `u`
   or `cosmo`, or a name, raises a `ValueError` that names the key and the
-  string, when the mock is made. A string that is not written as Python is
-  read as a quantity in astropy's own form, so `'9 arcmin'` and
-  `'3e-17 erg / (s cm2)'` work too; a misspelled unit raises the same
-  `ValueError`. SIMPLE evaluates every string with Python's `eval`, which
+  string, when the mock is made. A string that is not such an expression
+  is read as a quantity in astropy's own form, so `'9 arcmin'`,
+  `'3e-17 erg / (s cm2)'` and `'1e-3 / Mpc**3'` work too (astropy's reader
+  of quantities knows numbers and unit names and evaluates nothing); a
+  misspelled unit raises the same `ValueError`. In
+  `LognormalIntensityMock`, `seed_lognormal` as a string is read in the
+  same way and must be a whole number or `None`. SIMPLE evaluates every string with Python's `eval`, which
   runs any code in it, and simple-jax did so up to 2fbc1e5. An input for
   SIMPLE with another Python expression in a string must be rewritten, or
   given as a Python dictionary with the value itself

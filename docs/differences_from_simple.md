@@ -706,8 +706,10 @@ re-opened for this page.
   (`test_input_strings.py::test_shipped_strings`). An input for SIMPLE
   whose strings hold other Python (a function call such as `np.sqrt(2)`,
   `cosmo.H0`, an exponent above 100) must be rewritten or given as a
-  Python dictionary. A power of two whole numbers is computed in floating
-  point (`2**3` is 8.0), so that a large power cannot take long.
+  Python dictionary. A power of a whole number is computed in floating
+  point (`2**3` is 8.0), so that a large power cannot take long. A list
+  takes arithmetic only with a unit or a quantity (`[512, 512, 512] *
+  u.Mpc` is read; `[32] * 3` is refused).
 * **Source.** `simple_jax/inputs.py`, `simple_jax/files.py`
   (`text_attribute`); `validation/tests/test_input_strings.py`; the
   audit's project file `simple-jax-audit-fable/repro/R4/validation_yaml.py`.

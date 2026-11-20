@@ -208,7 +208,7 @@ def text_attribute(key, value, filename):
         if key in FILE_OR_VALUE_KEYS and os.path.exists(value):
             return value
         file = " nor the name of an existing file" if key in FILE_OR_VALUE_KEYS else ""
-        raise ValueError(f"the attribute {key} = {value!r} of {filename} is neither a number or a "
+        raise ValueError(f"the attribute {key} = {value!r} of {filename} is neither a number nor a "
                          f"quantity{file}: {error}") from None
 
 

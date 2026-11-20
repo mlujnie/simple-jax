@@ -168,8 +168,10 @@ def evaluate(key, value, cosmo=None):
     of a file that exists. Any other string is an expression (parse), like
     '1215.67 * u.angstrom' or 'np.array([512, 512, 512]) * u.Mpc / cosmo.h'
     with cosmo the astropy cosmology of the inputs, or a quantity as astropy
-    reads it, like '9 arcmin' (and as simple_jax.files writes it). A string
-    that is neither raises a ValueError that names the key and the string.
+    reads it, like '9 arcmin' or '1e-3 / Mpc**3' (and as simple_jax.files
+    writes it; astropy's reader of quantities has its own grammar of numbers
+    and unit names and evaluates nothing). A string that is neither raises a
+    ValueError that names the key and the string.
 
     SIMPLE evaluates the string with eval and, if that and u.Quantity fail,
     keeps it as text, so a misspelled unit became "a file name" and failed
@@ -188,6 +190,11 @@ def evaluate(key, value, cosmo=None):
             return u.Quantity(value)
         except Exception as quantity_error:  # astropy's reason says more than Python's "invalid syntax"
             reason = f"{error.msg} as an expression; as a quantity: {str(quantity_error).rstrip('.')}"
+    except UnknownName as error:  # a quantity in astropy's form can also be Python syntax: '1e-3 / Mpc**3'
+        try:
+            return u.Quantity(value)
+        except Exception:
+            reason = str(error)  # parse's reason names the name that is refused
     except Exception as error:  # written as Python, but with something parse does not accept
         reason = str(error)
     file = "the name of an existing file, " if key in FILE_OR_VALUE_KEYS else ""
@@ -197,6 +204,13 @@ def evaluate(key, value, cosmo=None):
                      "cosmo.h; anything else must be given in a Python dictionary, as its value.")
 
 
+class UnknownName(ValueError):
+    """A bare name in an expression (Mpc, input). Only then is the string
+    also tried as an astropy quantity ('1e-3 / Mpc**3'); for anything else
+    that parse refuses, astropy could read another meaning into Python
+    syntax ('7 % 2' would be 14 percent)."""
+
+
 def parse(expression, cosmo=None):
     """The value of an expression written as Python, without eval: the
     syntax tree that Python's ast module makes of it is walked, and only
@@ -204,7 +218,11 @@ def parse(expression, cosmo=None):
 
     * numbers, True, False and None;
     * lists and tuples of them, and np.array(list);
-    * + - * / ** of two values and + - of one;
+    * + - * / ** of two values and + - of one. The exponent is a plain
+      number of at most MAX_POWER, and a whole number that is raised to a
+      power becomes a float (2**3 is 8.0). A list takes no arithmetic, but
+      for * or / with a unit or a quantity, where it is the array of its
+      entries ([512, 512, 512] * u.Mpc), as it is for Python;
     * np.inf, np.pi, u.<unit> (astropy.units), const.<constant>
       (astropy.constants) and cosmo.h (the h of the cosmology `cosmo`).
 
@@ -226,7 +244,7 @@ def value_of(node, cosmo):
     if isinstance(node, ast.UnaryOp) and type(node.op) in UNARY:
         return UNARY[type(node.op)](operand_of(node.operand, cosmo))
     if isinstance(node, ast.BinOp) and type(node.op) in BINARY:
-        left, right = operand_of(node.left, cosmo), operand_of(node.right, cosmo)
+        left, right = operands(node, cosmo)
         if isinstance(node.op, ast.Pow):
             # a plain, small exponent: 9**9**9 would compute for hours
             if isinstance(right, bool) or not isinstance(right, (int, float)) or abs(right) > MAX_POWER:
@@ -253,17 +271,38 @@ def value_of(node, cosmo):
     if (isinstance(node, ast.Call) and text_of(node.func) == "np.array" and len(node.args) == 1
             and not node.keywords and isinstance(node.args[0], (ast.List, ast.Tuple))):
         return np.array(value_of(node.args[0], cosmo))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitXor):
+        raise ValueError(f"'^' in '{text_of(node)}' is not a power in Python: write ** for a power")
+    if isinstance(node, ast.Name):
+        raise UnknownName(f"'{node.id}' is not allowed")
     raise ValueError(f"'{text_of(node)}' is not allowed")
 
 
+def operands(node, cosmo):
+    """The two values that the + - * / ** of `node` acts on. A list is
+    allowed only where Python makes an array of it: times or divided by an
+    astropy unit or quantity ([512, 512, 512] * u.Mpc). With a number, *
+    would repeat the list (10**9 * [0] fills the memory), so that and all
+    other arithmetic with a list is refused."""
+    values = [value_of(node.left, cosmo), value_of(node.right, cosmo)]
+    for i, side in enumerate([node.left, node.right]):
+        if isinstance(values[i], list):
+            with_unit = isinstance(values[1 - i], (u.UnitBase, u.Quantity))
+            if not (with_unit and isinstance(node.op, (ast.Mult, ast.Div))):
+                raise ValueError(f"arithmetic with the list '{text_of(side)}' is not allowed; "
+                                 "write np.array([...])")
+            values[i] = np.array(values[i])
+    return values
+
+
 def operand_of(node, cosmo):
-    """The value of a node that + - * / ** act on: not a list, which * would
-    repeat ([0] * 10**9 fills the memory); np.array([...]) is one."""
+    """The value of a node that + or - in front acts on: not a list."""
     if isinstance(node, (ast.List, ast.Tuple)):
         raise ValueError(f"arithmetic with the list '{text_of(node)}' is not allowed; write np.array([...])")
     return value_of(node, cosmo)
 
 
 def text_of(node):
-    """The node written out as Python, for the error messages."""
-    return ast.unparse(node)
+    """The node written out as Python, for the error messages (ast.unparse
+    is new in Python 3.9; before, the node's description by ast.dump)."""
+    return ast.unparse(node) if hasattr(ast, "unparse") else ast.dump(node)
