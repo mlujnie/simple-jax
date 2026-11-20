@@ -464,6 +464,11 @@ def test_loading_a_file_does_not_warn(tmp_path):
             new, loaded = files.from_file(tmp_path / "mock.h5")
         assert new.mock.lambda_0 == pytest.approx(lim.mock.lambda_0, rel=1e-6)  # the line is still lambda_restframe's
         np.testing.assert_array_equal(loaded["intensity_mesh"], results["intensity_mesh"])
+    # only those warnings are switched off: another one still comes through from_file
+    with h5py.File(tmp_path / "mock.h5", "a") as f:
+        f.attrs["kmax"] = 2 * f.attrs["kmax"]  # above the Nyquist frequency of the mesh
+    with pytest.warns(UserWarning, match="is above the Nyquist frequency of the mesh"):
+        files.from_file(tmp_path / "mock.h5")
     # the same inputs given by the user do warn
     with pytest.warns(UserWarning, match="the input 'limit_ngal' is given but not used"):
         pytest.importorskip("simple_jax.simple_interface").LognormalIntensityMock(dict(

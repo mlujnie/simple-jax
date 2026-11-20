@@ -66,7 +66,7 @@ import numpy as np
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
-from simple_jax.inputs import KNOWN_KEYS
+from simple_jax.inputs import FILE_OR_VALUE_KEYS, KNOWN_KEYS, TEXT_KEYS
 from simple_jax.mock import FLUX_UNIT, TRACERS
 from simple_jax.simple_interface import LognormalIntensityMock
 
@@ -187,14 +187,41 @@ def save_to_file(mock, results, filename, catalog_filename=None, seed=None):
         save_galaxy_catalog(mock, results, catalog_filename)
 
 
+def text_attribute(key, value, filename):
+    """The attribute `key` of a mock file as an input: a value that is not
+    text, and the text of a key that takes text (inputs.TEXT_KEYS), as they
+    are; other text as the number or the quantity it spells (save_to_file
+    writes a quantity with one value as str(quantity), e.g. '1215.67
+    Angstrom', which astropy's unit reader reads), or as the name of a table
+    file that exists (min_flux, limit_ngal, sigma_noise). Any other text
+    raises a ValueError: a data file holds values, so nothing in it is read
+    as an expression (inputs.parse), and nothing can reach Python's eval."""
+    if not isinstance(value, str) or key in TEXT_KEYS or key not in KNOWN_KEYS:
+        return value
+    try:
+        return float(value)
+    except ValueError:
+        pass
+    try:
+        return u.Quantity(value)
+    except Exception as error:
+        if key in FILE_OR_VALUE_KEYS and os.path.exists(value):
+            return value
+        file = " nor the name of an existing file" if key in FILE_OR_VALUE_KEYS else ""
+        raise ValueError(f"the attribute {key} = {value!r} of {filename} is neither a number or a "
+                         f"quantity{file}: {error}") from None
+
+
 def from_file(filename, catalog_filename=None):
     """Load a file of save_to_file or of SIMPLE's save_to_file: returns the
     mock (simple_jax.simple_interface.LognormalIntensityMock) and a
     dictionary of the meshes and mean_intensity (and the catalog columns of
-    catalog_filename) in the units of simple_jax.mock. Only load files you trust: text
-    attributes are evaluated with eval, as in SIMPLE."""
+    catalog_filename) in the units of simple_jax.mock. A text attribute
+    is read as a number, a quantity or a file name (text_attribute), never
+    as a Python expression (SIMPLE reads it with eval)."""
     with h5py.File(filename, "r") as f:
-        d = dict(f.attrs)  # the parameters with one value
+        # the parameters with one value
+        d = {key: text_attribute(key, value, filename) for key, value in f.attrs.items()}
         for key, item in f.items():
             if key == "astropy_cosmo":
                 table = Table()

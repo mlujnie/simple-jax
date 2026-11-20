@@ -71,7 +71,8 @@ files.
 ## Inputs
 
 As in SIMPLE, an input with a dimension is an astropy quantity, or a string
-that evaluates to one, as in SIMPLE's YAML files (e.g.
+that gives one, as in SIMPLE's YAML files (read without `eval`, see
+[Inputs](inputs.md); e.g.
 `'1215.67 * u.angstrom'` or `'np.array([512, 512, 512]) * u.Mpc / cosmo.h'`).
 `LognormalIntensityMock` converts each one to its own unit once, when it is
 made, so any unit of the right dimension can be given. For example
