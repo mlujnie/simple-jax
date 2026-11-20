@@ -351,6 +351,23 @@ every galaxy is detected.
   spectra stay finite. The model (`Power_Spectrum_Model`) does not describe
   such a map: it divides by n̄ of each slice, and returns `inf` for the
   n_gal power spectrum and NaN for the cross power spectrum.
+* **A velocity-integrated flux limit** (Jy km/s, as radio line surveys
+  give it) is not a flux, and astropy refuses to convert it
+  (`UnitConversionError`: 'Jy km / s' and 'erg / (s cm2)' are not
+  convertible). Convert it first: a line of width Δv in velocity is
+  Δν = ν_obs Δv / c wide in observed frequency, with
+  ν_obs = ν_rest / (1 + z), so the flux is F = (S Δv) ν_obs / c. With
+  astropy, for 1 Jy km/s of a line at ν_rest = 115.27 GHz and z = 2:
+
+  ```python
+  import astropy.constants as const
+  nu_obs = 115.27 * u.GHz / (1 + 2.0)
+  (1 * u.Jy * u.km / u.s * nu_obs / const.c).to(u.erg / u.s / u.cm**2)  # 1.2817e-18 erg / (s cm2)
+  ```
+
+  (By hand: 1e-23 erg/s/cm²/Hz × 3.8423e10 Hz × 1 km/s / 299792.458 km/s
+  = 1.2817e-18 erg/s/cm².) Since ν_obs changes along the box, a limit
+  that is constant in Jy km/s is a `min_flux` function of z.
 * **`min_flux` as a function of z** takes one redshift and returns a flux
   quantity. simple-jax calls it at 1000 redshifts across the box (and a
   margin) and interpolates linearly; for S_lim ∝ 1/D_L(z)² in a 512 Mpc/h
