@@ -35,7 +35,9 @@ It chains the simple_jax modules:
        probability p(flux / S_lim), drawn with jax.random from the seed
        (stage catalog.SELECTION_STAGE); SIMPLE ignores selection_function
        without a mesh, and so does this. Without min_flux, limit_ngal (a
-       target density of detected galaxies, a number) gives one S_lim for
+       target density of detected galaxies, a quantity; SIMPLE means it in
+       1/Mpc^3 without h, and a quantity in another density unit, such as
+       self.Mpch**-3, is converted; one number for the box) gives one S_lim for
        the box: selection.flux_limit_for_mean_density over the slice
        redshifts, as SIMPLE does
     3. meshes (painting, smoothing): the intensity of the selected galaxies,
@@ -519,15 +521,16 @@ class IntensityMock:
             return None
         return selection.flux_limit_of_redshift(z, *self.S_lim_table)
 
-    def intensity(self, L, z, V_cell):
+    def intensity(self, L, z, V_cell_Mpc3):
         """The map's weight (in self.unit) of galaxies with luminosity L (erg/s)
-        at redshift z in a cell of V_cell (Mpc^3, without h: self.V_cell_Mpc3), see painting."""
+        at redshift z in a cell of the volume V_cell_Mpc3 (Mpc^3, without h:
+        self.V_cell_Mpc3, not self.V_cell, which is in (Mpc/h)^3), see painting."""
         if self.brightness_temperature:
-            return painting.brightness_temperature(L, z, self.nu_0, V_cell, self.cosmo)
+            return painting.brightness_temperature(L, z, self.nu_0, V_cell_Mpc3, self.cosmo)
         if self.lambda_0 is not None:
-            return painting.intensity_lambda(L, z, self.lambda_0, V_cell, self.cosmo)
+            return painting.intensity_lambda(L, z, self.lambda_0, V_cell_Mpc3, self.cosmo)
         # painting.intensity_nu is in SIMPLE's unit (about 1e-34 for a line), converted to Jy/sr
-        return painting.intensity_nu(L, z, self.nu_0, V_cell, self.cosmo) * float(SIMPLE_I_NU_UNIT.to(I_NU_UNIT))
+        return painting.intensity_nu(L, z, self.nu_0, V_cell_Mpc3, self.cosmo) * float(SIMPLE_I_NU_UNIT.to(I_NU_UNIT))
 
     def check_box_length(self):
         """Raises a ValueError if the box, laid along the line of sight around
@@ -926,7 +929,9 @@ class IntensityMock:
             if n > 0 and I_mean is None:
                 raise ValueError(f"{key} is in units of the mean intensity, so `results` must hold mean_intensity")
             if n > 0:  # float64; one mean per mock, along the first axes if there are any
-                if value.ndim <= I_mean.ndim or value.shape[:I_mean.ndim] != I_mean.shape:
+                # (a noise_mesh without sigma_noise is the number 0 of each mock: no further axes)
+                no_noise = key == "noise_mesh" and value.shape == I_mean.shape
+                if not no_noise and (value.ndim <= I_mean.ndim or value.shape[:I_mean.ndim] != I_mean.shape):
                     raise ValueError(f"{key} has the shape {value.shape}; with mean_intensity of shape "
                                      f"{I_mean.shape} (one mean per mock) it must have that shape in front "
                                      "of its own axes")

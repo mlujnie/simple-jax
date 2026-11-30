@@ -31,8 +31,11 @@ a min_flux mesh and so the measured mean, one per seed).
   same after .to(lim.unit) give the map in the map unit; a P(k) with a
   unit that is no P(k) of that tracer raises astropy's UnitConversionError.
 * test_one_mean_per_mock_needs_the_axis: with three means, a P(k) of three
-  bins (no axis of mocks) and one of seven bins raise a ValueError that
-  names the key.
+  bins (no axis of mocks), one of seven bins and one of two mocks raise a
+  ValueError that names the key, and so does an intensity mesh of one
+  number per mock. A noise_mesh of one number per mock is allowed: without
+  sigma_noise the steps return 0 for it ("no noise" in test_quantities and
+  test_batch_of_mocks).
 * test_file_unit_attribute: the unit attribute of a P(k) file of
   simple_jax.files.save_power_spectra, read as docs/units.md says
   (u.Quantity(dataset, unit attribute)), gives the same quantity.
@@ -46,12 +49,15 @@ pytestmark = pytest.mark.fast
 
 
 def the_mock(name):
-    """small_mock(name), or for "five" the "rsd" mock with all five tracers."""
-    if name != "five":
+    """small_mock(name), or for "five" the "rsd" mock with all five tracers,
+    or for "no noise" the "rsd" mock without sigma_noise."""
+    if name not in ("five", "no noise"):
         return small_mock(name)
     mock = pytest.importorskip("simple_jax.mock")  # skips the test if JAX is not installed
     from validation.configs import load_config
     from validation.tests.test_batch import SMALL
+    if name == "no noise":
+        return mock.IntensityMock(dict(dict(load_config("rsd_full"), **SMALL), sigma_noise=None))
     return mock.IntensityMock(dict(load_config("rsd_full"), **SMALL, run_pk={t: True for t in mock.TRACERS}))
 
 
@@ -61,7 +67,7 @@ def P_unit(mock, tracer):
     return n, mock.unit**n * mock.Mpch**3
 
 
-@pytest.mark.parametrize("name", ["rsd", "probabilistic", "five"])
+@pytest.mark.parametrize("name", ["rsd", "probabilistic", "five", "no noise"])
 def test_quantities(name):
     import astropy.units as u
     mock = the_mock(name)
@@ -90,19 +96,25 @@ def test_quantities(name):
     for key in ["intensity_mesh", "noise_mesh"]:
         assert q[key].unit == mock.unit and q[key].dtype == np.float64
         np.testing.assert_allclose(q[key].value, results[key].astype(float) * I_mean, rtol=1e-14)
-        assert np.var(q[key].value) > 0
+        if name == "no noise" and key == "noise_mesh":  # the number 0, not a mesh
+            assert q[key].shape == () and q[key].value == 0
+        else:
+            assert np.var(q[key].value) > 0
     assert q["mean_intensity"] == I_mean * mock.unit
     assert q["n_gal_mesh"].unit == mock.Mpch**-3
     np.testing.assert_array_equal(q["n_gal_mesh"].value, results["n_gal_mesh"])
     assert not isinstance(q["N_galaxies"], u.Quantity)
 
 
-def test_batch_of_mocks():
-    mock = small_mock("probabilistic")
+@pytest.mark.parametrize("name", ["probabilistic", "no noise"])
+def test_batch_of_mocks(name):
+    mock = the_mock(name)
     results = {key: np.asarray(value) for key, value in mock.run_batch([3, 5]).items()}
     I_mean = results["mean_intensity"]
-    assert I_mean.shape == (2,) and I_mean[0] != I_mean[1]
+    assert I_mean.shape == (2,) and (I_mean[0] != I_mean[1] or name == "no noise")
     q = mock.in_physical_units(results)
+    if name == "no noise":  # one 0 per mock
+        assert q["noise_mesh"].shape == (2,) and np.all(q["noise_mesh"].value == 0) and q["noise_mesh"].unit == mock.unit
     for i in range(2):
         np.testing.assert_allclose(q["intensity_P0"][i].value, results["intensity_P0"][i] * I_mean[i]**2, rtol=1e-14)
         np.testing.assert_allclose(q["cross_P2"][i].value, results["cross_P2"][i] * I_mean[i], rtol=1e-14)
@@ -162,9 +174,11 @@ def test_quantities_are_converted():
 def test_one_mean_per_mock_needs_the_axis():
     mock = small_mock("rsd")
     I_mean = np.array([2.0, 3.0, 4.0])
-    for nbins in [3, 7]:
+    for shape in [3, 7, (2, 7)]:  # no axis of mocks (twice), an axis of two mocks for three means
         with pytest.raises(ValueError, match="cross_P0"):
-            mock.in_physical_units({"mean_intensity": I_mean, "n_gal_P0": np.ones(nbins), "cross_P0": np.ones(nbins)})
+            mock.in_physical_units({"mean_intensity": I_mean, "n_gal_P0": np.ones(shape), "cross_P0": np.ones(shape)})
+    with pytest.raises(ValueError, match="intensity_mesh"):  # only a noise mesh may be one number per mock
+        mock.in_physical_units({"mean_intensity": I_mean, "intensity_mesh": np.ones(3)})
     P = mock.in_physical_units({"mean_intensity": I_mean, "cross_P0": np.ones((3, 7))})["cross_P0"]
     np.testing.assert_array_equal(P.value, I_mean[:, None] * np.ones((3, 7)))
 
