@@ -30,15 +30,36 @@ Jy/sr for an I_ν map and μK for a T_b map ([Units](units.md)).
 | `k` | (nkbin,) | float64 | h/Mpc | mean \|k\| of the Fourier modes in each k bin (the same for every seed that ran, see below) |
 | `<tracer>_P0` | (nkbin,) | float64 | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal); u_I = Ī | monopole of the tracer's power spectrum in each k bin |
 | `<tracer>_P2` | (nkbin,) | float64 | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal); u_I = Ī | quadrupole of the tracer's power spectrum in each k bin |
-| `intensity_mesh` | N_mesh | float32 | map unit | line intensity of the galaxies in each cell, smoothed, without noise |
-| `noise_mesh` | N_mesh, or () without `sigma_noise` | float32 | map unit | pixel noise of each cell (0 without `sigma_noise`) |
+| `intensity_mesh` | N_mesh | float32 | Ī = `mean_intensity` | line intensity of the galaxies in each cell, smoothed, without noise, divided by Ī |
+| `noise_mesh` | N_mesh, or () without `sigma_noise` | float32 | Ī = `mean_intensity` | pixel noise of each cell divided by Ī (0 without `sigma_noise`) |
 | `n_gal_mesh` | N_mesh | float32 | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map in each cell |
-| `mean_intensity` | () | float64 | map unit | mean intensity Ī that the intensity map is divided by (below): the mean over the slices along the line of sight, not I(z_mid) ([Conventions](conventions.md)) |
+| `mean_intensity` | () | float64 | map unit | mean intensity Ī that the intensity and noise maps are in units of (below): the mean over the slices along the line of sight, not I(z_mid) ([Conventions](conventions.md)) |
 | `N_galaxies` | () | int64 | none | number of galaxies the generator made |
 
 `run_batch` adds the seed axis in front: for 4 seeds `k` and each P0, P2
 have shape (4, nkbin), the meshes (4, *N_mesh), and `mean_intensity`,
 `N_galaxies` and a noise mesh without noise (4,).
+
+**The maps are in units of the mean intensity.** As SIMPLE's, the
+intensity and noise maps are returned divided by Ī, so their numbers are of
+order one, and `mean_intensity` gives Ī in the map unit:
+
+    I = np.asarray(results["intensity_mesh"], np.float64) * float(results["mean_intensity"])  # the map in mock.unit
+
+The `np.float64` matters if you go on to square the map: without it the
+product is float32, as the returned map (numpy keeps the dtype of a
+float32 array that is multiplied by a Python float). An I_λ map is about
+1e-23 erg/s/cm²/arcsec²/Å, and its square, 1e-46, is below the smallest
+float32 number, so the variance of a float32 map in that unit comes out as
+0.
+
+Ī is the *expected* mean intensity, computed from the luminosity function
+and the selection and averaged over the slices along the line of sight. So
+the map of one mock has a mean near 1, not exactly 1: it differs from 1 by
+that mock's fluctuation. The exception is a flux limit per cell (a
+`min_flux` mesh): there Ī is the measured mean of the mock's own painted
+map, as in SIMPLE, and the map has the mean 1 to float32 rounding
+([Conventions](conventions.md), section 5).
 
 **Tracers.** Only the tracers set to True in the input `run_pk` have P0
 and P2 keys:
@@ -136,13 +157,27 @@ galaxy:
 
 `mock.multipoles(intensity_mesh, n_gal_mesh, noise_mesh)` gives only `k`
 and the P0, P2 keys, from meshes you give (for example meshes loaded from
-a file).
+a file), in the units of the table above: the intensity and noise meshes
+in units of the mean intensity. A noise mesh that you give to
+`run_from_catalog` is an input, in the map unit like `sigma_noise`; it
+comes back in `noise_mesh` divided by Ī.
 
-`mock.units()` gives the unit of the meshes, `mean_intensity` and the
+So `noise_mesh` has two units: the map unit where it is an input of
+`run_from_catalog` or `padded_run`, and Ī where it is a result and where
+`multipoles` takes it. Do not give a returned `noise_mesh` back to
+`run_from_catalog`: nothing can tell the two apart, and the noise would be
+too large or too small by the factor 1/Ī in the map unit (for an I_λ map,
+1/Ī is about 1e22 and the intensity P0 comes out as `inf`; for an I_ν map
+in Jy/sr, where Ī can be of order 1e3, the noise would be that much too
+small and the P(k) finite). Multiply it by `mean_intensity` first, in
+float32 as the map.
+
+`mock.units()` gives the unit of `mean_intensity`, the galaxy mesh and the
 catalog columns with a unit (`Position`, `RSD_Position`, `Velocity`,
 `luminosity`, `flux`), and `lim.quantities(results)` of a
-`LognormalIntensityMock` turns those keys into astropy quantities; `k`
-and the P0, P2 stay numbers, in h/Mpc and in the units above.
+`LognormalIntensityMock` turns those keys into astropy quantities; the
+intensity and noise meshes (in units of `mean_intensity`), `k` and the
+P0, P2 stay numbers, in h/Mpc and in the units above.
 
 ### The catalog of a compiled mock
 
@@ -246,8 +281,9 @@ and astropy quantities in the units above:
 | Attribute | What it is |
 | --- | --- |
 | `lim.cat` | the catalog, a dictionary of the columns of the table above |
-| `lim.intensity_mesh`, `lim.noise_mesh`, `lim.n_gal_mesh` | the meshes |
-| `lim.mean_intensity` | Ī |
+| `lim.intensity_mesh`, `lim.noise_mesh` | the intensity and noise meshes, as in SIMPLE quantities in units of Ī: `.value` is the map divided by Ī, and the unit is Ī itself (e.g. 3.7e-23 erg/s/cm²/arcsec²/Å), so `.to(lim.unit)` gives the map in the map unit, in float32 as the mesh: use `lim.intensity_mesh.astype(np.float64).to(lim.unit)` before squaring an I_λ map (see above) |
+| `lim.n_gal_mesh` | the galaxy mesh |
+| `lim.mean_intensity` | Ī, a quantity in the map unit |
 | `lim.matter_mesh` | the generator's lognormal matter density δ_m, with `run_lognormal_simulation(output_matter=True)`; None otherwise |
 | `lim.velocity_mesh` | the generator's velocity field, shape (n_0, n_1, n_2, 3), km/s, with `run_lognormal_simulation(output_velocity=True)`; None otherwise |
 

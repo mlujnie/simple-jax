@@ -64,14 +64,22 @@ def intensity_unit(config):
 
 
 def in_simple_units(mock, config, results):
-    """The JAX results with the intensity, noise and mean intensity in
-    SIMPLE's unit, intensity_unit(config): simple-jax's I_nu maps are in Jy/sr
-    (simple_jax.mock.I_NU_UNIT). Converted in numpy, which keeps float32
-    numbers below 1.2e-38 (SIMPLE's I_nu maps are about 1e-34)."""
+    """The JAX results with the intensity and noise meshes and the mean
+    intensity as physical maps in SIMPLE's unit, intensity_unit(config), as
+    the stored references hold them. simple-jax returns the two meshes in
+    units of mean_intensity, and mean_intensity in mock.unit (Jy/sr for an
+    I_nu map, simple_jax.mock.I_NU_UNIT): each mesh is multiplied by its
+    mock's mean_intensity in SIMPLE's unit, in float32. Converted in numpy,
+    which keeps float32 numbers below 1.2e-38 (SIMPLE's I_nu maps are about
+    1e-34)."""
     scale = mock.unit.to(intensity_unit(config))
     results = {key: np.asarray(value) for key, value in results.items()}
-    for key in ["intensity_mesh", "noise_mesh", "mean_intensity"]:
-        results[key] = results[key] * results[key].dtype.type(scale)
+    results["mean_intensity"] = results["mean_intensity"] * scale
+    for key in ["intensity_mesh", "noise_mesh"]:
+        # one mean per mock: a number, or with a first axis of mocks (run_compiled)
+        # one per mock, which then multiplies that mock's mesh
+        I_mean = np.float32(results["mean_intensity"]).reshape((-1,) + (1,) * (results[key].ndim - 1))
+        results[key] = results[key] * (I_mean if results[key].ndim > 0 else I_mean[0])
     return results
 
 

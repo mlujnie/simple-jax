@@ -14,7 +14,12 @@ SIMPLE's mock file has
   they are, quantities as text ("1e+41 erg / s");
 * as datasets with a "unit" attribute: the quantities with more values
   (box_size, the meshes, a min_flux or sigma_noise mesh, mean_intensity);
-  the mask "obs_mask" without a unit;
+  the mask "obs_mask" without a unit. The intensity and noise meshes are
+  in units of the mean intensity, as SIMPLE writes them: numbers of order
+  one, whose "unit" attribute is the mean intensity as text (e.g.
+  "3.66e-23 erg / (Angstrom s arcsec2 cm2)", here with all digits, in
+  SIMPLE with six). So the map in the map unit is the dataset times its
+  unit, as for every dataset, and also the dataset times mean_intensity;
 * as groups: the cosmology "astropy_cosmo" (one dataset per parameter of
   astropy's table of it, with its unit and description, and the class in
   the group's attributes), the luminosity function "luminosity_function"
@@ -55,7 +60,8 @@ Differences from SIMPLE's save_to_file, so that a loaded mock is the same mock:
   (SIMPLE cannot save these functions). A sigma_noise table of z is written
   as the sigma mesh too (SIMPLE writes its file name).
 
-Units in the results dictionary are those of simple_jax.mock.
+Units in the results dictionary are those of simple_jax.mock: the
+intensity and noise meshes are numbers in units of mean_intensity.
 """
 import os
 import warnings
@@ -122,13 +128,19 @@ def save_to_file(mock, results, filename, catalog_filename=None, seed=None):
     """Save the mock's inputs and the meshes of `results` (what
     mock.run_from_catalog returns) in SIMPLE's format, and the catalog to
     catalog_filename if given. `results` of a partial run may hold only some
-    meshes, and no mean_intensity: only what it holds is written. `seed` is
+    meshes: only what it holds is written; an intensity or noise mesh needs
+    mean_intensity, which they are in units of (IntensityMock.intensity_map
+    returns it with the mesh). `seed` is
     the seed_lognormal of the results, written instead of the inputs' one
     (IntensityMock takes the seed as an argument, so its inputs may hold
     another seed or none). Raises a ValueError, and writes nothing, if what
-    it would write of `results` holds NaN (refuse_nan)."""
+    it would write of `results` holds NaN (refuse_nan) or an intensity or
+    noise mesh comes without mean_intensity."""
     written = ["mean_intensity"] + MESHES + (CATALOG_KEYS if catalog_filename is not None else [])
     refuse_nan({key: results[key] for key in written if key in results})
+    for key in MESHES[:2]:  # checked before the file is opened, so that nothing is written
+        if np.ndim(results.get(key)) == 3 and results.get("mean_intensity") is None:
+            raise ValueError(f"{key} is in units of mean_intensity, so `results` must hold mean_intensity too")
     unit = units(mock)
     inputs = dict(mock.input_dict) if seed is None else dict(mock.input_dict, seed_lognormal=seed)
     with h5py.File(filename, "w") as f:
@@ -181,8 +193,16 @@ def save_to_file(mock, results, filename, catalog_filename=None, seed=None):
         if "mean_intensity" in results:
             write_quantity(f, "mean_intensity", results["mean_intensity"] * unit["mean_intensity"])
         for key in MESHES:  # the noise mesh only if there is noise; SIMPLE also reads none
-            if np.ndim(results.get(key)) == 3:
+            if np.ndim(results.get(key)) != 3:
+                continue
+            if key == "n_gal_mesh":
                 write_quantity(f, key, np.asarray(results[key]) * unit[key])
+                continue
+            # the intensity and noise meshes are in units of the mean intensity:
+            # that is their unit, written as text with all its digits
+            # (str(unit) would keep six), as in save_power_spectra
+            f[key] = np.asarray(results[key])
+            f[key].attrs["unit"] = str(float(results["mean_intensity"]) * unit["mean_intensity"])
     if catalog_filename is not None:
         save_galaxy_catalog(mock, results, catalog_filename)
 
@@ -216,9 +236,12 @@ def from_file(filename, catalog_filename=None):
     """Load a file of save_to_file or of SIMPLE's save_to_file: returns the
     mock (simple_jax.simple_interface.LognormalIntensityMock) and a
     dictionary of the meshes and mean_intensity (and the catalog columns of
-    catalog_filename) in the units of simple_jax.mock. A text attribute
-    is read as a number, a quantity or a file name (text_attribute), never
-    as a Python expression (SIMPLE reads it with eval)."""
+    catalog_filename) in the units of simple_jax.mock: the intensity and
+    noise meshes in units of the file's mean_intensity, whatever unit the
+    file has them in (SIMPLE's, or simple-jax's before 2026-11-20, which
+    wrote them in the map unit). A text attribute is read as a number, a
+    quantity or a file name (text_attribute), never as a Python expression
+    (SIMPLE reads it with eval)."""
     with h5py.File(filename, "r") as f:
         # the parameters with one value
         d = {key: text_attribute(key, value, filename) for key, value in f.attrs.items()}
@@ -259,7 +282,12 @@ def from_file(filename, catalog_filename=None):
             mock = LognormalIntensityMock(d)
         unit = units(mock)
         results = {key: read_quantity(f[key]).to_value(unit[key])
-                   for key in MESHES + ["mean_intensity"] if key in f}
+                   for key in ["n_gal_mesh", "mean_intensity"] if key in f}
+        for key in MESHES[:2]:  # the intensity and noise meshes, in units of the mean intensity
+            if key in f:
+                if "mean_intensity" not in f:
+                    raise ValueError(f"{filename} has {key} but no mean_intensity, which it is returned in units of")
+                results[key] = read_quantity(f[key]).to_value(u.Unit(read_quantity(f["mean_intensity"])))
     if catalog_filename is not None:
         results.update(read_galaxy_catalog(mock, catalog_filename))
     return mock, results

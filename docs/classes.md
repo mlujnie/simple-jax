@@ -23,9 +23,9 @@ simple-jax differs from SIMPLE, the row says so and names the entry of
 [Differences from SIMPLE](differences_from_simple.md). Units: positions and
 box in Mpc/h, velocities in km/s, luminosities in erg/s, fluxes in
 erg/s/cm², n_gal in 1/Mpc³, k in h/Mpc, P(k) in (Mpc/h)³ times u_I² (intensity), u_I
-(cross) or 1 (n_gal) with u_I = ⟨I⟩, and the intensity
-and noise in the map unit `mock.unit` (I_λ in erg/s/cm²/arcsec²/Å, I_ν in
-Jy/sr, T_b in μK; see [Units](units.md)).
+(cross) or 1 (n_gal) with u_I = ⟨I⟩, the intensity and noise maps in units
+of the mean intensity I_mean, and I_mean in the map unit `mock.unit` (I_λ
+in erg/s/cm²/arcsec²/Å, I_ν in Jy/sr, T_b in μK; see [Units](units.md)).
 
 ## How `run()` and `simulate()` walk through the same steps
 
@@ -37,7 +37,7 @@ Both make one mock for one seed with the same steps, in the same order:
 | 1. redshifts, luminosities, fluxes, cells | `assign_redshift_along_axis()`, `assign_luminosity()`, `assign_flux()`, `get_galaxy_indices(...)` → columns of `lim.cat` | `catalog(...)` (inside `padded_run`) |
 | 2. selection | `apply_selection_function()` → `lim.cat["detected"]` | `detect(...)` (inside `catalog`) |
 | 3. meshes | `paint_intensity_mesh()`, `paint_galaxy_mesh()` → `lim.intensity_mesh`, `lim.n_gal_mesh` | `intensity_map(...)`, `galaxy_map(...)` |
-| 4. means | `lim.mean_intensity` (computed on access) | `means(...)` |
+| 4. means | `lim.mean_intensity` (computed on access) | `I_mean(...)` (inside `intensity_map`), `n_bar()` |
 | 5. noise | `get_intensity_noise_cube()` → `lim.noise_mesh` | `noise_cube(...)` |
 | 6. power spectra | `multipoles(...)` of the meshes; saved by `save_power_spectra` | `multipoles`'s jitted core, `power_spectra(...)` |
 
@@ -50,10 +50,9 @@ dd9aafe, `rsd_full` without its mask, sigma_noise a number, 4-core CPU,
 median of 3 calls after the first; project files `mock-split/`). For the same seed, `simulate` called op by op gives exactly the maps
 and P(k) of `run_from_catalog` on `run_lognormal_simulation`'s catalog
 (`test_batch.py`). `run()` makes the same catalog and gives the same P(k)
-to float32 rounding: it keeps the drawn noise mesh in the map unit, as
-float32, and divides it by I_mean once more (on `rsd_full`, seed 1, at most
-2.8e-7 of the largest |P|; `test_run` in `test_simple_interface.py` checks
-1e-6). Compiled (`jax.jit(simulate)`, `run_batch`), a seed gave the same
+(on `rsd_full`, seed 1, no difference, at simple-jax main 2fbc1e5 with fix
+plan PR 7a, JAX 0.12.0.1 and 0.12.1, x86-64 CPU; `test_run` in
+`test_simple_interface.py` checks 1e-12 of the largest |P|). Compiled (`jax.jit(simulate)`, `run_batch`), a seed gave the same
 mock in every check (CPU, JAX 0.12.0.1: `run_batch` at 64³ on
 `realspace_paper_small_all`, seeds 1-50, P0 within 2.1e-7 of the largest;
 the generator's density field and counts under `jax.jit` at 311³, seed 1).
@@ -103,13 +102,14 @@ entry 1), so the same seed gives the same random numbers in every chain
 | --- | --- | --- | --- | --- |
 | `intensity(L, z, V_cell)` | The intensity (or T_b) that a luminosity L at redshift z gives in a cell of volume V_cell: the painting weight of one galaxy. | L erg/s, z, V_cell Mpc³ → map unit | yes | inside `paint_intensity_mesh`, `intensity_per_luminosity_density` |
 | `indices(cat)`, `selected(cat, tracer)` | The cells the maps are painted in (the RSD cells with RSD), and each galaxy's weight in a tracer's map: 1 if `galaxy_selection` selects it, else 0, and 0 for the padded copies. | catalog → (N, 3) int; (N,) | yes | inside `paint_*_mesh` |
-| `intensity_map(cat, indices)` | Step 3: paints the selected galaxies' intensity into the mesh and smooths it (Gaussian, or a top-hat along the line of sight). | catalog, cells → mesh N_mesh float32, map unit | yes (jitted) | `paint_intensity_mesh` |
+| `intensity_map(cat, indices)` | Steps 3 and 4: paints the selected galaxies' intensity into the mesh, smooths it (Gaussian, or a top-hat along the line of sight) and divides it by the mean intensity I_mean (`I_mean`). | catalog, cells → mesh N_mesh float32 in units of I_mean, and I_mean (map unit) | yes (jitted) | `paint_intensity_mesh` |
 | `galaxy_map(cat, indices)` | Step 3: paints the selected galaxies' number density n_gal (not smoothed). | catalog, cells → mesh N_mesh float32, 1/Mpc³ | yes | `paint_galaxy_mesh` |
 | `slice_redshifts()` | The redshift of each slice along the line of sight (z_mid in all with `single_redshift`). | → (N_mesh[0],) | yes | `redshift_mesh_axis` |
-| `means(I)` | Step 4: the mean intensity I_mean (expected from the luminosity function and the selection, or with a `min_flux` mesh the measured mean of the mesh I) and the expected n̄ of each slice. | intensity mesh → I_mean (map unit), n̄ (N_mesh[0],) 1/Mpc³ | yes | `mean_intensity`, `mean_ngal_per_redshift_mesh` (from `mean_intensity_per_redshift`) |
+| `I_mean(I=None)` | Step 4: the mean intensity I_mean that the intensity and noise maps are in units of: expected from the luminosity function and the selection, or with a `min_flux` mesh the measured mean of the painted mesh I (in the map unit). | painted mesh (only with a `min_flux` mesh) → I_mean (map unit) | yes | `mean_intensity` |
+| `n_bar()` | Step 4: the expected n̄ of each slice. | → n̄ (N_mesh[0],) 1/Mpc³ | yes | `mean_ngal_per_redshift_mesh` (from `mean_intensity_per_redshift`) |
 | `mesh_n_bar(z)` | With a `min_flux` mesh: the expected n̄ of each slice from the mesh and p(r), the mean over the slice's cells. | slice redshifts → (N_mesh[0],) 1/Mpc³ | yes | `mean_intensity_per_redshift(..., use_mesh_means=False)` for n_gal |
 | `noise_cube(seed, I_mean)` | Step 5: the pixel noise, normal numbers times sigma_noise / I_mean; 0 without `sigma_noise`. | seed, I_mean → mesh in units of I_mean | yes | `get_intensity_noise_cube` |
-| `multipoles(intensity_mesh, n_gal_mesh, noise_mesh=0, tracers=None)` | Steps 4 and 6 on given meshes: the means, then each tracer's maps prepared (divided by their mean, noise added, mask, sky subtraction) and its monopole P0 and quadrupole P2 in k bins. | meshes → `{"k", "<tracer>_P0", "<tracer>_P2"}` | yes (jitted) | `Pk_multipoles` (with `_get_prepared_intensity_mesh`, `_get_prepared_n_gal_mesh`, `get_sky_background`, `bin_scipy`) |
+| `multipoles(intensity_mesh, n_gal_mesh, noise_mesh=0, tracers=None)` | Steps 4 and 6 on given meshes (the intensity and noise meshes in units of I_mean, as the steps return them): n̄, then each tracer's maps prepared (the galaxy map divided by n̄, noise added, mask, sky subtraction) and its monopole P0 and quadrupole P2 in k bins. | meshes → `{"k", "<tracer>_P0", "<tracer>_P2"}` | yes (jitted) | `Pk_multipoles` (with `_get_prepared_intensity_mesh`, `_get_prepared_n_gal_mesh`, `get_sky_background`, `bin_scipy`) |
 
 ### Whole runs
 
@@ -150,10 +150,10 @@ section "Interface differences").
 | `assign_flux()` | `catalog.flux` | `cat["flux"]` | nothing | Interface: "Arguments" (no `luminosity` argument) |
 | `get_galaxy_indices(position, indices)` | `cells` | `cat[indices]` | nothing | none |
 | `apply_selection_function()` | `detect(..., seed_lognormal)` | `cat["detected"]` | nothing | entry 1 (the probabilistic draw); `min_flux` from `limit_ngal` is set in `__init__` (Interface, "SIMPLE's other names") |
-| `paint_intensity_mesh(position=None)` | `intensity_map`, `cells` | `intensity_mesh` (float32 quantity) | nothing | entry 6 (float32); Interface: "I_nu maps in Jy/sr", "RSD columns", "Arguments" |
+| `paint_intensity_mesh(position=None)` | `intensity_map`, `cells` | `intensity_mesh` (float32 quantity in units of the mean intensity, as SIMPLE's) | nothing | entry 6 (float32); Interface: "I_nu maps in Jy/sr", "RSD columns", "Arguments" |
 | `paint_galaxy_mesh(position=None)` | `galaxy_map`, `cells` | `n_gal_mesh` | nothing | entry 6; Interface: "RSD columns" |
-| `mean_intensity` (property) | `means` of `intensity_mesh` | nothing (computed on each access) | nothing | Interface: "Attributes" |
-| `get_intensity_noise_cube()` | `means`, `noise_cube(seed_lognormal, ...)` | `noise_mesh` (None without `sigma_noise`) | nothing | entry 1; Interface: "Attributes", "No steps run on their own" |
+| `mean_intensity` (property) | `I_mean`; with a `min_flux` mesh the mean of `intensity_mesh` (for a mesh that `paint_intensity_mesh` or `from_file` made, the mean it was divided by) | nothing (computed on each access) | nothing | Interface: "Attributes" |
+| `get_intensity_noise_cube()` | `mean_intensity`, `noise_cube(seed_lognormal, ...)` | `noise_mesh` (a quantity in units of the mean intensity; None without `sigma_noise`) | nothing | entry 1; Interface: "Attributes", "No steps run on their own" |
 | `Pk_multipoles(tracer="intensity", save=False)` | `multipoles` of the meshes on the instance | nothing | with `save`, `pk/<rsd\|realspace>/<prefix>_pk.h5` | entries 6, 7; Interface: "No steps run on their own" |
 | `run(skip_lognormal=False, save_meshes=False, save_results=True)` | all of the above, in SIMPLE's order (table at the top) | all of the above; `catalog_filename` | with `save_meshes`, `lognormal/<rsd\|realspace>/<prefix>_lim_instance.h5` and `lognormal/<prefix>_lognormal_rlz0.h5`; with `save_results`, the P(k) file | Interface: "`run`" (returns the P(k)) |
 

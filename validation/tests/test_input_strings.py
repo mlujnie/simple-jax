@@ -278,12 +278,14 @@ def test_text_keys(tmp_path):
 
 def saved_mock(tmp_path):
     """A mock file of simple_jax.files with the inputs of the quickstart
-    file and one mesh of zeros (no mock is drawn)."""
+    file, one mesh of zeros and the mean intensity 1 (no mock is drawn)."""
     from simple_jax import files
     from simple_jax.simple_interface import LognormalIntensityMock
     lim = LognormalIntensityMock(quickstart("out_dir: ./quickstart_output", f"out_dir: {tmp_path}", tmp_path))
     filename = str(tmp_path / "mock.h5")
-    files.save_to_file(lim, {"intensity_mesh": np.zeros(lim.N_mesh, dtype=np.float32)}, filename)
+    # a mesh needs its mean intensity (the meshes are saved in units of it)
+    mesh = np.zeros(lim.N_mesh, dtype=np.float32)
+    files.save_to_file(lim, {"intensity_mesh": mesh, "mean_intensity": 1.0}, filename)
     return lim, filename
 
 
