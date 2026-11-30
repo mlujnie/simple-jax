@@ -343,7 +343,11 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         * P0, P2: the noise part of get_model's monopole and quadrupole in
           each k bin (get_model's are the signal plus these): the Poisson
           (shot) noise and, for the intensity, the pixel noise, with the
-          smoothing, the sky subtraction and the masks applied;
+          smoothing, the sky subtraction and the masks applied (known to
+          be wrong for sky_subtracted_intensity with a sigma_noise that
+          changes from cell to cell within a slice, and with
+          do_model_shot_noise and a mask: see "The sky-subtracted pixel
+          noise of the model" in docs/differences_from_simple.md);
         * P_shot: the level of the Poisson noise before the smoothing, the
           mean over the cells of W^2 P_shot(z) (intensity), W_g W c(z)
           (cross) or W_g^2 / n_bar(z) (n_gal), with the masks W, W_g and
@@ -356,7 +360,10 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         self.mean_intensity**2 or self.mean_intensity for the map unit.
         P_shot and S_bar are what get_model writes to out_filename. Without
         smoothing and mask the noise is P_shot + S_bar at every mode that the
-        estimator keeps (see docs/conventions.md, section 3).
+        estimator keeps (see docs/conventions.md, section 3); the modes
+        along the line of sight (k_perp = 0) of the intensity are not kept
+        (the mean of each slice is subtracted), so P0 is below that level
+        and P2 is not 0 (docs/outputs.md, "The noise in the power spectra").
         With do_model_shot_noise, P_shot is the Poisson noise of the random
         catalogs on the rfft half grid (an array; model_shot_noise), also
         kept in im_shot_noise_model, ngal_shot_noise_model and

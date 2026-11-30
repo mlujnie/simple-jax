@@ -295,7 +295,12 @@ All are in the units of the P0 of that tracer: (Mpc/h)³ times Ī²
 
 * `P0` and `P2` are the noise as it is in the measured multipoles, with the
   smoothing, the sky subtraction and the masks applied. Subtract these
-  from a measured P0, not the levels below.
+  from a measured P0, not the levels below. One case is known to be wrong:
+  for `sky_subtracted_intensity` with a `sigma_noise` that changes from
+  cell to cell within a slice (a mesh), the model's pixel noise is far off
+  at low k, and with `do_model_shot_noise` also with a mask (see "The
+  sky-subtracted pixel noise of the model" under "Not fixed yet" in
+  [differences from SIMPLE](differences_from_simple.md)).
 * `P_shot` is the level of the Poisson noise before the smoothing: the mean
   over the slices along the line of sight (and over the mask) of the noise
   of each slice, which changes with redshift
@@ -311,6 +316,29 @@ All are in the units of the P0 of that tracer: (Mpc/h)³ times Ī²
   `sigma_noise` is the noise per cell, so for the same `sigma_noise` a
   mesh with cells of half the side has one eighth of the pixel-noise
   power.
+* The noise `P0` is not this flat level in every bin, and `P2` is not 0,
+  even without smoothing and mask. The derivation above is for the map
+  before the estimator subtracts the mean of each slice along the line of
+  sight from the intensity map. That subtraction sets the modes with
+  k_perp = 0 (along the line of sight) to 0, the noise with them, and
+  these modes are counted in the bins. So in a bin of n modes of which m
+  have k_perp = 0, the noise P0 of the intensity and of the cross is
+  (1 − m/n) (`P_shot` + `S_bar`). The lowest default bin of a cubic box
+  holds the 6 modes (±1, 0, 0) k_f and the 12 modes (±1, ±1, 0) k_f and
+  their permutations, n = 18, of which the m = 2 along the line of sight
+  are removed: P0 = (16/18) × level = 0.8889 × level. The quadrupole is
+  5 times the mean over the n modes of P L_2(μ), L_2(μ) = (3μ² − 1)/2; the
+  sum of L_2 over the 18 modes is 0 and the two removed modes have
+  L_2 = 1, so P2 = 5 × (0 − 2)/18 × level = −0.5556 × level. The model
+  gives these numbers (128 Mpc/h box of 32³ cells, default bins, no
+  smoothing, no mask, real space, intensity and cross: P0 / level 0.8889
+  in the lowest bin and 0.9992 in the highest, P2 / level −0.5556 and
+  −0.0038; simple-jax at the commit that added this paragraph). The noise
+  of `n_gal`, whose map has no slice mean subtracted, is `P_shot` in every
+  bin and its P2 is 0 there.
+* With `do_model_shot_noise=True`, `noise["P_shot"]` is not one level but
+  an array on the half grid of the real FFT (the Poisson noise of the
+  random catalogs at every mode).
 
 The attributes `im_shot_noise_model`, `ngal_shot_noise_model` and
 `cross_shot_noise_model` of the model are not these levels: they belong to

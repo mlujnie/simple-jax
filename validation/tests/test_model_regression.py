@@ -49,6 +49,7 @@ import pytest
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
+from validation.configs import load_config
 from validation.backends import I_UNIT
 from validation.intensity import evaluate, min_flux_is_mesh
 from validation.make_model_reference import (SETUPS, model_config, model_reference_file,
@@ -355,6 +356,38 @@ def test_model_class_noise(setup):
         k, P0, P2 = model.get_model(tracer)
         assert np.all(np.abs(P0 - noise["P0"] - expected["signal_P0"]) <= MULTIPOLE_RTOL * scale), tracer
     assert model.im_shot_noise_model is None  # only set with do_model_shot_noise
+    with pytest.raises(ValueError, match="Tracer must be"):
+        model.get_noise("intensity_noise")
+
+
+def test_model_class_noise_of_random_catalogs():
+    # get_noise with do_model_shot_noise (the Poisson noise of random
+    # catalogs), on 16^3 cells in a 128 Mpc/h box (realspace_unsmoothed with
+    # a scalar pixel noise, default k bins, seed_lognormal = 1): P_shot is
+    # the array on the rfft half grid that model_shot_noise keeps in
+    # im_shot_noise_model (n_gal: ngal_shot_noise_model), not 0; S_bar is
+    # that of the default model; and get_model's P0 and P2 minus the noise
+    # are those of the default model minus its noise (the same signal), to
+    # 1e-6 of the largest P0 (the difference found is 1e-8: float32 sums)
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.model import Power_Spectrum_Model
+
+    config = dict(load_config("realspace_unsmoothed"), box_size="np.array([128, 128, 128]) * u.Mpc / cosmo.h",
+                  N_mesh=[16, 16, 16], kmin=None, kmax=None, nkbin=None, seed_lognormal=1,
+                  sigma_noise="4.25e-12 * u.erg / u.s / u.cm**2 / u.sr / u.AA")
+    default = Power_Spectrum_Model(config)
+    model = Power_Spectrum_Model(config, do_model_shot_noise=True)
+    for tracer, attribute in [("intensity", "im_shot_noise_model"), ("n_gal", "ngal_shot_noise_model")]:
+        noise, expected = model.get_noise(tracer), default.get_noise(tracer)
+        assert noise["P_shot"] is getattr(model, attribute)
+        assert noise["P_shot"].shape == (16, 16, 9) and np.all(noise["P_shot"] > 0)
+        assert noise["S_bar"] == expected["S_bar"] and (noise["S_bar"] > 0) == (tracer == "intensity")
+        assert np.any(noise["P0"] != expected["P0"])  # another noise model
+        k, P0, P2 = model.get_model(tracer)
+        k_default, P0_default, P2_default = default.get_model(tracer)
+        scale = 1e-6 * np.max(np.abs(P0_default))
+        np.testing.assert_allclose(P0 - noise["P0"], P0_default - expected["P0"], rtol=0, atol=scale)
+        np.testing.assert_allclose(P2 - noise["P2"], P2_default - expected["P2"], rtol=0, atol=scale)
 
 
 @pytest.mark.parametrize("setup", ["realspace_paper_small_detected", "realspace_probabilistic"])
