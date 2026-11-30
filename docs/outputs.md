@@ -290,7 +290,7 @@ and astropy quantities in the units above:
 | --- | --- |
 | `lim.cat` | the catalog, a dictionary of the columns of the table above |
 | `lim.intensity_mesh`, `lim.noise_mesh` | the intensity and noise meshes, as in SIMPLE quantities in units of Ī: `.value` is the map divided by Ī, and the unit is Ī itself (e.g. 3.7e-23 erg/s/cm²/arcsec²/Å), so `.to(lim.unit)` gives the map in the map unit, in float32 as the mesh: use `lim.intensity_mesh.astype(np.float64).to(lim.unit)` before squaring an I_λ map (see above) |
-| `lim.n_gal_mesh` | the galaxy mesh |
+| `lim.n_gal_mesh` | the galaxy mesh, a quantity in (h/Mpc)³ (SIMPLE's is in Mpc⁻³: `.to(u.Mpc**-3)` gives its values, and `.value` is 1/h³ times larger) |
 | `lim.mean_intensity` | Ī, a quantity in the map unit |
 | `lim.matter_mesh` | the generator's lognormal matter density δ_m, with `run_lognormal_simulation(output_matter=True)`; None otherwise |
 | `lim.velocity_mesh` | the generator's velocity field, shape (n_0, n_1, n_2, 3), km/s, with `run_lognormal_simulation(output_velocity=True)`; None otherwise |

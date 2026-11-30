@@ -232,6 +232,13 @@ quantities, with these differences:
 
 * `run()` returns the power spectra, a dictionary with `k`,
   `<tracer>_P0` and `<tracer>_P2` (SIMPLE's returns nothing).
+* The galaxy densities `n_gal_mesh`, `n_bar_gal`, `n_bar_gal_mesh`,
+  `n_gal_detected` and `mean_ngal_per_redshift_mesh` are quantities in
+  (h/Mpc)³, not in Mpc⁻³ as in SIMPLE: code that converts (`.to(u.Mpc**-3)`,
+  or a ratio of two of them) gets SIMPLE's values, and one that reads
+  `.value` gets numbers 1/h³ times larger (3.23 times for h = 0.6766).
+  `box_volume` is in (Mpc/h)³ as in SIMPLE
+  ([differences](differences_from_simple.md), entry 18).
 * An I_ν map (a line given by `nu_restframe`) is in Jy/sr, not
   erg/s/cm²/arcsec²/Hz: the meshes, `mean_intensity` and the saved files.
   A script that converts with `.to(unit)` gets the same numbers; one that
