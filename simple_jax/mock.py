@@ -132,7 +132,10 @@ SIMPLE's I_nu unit, erg/s/cm^2/arcsec^2/Hz, puts a line intensity map at
 about 1e-34, too close to that limit, so I_nu maps are in Jy/sr here
 (1e-34 erg/s/cm^2/arcsec^2/Hz = 0.43 Jy/sr).
 
-Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3,
+Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3 times
+I_mean^2 (intensity), I_mean (cross) or 1 (n_gal), with I_mean the mean
+intensity that the maps are in units of (in_physical_units gives them as
+astropy quantities in physical units),
 velocities in km/s, luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in
 (h/Mpc)^3 (the luminosity function is in 1/Mpc^3, without h, as in
 SIMPLE). The intensity and noise maps are returned in units of the mean
@@ -703,7 +706,7 @@ class IntensityMock:
         arrays, intensity_mesh (smoothed, without noise) and noise_mesh (0
         without noise), both in units of mean_intensity, n_gal_mesh
         ((h/Mpc)^3), mean_intensity (self.unit; see I_mean), k and
-        <tracer>_P0, _P2. simple_jax.files
+        <tracer>_P0, _P2 (in the units of simulate's). simple_jax.files
         saves it in SIMPLE's file format. LognormalIntensityMock.run() does
         the same with SIMPLE's step methods (simple_interface)."""
         if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None
@@ -780,7 +783,9 @@ class IntensityMock:
         intensity_mesh and noise_mesh (in units of mean_intensity; noise_mesh
         is 0 without sigma_noise), n_gal_mesh ((h/Mpc)^3), mean_intensity
         (self.unit; see I_mean), k
-        (nkbin bin means, h/Mpc), <tracer>_P0 and <tracer>_P2 ((Mpc/h)^3)
+        (nkbin bin means, h/Mpc), <tracer>_P0 and <tracer>_P2 ((Mpc/h)^3
+        times mean_intensity^2 for the intensity, mean_intensity for the
+        cross and 1 for n_gal; in_physical_units multiplies them out)
         for each tracer in run_pk, and N_galaxies = N. If N is larger than
         the rows (galaxies dropped, see catalog_rows): op by op, where N is
         a number, a ValueError that says how many rows the seed needs;
@@ -865,6 +870,74 @@ class IntensityMock:
         unit = self.units()
         return {key: value.to_value(unit[key]) if isinstance(value, u.Quantity) else value
                 for key, value in results.items()}
+
+    def in_physical_units(self, results):
+        """The results (of simulate, run_batch, run_from_catalog or
+        multipoles, or some of their keys) as astropy quantities in physical
+        units, in a new dictionary:
+        * k in h/Mpc (1 / self.Mpch);
+        * <tracer>_P0 and _P2 times I_mean^2 (intensity,
+          sky_subtracted_intensity) or I_mean (cross, sky_subtracted_cross),
+          in self.unit^2 (Mpc/h)^3 or self.unit (Mpc/h)^3, and those of n_gal
+          in (Mpc/h)^3: the steps return them in units of the mean intensity
+          I_mean = results["mean_intensity"] (see the module docstring);
+        * intensity_mesh and noise_mesh times I_mean, in self.unit;
+        * mean_intensity, n_gal_mesh and the catalog columns with the units of
+          self.units().
+        Other keys (N_galaxies, redshifts, ...) are numpy arrays. The products
+        with I_mean are made in float64: I_mean^2 of an I_lambda map is about
+        1e-45 (erg/s/cm^2/arcsec^2/AA)^2, below float32's smallest normal number
+        1.2e-38 (see Precision in the module docstring). With a
+        first axis of mocks (run_batch), each mock is multiplied by its own
+        I_mean. P.to(self.unit**2 * u.Mpc**3) gives a P(k) in Mpc^3 without h.
+        Values that are astropy quantities already (those of
+        LognormalIntensityMock, or of an earlier call) are converted with
+        their own unit and not multiplied again: a P(k) or a map to the
+        physical unit above (an astropy UnitConversionError if its unit does
+        not allow it), mean_intensity, k, n_gal_mesh and the catalog columns
+        to the units of the steps. Raises a ValueError that names the key if
+        a key needs mean_intensity and it is not in `results`, or if, with
+        one mean per mock, its first axes are not those of mean_intensity."""
+        unit = self.units()
+        out = {}
+        I_mean = results.get("mean_intensity")
+        if isinstance(I_mean, u.Quantity):
+            I_mean = I_mean.to_value(self.unit)
+        if I_mean is not None:
+            I_mean = np.asarray(I_mean, dtype=float)
+        for key, value in results.items():
+            is_P = key.endswith(("_P0", "_P2"))
+            # the power of I_mean that the numbers are in units of
+            n = 1 if key in ("intensity_mesh", "noise_mesh") else 0
+            if is_P:
+                n = 2 if key[:-3].endswith("intensity") else 1 if "cross" in key else 0
+            # the unit of the result
+            if is_P:
+                target = self.unit**n * self.Mpch**3
+            elif n > 0:
+                target = self.unit
+            else:
+                target = 1 / self.Mpch if key == "k" else unit.get(key)
+            if isinstance(value, u.Quantity):  # has a unit: convert, do not multiply by I_mean
+                if target is not None:
+                    value = value.astype(float).to(target) if n > 0 else value.to(target)
+                out[key] = value
+                continue
+            value = np.asarray(value)
+            if key == "mean_intensity":
+                value = I_mean
+            if n > 0 and I_mean is None:
+                raise ValueError(f"{key} is in units of the mean intensity, so `results` must hold mean_intensity")
+            if n > 0:  # float64; one mean per mock, along the first axes if there are any
+                # (a noise_mesh without sigma_noise is the number 0 of each mock: no further axes)
+                no_noise = key == "noise_mesh" and value.shape == I_mean.shape
+                if not no_noise and (value.ndim <= I_mean.ndim or value.shape[:I_mean.ndim] != I_mean.shape):
+                    raise ValueError(f"{key} has the shape {value.shape}; with mean_intensity of shape "
+                                     f"{I_mean.shape} (one mean per mock) it must have that shape in front "
+                                     "of its own axes")
+                value = value.astype(float) * I_mean.reshape(I_mean.shape + (1,) * (value.ndim - I_mean.ndim))**n
+            out[key] = value if target is None else value * target
+        return out
 
     def padded(self, cat, keys):
         """The columns `keys` of the catalog `cat` of N galaxies (those that are

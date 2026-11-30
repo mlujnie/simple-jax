@@ -126,6 +126,7 @@ entry 1), so the same seed gives the same random numbers in every chain
 | Method | What it is | In SIMPLE |
 | --- | --- | --- |
 | `units()`, `numbers(results)` | The unit of each result key; quantities turned into numbers in those units. | none |
+| `in_physical_units(results)` | The results as astropy quantities in physical units: k in h/Mpc, P0 and P2 times Ī² (intensity) or Ī (cross) in the map unit (squared) times (Mpc/h)³, the intensity and noise maps times Ī in the map unit, in float64; the other keys with the units of `units()`. | none (SIMPLE's `Pk_multipoles` returns quantities in units of Ī) |
 | `delta_redshift` | Half the box's redshift range. | the same name |
 | The settings | Everything `__init__` reads from the inputs, e.g. `box`, `N_mesh`, `RSD`, `lf`, `S_lim`, `S_lim_table`, `S_lim_mesh`, `p_table`, `sigma_noise`, `s_par`, `s_perp`, `mask`, `tracers`, `kmin`, `kmax`, `nkbin`, `unit`, `input_dict`. They cannot be set after the mock is made, and the arrays `box_size`, `mask`, `S_lim_mesh`, `S_lim_table`, `p_table` and `sigma_noise` are read-only copies (a change of an array given in the inputs does not reach the mock). The dictionaries `input_dict`, `lf` and `galaxy_selection`, and the arrays in them, cannot be frozen; do not change them. | SIMPLE's attributes, which can be changed (see [Differences from SIMPLE](differences_from_simple.md), "Settings cannot be changed after the mock is made") |
 

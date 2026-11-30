@@ -123,6 +123,17 @@ The tracers are those set True in `run_pk`: `intensity`, `n_gal`, `cross`
 `sky_subtracted_cross`. The map unit `mock.unit` is erg/s/cm²/arcsec²/Å for
 I_λ, Jy/sr for I_ν and μK for T_b ([Units](docs/units.md)).
 
+Physical units: `mock.in_physical_units(results)` returns the results as
+astropy quantities, with the P0, P2 and the two maps multiplied by
+`mean_intensity` (squared for the intensity P0 and P2) in float64:
+
+```python
+physical = mock.in_physical_units({key: value[0] for key, value in results.items()})  # the first mock
+physical["intensity_P0"]                                # in mock.unit² (Mpc/h)³
+physical["intensity_P0"].to(mock.unit**2 * u.Mpc**3)    # in mock.unit² Mpc³, without h
+physical["k"].to(1 / u.Mpc)
+```
+
 P0 and P2 are the power spectra of the intensity fluctuation δI = I − ⟨I⟩
 and of the galaxy overdensity, as in the SIMPLE paper, with the intensity
 in units of its mean, u_I = Ī (the code divides the map by Ī), averaged

@@ -133,7 +133,7 @@ in simple-jax. Until simple-jax #86, the module docstring of
 | `intensity_mesh`, `noise_mesh` | Ī = `mean_intensity` | the same |
 | `n_gal_mesh` | (h/Mpc)³ | SIMPLE: Mpc⁻³; the same density ([Differences](differences_from_simple.md), entry 18) |
 | `k` (bin means) | h/Mpc | the same |
-| P0, P2 of every tracer, and the model's | (Mpc/h)³ | the same |
+| P0, P2 of every tracer, and the model's (`get_model`) | (Mpc/h)³ times Ī² (intensity, sky_subtracted_intensity), Ī (cross, sky_subtracted_cross) or 1 (n_gal), with Ī = `mean_intensity` | the same |
 
 ### Where h is
 
@@ -223,7 +223,43 @@ u_I = ⟨I⟩ = Ī, the mean intensity, and the galaxy power spectrum in
 u_g = 1: the intensity P0 and P2 are in u_I² (Mpc/h)³, the cross P0 and P2
 in u_I (Mpc/h)³ and the n_gal P0 and P2 in (Mpc/h)³. Multiply by
 `mean_intensity`² (intensity) or `mean_intensity` (cross) to get them in
-the map unit.
+the map unit, in float64: Ī² of an I_λ map is about 1e-45
+(erg/s/cm²/arcsec²/Å)², below float32's smallest normal number 1.2e-38.
+
+`mock.in_physical_units(results)` does this and returns astropy
+quantities: k in h/Mpc, the P0 and P2 in the map unit squared (intensity)
+or the map unit (cross) times (Mpc/h)³, the intensity and noise maps in
+the map unit (float64), and the other keys with their units. For results
+of `run_batch` each mock is multiplied by its own Ī (every P(k) and map
+then needs the axis of mocks in front; a ValueError names a key without
+it). A value that is an astropy quantity already is converted with its own
+unit and not multiplied by Ī again: the output of an earlier call comes
+back unchanged, `lim.intensity_mesh` of a `LognormalIntensityMock` (unit
+Ī, or the map unit after `.to(lim.unit)`) gives the map in the map unit,
+and `mean_intensity`, `k` or `n_gal_mesh` in other units are converted. A
+quantity whose unit does not fit (for example a cross P(k) given as the
+intensity's) raises astropy's `UnitConversionError`. The end of
+`examples/quickstart.py` prints the first bin of the intensity P0 of its
+first mock in three units:
+
+```python
+results_0 = {key: value[0] for key, value in results.items()}  # the first mock
+physical = mock.in_physical_units(results_0)
+k, P0 = physical["k"], physical["intensity_P0"]
+P0[0]                                # in mock.unit² (Mpc/h)³
+P0.to(mock.unit**2 * u.Mpc**3)[0]    # in mock.unit² Mpc³: divided by h³
+k.to(1 / u.Mpc)[0]                   # in 1/Mpc: times h
+results_0["intensity_P0"][0]         # as returned: in Ī² (Mpc/h)³
+```
+
+The model's `get_model` returns plain numbers in the same units as the
+mock's P(k); `P0 * model.mean_intensity**2 * model.Mpch**3` is the model
+of the intensity as a quantity (`model.mean_intensity` for the cross),
+and so is `model.in_physical_units({"k": k, "intensity_P0": P0,
+"mean_intensity": model.mean_intensity})["intensity_P0"]`. The P(k) that
+`lim.run()` and `lim.Pk_multipoles` of a `LognormalIntensityMock` return
+have no `mean_intensity` entry; give it with them:
+`lim.in_physical_units(dict(P, mean_intensity=lim.mean_intensity))`.
 
 In the code this is done by dividing the intensity map by Ī (in the map
 unit) when it is painted, and the galaxy map by the expected
@@ -236,6 +272,22 @@ SIMPLE's `Pk_multipoles(save=True)` and `Power_Spectrum_Model` write it:
 n_gal, with Ī written as a number times the map unit. For an I_ν map this
 attribute is therefore written in Jy/sr; the numbers in the file are the
 same as in SIMPLE's unit.
+
+The attribute is one number times a unit without h, for example
+`513.4477399041552 Mpc3 uK2` for the intensity P(k) of a T_b map: the
+number is Ī² / h³ (with Ī in μK), since 1 (Mpc/h)³ = h⁻³ Mpc³. It is the
+text of an astropy quantity, so astropy reads it as a unit, and the
+dataset with it is the P(k) in physical units:
+
+```python
+with h5py.File("quickstart_seed1_pk.h5", "r") as f:
+    P0 = u.Quantity(f["intensity/monopole"][()], f["intensity/monopole"].attrs["unit"])
+P0.to(mock.unit**2 * mock.Mpch**3)   # what in_physical_units returns
+P0.to(mock.unit**2 * u.Mpc**3)       # in Mpc³
+```
+
+`mean_k` has no unit attribute, as in SIMPLE's files; it is in h/Mpc.
+(`validation/tests/test_physical_units.py` reads a file this way.)
 
 ## Files
 
