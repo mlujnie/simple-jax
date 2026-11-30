@@ -97,7 +97,10 @@ this is the `P_shot` in the model's output file. Three things follow.
   the smoothing on the noise of the intensity map and of the cross power.
   The model applies the smoothing mode by mode, so `P_shot` of the output
   file is the level before the smoothing, not the noise at each k. The
-  model's noise at each k is its P0 with the signal set to zero.
+  model's noise at each k is its P0 with the signal set to zero:
+  `Power_Spectrum_Model.get_noise(tracer)` returns it per k bin, together
+  with `P_shot` and the pixel-noise level `S_bar`
+  ([Outputs](outputs.md), "The noise in the power spectra").
 * The noise of different modes is correlated: by the same sum,
   ⟨ñ(k) ñ*(k′)⟩ = Σ_x σ_j(x)² e^(−i(k−k′)·x), which is not zero for k ≠ k′
   that differ only along the line of sight. The size of this in the

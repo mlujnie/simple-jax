@@ -275,6 +275,76 @@ In redshift space the model is linear and the mocks are not: how far the
 two agree, and the factor sinc(k_par Δ) that the model puts on the velocity
 term, is in [Redshift space](rsd.md).
 
+### The noise in the power spectra
+
+The P0 and P2 of a mock contain the Poisson (shot) noise of the galaxies
+and, for the intensity, the pixel noise. The model gives both:
+
+```python
+from simple_jax.model import Power_Spectrum_Model
+
+model = Power_Spectrum_Model(inputs)       # the mock's input dictionary
+noise = model.get_noise("intensity")       # or "n_gal", "cross", "sky_subtracted_intensity", "sky_subtracted_cross"
+noise["k"], noise["P0"], noise["P2"]       # the noise in the model's P0 and P2 in each k bin
+noise["P_shot"], noise["S_bar"]            # the levels of the Poisson and of the pixel noise
+k, P0, P2 = model.get_model("intensity")   # signal plus noise: P0 - noise["P0"] is the signal
+```
+
+All are in the units of the P0 of that tracer: (Mpc/h)³ times Ī²
+(intensity), Ī (cross) or 1 (n_gal).
+
+* `P0` and `P2` are the noise as it is in the measured multipoles, with the
+  smoothing, the sky subtraction and the masks applied. Subtract these
+  from a measured P0, not the levels below. One case is known to be wrong:
+  for `sky_subtracted_intensity` with a `sigma_noise` that changes from
+  cell to cell within a slice (a mesh), the model's pixel noise is far off
+  at low k, and with `do_model_shot_noise` also with a mask (see "The
+  sky-subtracted pixel noise of the model" under "Not fixed yet" in
+  [differences from SIMPLE](differences_from_simple.md)).
+* `P_shot` is the level of the Poisson noise before the smoothing: the mean
+  over the slices along the line of sight (and over the mask) of the noise
+  of each slice, which changes with redshift
+  ([Conventions](conventions.md), section 3). `model.slice_inputs()`
+  returns the values per slice.
+* `S_bar` is the level of the pixel noise, (σ/Ī)² V_cell averaged over the
+  cells with the mask, with σ = `sigma_noise` and V_cell = `mock.V_cell`,
+  the cell volume in (Mpc/h)³. In the map unit squared it is σ² V_cell.
+  Where it comes from: the noise n(x) of the N cells is independent with
+  variance σ², the estimator's transform is ñ(k) = (1/N) Σ_x n(x) e^(−ik·x)
+  and P = V |ñ|² with V the box volume (the estimator above), so
+  ⟨|ñ(k)|²⟩ = (1/N²) Σ_x σ² = σ²/N and ⟨P⟩ = σ² V/N = σ² V_cell at every k.
+  `sigma_noise` is the noise per cell, so for the same `sigma_noise` a
+  mesh with cells of half the side has one eighth of the pixel-noise
+  power.
+* The noise `P0` is not this flat level in every bin, and `P2` is not 0,
+  even without smoothing and mask. The derivation above is for the map
+  before the estimator subtracts the mean of each slice along the line of
+  sight from the intensity map. That subtraction sets the modes with
+  k_perp = 0 (along the line of sight) to 0, the noise with them, and
+  these modes are counted in the bins. So in a bin of n modes of which m
+  have k_perp = 0, the noise P0 of the intensity and of the cross is
+  (1 − m/n) (`P_shot` + `S_bar`). The lowest default bin of a cubic box
+  holds the 6 modes (±1, 0, 0) k_f and the 12 modes (±1, ±1, 0) k_f and
+  their permutations, n = 18, of which the m = 2 along the line of sight
+  are removed: P0 = (16/18) × level = 0.8889 × level. The quadrupole is
+  5 times the mean over the n modes of P L_2(μ), L_2(μ) = (3μ² − 1)/2; the
+  sum of L_2 over the 18 modes is 0 and the two removed modes have
+  L_2 = 1, so P2 = 5 × (0 − 2)/18 × level = −0.5556 × level. The model
+  gives these numbers (128 Mpc/h box of 32³ cells, default bins, no
+  smoothing, no mask, real space, intensity and cross: P0 / level 0.8889
+  in the lowest bin and 0.9992 in the highest, P2 / level −0.5556 and
+  −0.0038; simple-jax at the commit that added this paragraph). The noise
+  of `n_gal`, whose map has no slice mean subtracted, is `P_shot` in every
+  bin and its P2 is 0 there.
+* With `do_model_shot_noise=True`, `noise["P_shot"]` is not one level but
+  an array on the half grid of the real FFT (the Poisson noise of the
+  random catalogs at every mode).
+
+The attributes `im_shot_noise_model`, `ngal_shot_noise_model` and
+`cross_shot_noise_model` of the model are not these levels: they belong to
+SIMPLE's other noise model (`do_model_shot_noise=True`, the Poisson noise
+of random catalogs) and are `None` without it.
+
 The defaults, if not given: bins as wide as the fundamental mode 2π / L of
 a cubic box, with edges at (i + ½) times that, from half of it up to the
 largest edge that is not above the Nyquist frequency. No mode lies on such

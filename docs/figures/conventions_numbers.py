@@ -48,7 +48,7 @@ for name, values in (("intensity Poisson noise", P_shot), ("1 / n_bar of the gal
 print(f"   1 / (mean over the slices of n_bar): {1 / n_bar.mean():.2f} (Mpc/h)^3")
 for tracer in ("intensity", "n_gal", "cross"):
     print(f"   P_shot of the model's output file, {tracer}: "
-          f"{float(model.tracer_model(tracer, *model.slice_inputs())[1]):.2f} (Mpc/h)^3")
+          f"{model.get_noise(tracer)['P_shot']:.2f} (Mpc/h)^3")
 
 # 4. the sign of the bias: the same mock, another RSD model
 plus = mock.simulate(1)
