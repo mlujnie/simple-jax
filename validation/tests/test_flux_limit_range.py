@@ -62,7 +62,8 @@ def make_mock(**change):
 def expected_means(**change):
     """mean_intensity (erg/s/cm^2/Angstrom/arcsec^2) and n_bar of each slice
     (Mpc^-3) that the mock of config(**change) divides its maps by."""
-    I_mean, n_bar = make_mock(**change).means(None)
+    mock = make_mock(**change)
+    I_mean, n_bar = mock.I_mean(), mock.n_bar()
     return float(I_mean), np.asarray(n_bar)
 
 
@@ -115,7 +116,7 @@ def test_number_and_mesh_agree(min_flux, selection):
     n_all = expected_means(Lmax=change["Lmax"], galaxy_selection=both("all"))[1]
     n_number = expected_means(min_flux=min_flux * FLUX, **change)[1]
     mesh_mock = make_mock(min_flux=np.full((32, 32, 32), min_flux) * FLUX, **change)
-    n_mesh = np.asarray(mesh_mock.mesh_n_bar(mesh_mock.slice_redshifts()))  # what its means() returns as n_bar
+    n_mesh = np.asarray(mesh_mock.mesh_n_bar(mesh_mock.slice_redshifts()))  # what its n_bar() returns
     np.testing.assert_allclose(n_mesh, n_number, rtol=0, atol=1e-6 * n_all[0])
 
 
@@ -181,7 +182,7 @@ def test_limit_crossing_Lmin_inside_the_box():
 
     mock = make_mock(single_redshift=False, min_flux=S_lim)
     z = np.asarray(mock.slice_redshifts())
-    n_bar = np.asarray(mock.means(None)[1])
+    n_bar = np.asarray(mock.n_bar())
     L_lim = (4 * np.pi * Planck18.luminosity_distance(z)**2 * S_lim(z)).to_value(1e42 * u.erg / u.s)
     assert np.sum(L_lim < LMIN) >= 10 and np.sum(L_lim > LMIN) >= 10  # the limit crosses Lmin inside the box
     # 1e10 Lmin is the Lmax the mock uses for Lmax = inf; the integrand is 0 long before

@@ -110,10 +110,12 @@ def test_jitted_examples(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["partial_run.py"])  # the default inputs and seeds 1 2 3
     runpy.run_path(os.path.join(EXAMPLES, "partial_run.py"), run_name="__main__")
     from simple_jax import files
-    for seed in [1, 2, 3]:  # each file: the inputs with this seed, and the mesh
+    for seed in [1, 2, 3]:  # each file: the inputs with this seed, the mesh and its mean intensity
         lim, maps = files.from_file(f"intensity_mesh_seed{seed}.h5")
-        assert lim.seed_lognormal == seed and list(maps) == ["intensity_mesh"]
+        assert lim.seed_lognormal == seed and sorted(maps) == ["intensity_mesh", "mean_intensity"]
         assert maps["intensity_mesh"].shape == (64, 64, 64) and np.all(np.isfinite(maps["intensity_mesh"]))
+        # in units of the mean intensity, the expected one: a mean near 1 (not exactly 1)
+        assert 0.5 < np.mean(maps["intensity_mesh"], dtype=float) < 2
     # the notebook's code cells, run in one namespace, as jupyter would, in
     # tmp_path with the input files the notebook reads from its folder
     for name in ["quickstart.yaml", "quickstart_luminosity_function.csv"]:

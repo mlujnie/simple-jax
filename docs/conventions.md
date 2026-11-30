@@ -45,7 +45,7 @@ The intensity map is divided by one number Ī, the output `mean_intensity`.
 Each slice j of the mesh along the line of sight has a redshift z_j (that of
 the slice's centre), and the luminosity function with the flux limit at z_j
 gives the expected intensity I(z_j) of the galaxies in the map. Ī is the
-mean of the I(z_j) over the slices (`IntensityMock.means`). It is not
+mean of the I(z_j) over the slices (`IntensityMock.I_mean`). It is not
 I(z_mid).
 
 In the example I(z_j) falls from 9.860 × 10⁻²³ in the nearest slice to
@@ -126,7 +126,7 @@ input. Give a positive `bias`.
 Without a `min_flux` mesh, Ī is the expected value of section 2, the same
 number for every mock and for the model. With a `min_flux` mesh (a flux
 limit per cell), the mock's Ī is the measured mean of its own intensity
-mesh (`IntensityMock.means`; SIMPLE does the same), while the model divides
+mesh (`IntensityMock.I_mean`; SIMPLE does the same), while the model divides
 by the expected mean (`Power_Spectrum_Model.mean_intensity`), since it has
 no mesh to measure. The galaxy map is divided by the expected n̄(z_j) in
 both cases.

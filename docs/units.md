@@ -9,7 +9,11 @@ are converted when files are written and read. Code: simple-jax main
 
 ## The map unit
 
-The intensity map, the noise map and the mean intensity are in the *map
+The mean intensity Ī (`mean_intensity`) is in the *map unit* below, and the
+intensity map and the noise map are returned in units of Ī, as in SIMPLE:
+numbers of order one, which times `mean_intensity` are the maps in the map
+unit ([Outputs](outputs.md)). Painting, smoothing and the noise input work
+in the *map
 unit*, `mock.unit`, which depends on the kind of map:
 
 | Map | Set by | `mock.unit` | SIMPLE's unit |
@@ -125,7 +129,8 @@ in simple-jax. Until simple-jax #86, the module docstring of
 | `cosmo_redshift`, `RSD_redshift` | none | the same |
 | `luminosity` | erg/s | in `luminosity_unit` |
 | `flux` | erg/s/cm² | `luminosity_unit`/cm² (the same for `luminosity_unit` = erg/s) |
-| `intensity_mesh`, `noise_mesh`, `mean_intensity` | the map unit | the same, except I_ν (Jy/sr here) |
+| `mean_intensity` | the map unit | SIMPLE: 1.0 in a unit that is Ī itself; the same intensity, except I_ν (Jy/sr here) |
+| `intensity_mesh`, `noise_mesh` | Ī = `mean_intensity` | the same |
 | `n_gal_mesh` | Mpc⁻³ (Mpc without h) | the same |
 | `k` (bin means) | h/Mpc | the same |
 | P0, P2 of every tracer, and the model's | (Mpc/h)³ | the same |
@@ -139,8 +144,10 @@ There are two ways to get them:
 * The pure steps of `simple_jax.mock.IntensityMock` (`run_from_catalog`,
   `simulate`, `run_batch`, `multipoles`, ...) take and return plain numbers
   (numpy or JAX arrays) in these units. A noise mesh given to
-  `run_from_catalog` or `multipoles` is a plain array in the map unit.
-  `mock.units()` gives the unit of each key and `mock.numbers(...)` turns
+  `run_from_catalog` is an input and so a plain array in the map unit,
+  like `sigma_noise`; the meshes given to `multipoles` are in the units
+  of the table, as the steps return them.
+  `mock.units()` gives the unit of each key with a fixed unit and `mock.numbers(...)` turns
   quantities into numbers; `lim.quantities(results)` (LognormalIntensityMock)
   turns results into quantities.
 
@@ -161,7 +168,7 @@ in u_I (Mpc/h)³ and the n_gal P0 and P2 in (Mpc/h)³. Multiply by
 the map unit.
 
 In the code this is done by dividing the intensity map by Ī (in the map
-unit) before the Fourier transform, and the galaxy map by the expected
+unit) when it is painted, and the galaxy map by the expected
 n̄(z) of its slice. So the numbers do not depend on the map unit: the same
 P(k) comes out for an I_ν map in Jy/sr or in SIMPLE's unit.
 
@@ -178,8 +185,20 @@ same as in SIMPLE's unit.
 unit as text, `str(unit)`, in `attrs["unit"]` (or as the text of a
 quantity, e.g. `"0.5 Jy / sr"`, for an attribute with one value), and
 reads each one back with the unit written in the file, converted to its
-own unit. An I_ν mock file that simple-jax writes has its meshes,
-`mean_intensity` and `sigma_noise` in Jy/sr.
+own unit. An I_ν mock file that simple-jax writes has `mean_intensity`
+and `sigma_noise` in Jy/sr.
+
+The intensity and noise meshes of a mock file are in units of the mean
+intensity, as SIMPLE writes them: the dataset holds the numbers of order
+one, and its `unit` attribute is Ī as the text of a quantity, e.g.
+`"3.6612345678901234e-23 erg / (Angstrom s arcsec2 cm2)"` (for an I_ν map
+a number times Jy/sr). So the map in the map unit is the dataset times its
+unit, as for every dataset, and it is also the dataset times the file's
+`mean_intensity`. simple-jax writes all digits of Ī there; SIMPLE writes
+six (`str(unit)` of astropy), so a mesh from a SIMPLE file is known to
+1e-6 only. `simple_jax.files.from_file` returns the two meshes in units of
+the file's `mean_intensity`, whatever unit the file has them in (a file
+that simple-jax wrote before 2026-11-20 has them in the map unit).
 
 How the two codes read each other's I_ν files:
 

@@ -10,8 +10,9 @@ runs it with the inputs in a YAML file (default examples/quickstart.yaml:
 Lyman-alpha at z = 2, 256 Mpc/h, 64^3 cells, RSD) for the seeds given
 (default 1 2 3) and saves each mesh to intensity_mesh_seed<seed>.h5 in the
 current folder, in SIMPLE's file format (simple_jax.files.save_to_file):
-the inputs, with seed_lognormal = seed, and the mesh with its unit as an
-attribute. simple_jax.files.from_file or SIMPLE's
+the inputs, with seed_lognormal = seed, the mesh in units of the mean
+intensity (which is the mesh's unit attribute) and the mean intensity.
+simple_jax.files.from_file or SIMPLE's
 LognormalIntensityMock.from_file loads it. The first seed compiles; the
 others reuse the compiled function. The mesh is the intensity_mesh that
 IntensityMock.simulate(seed) makes, bit for bit
@@ -32,18 +33,19 @@ from simple_jax.mock import IntensityMock
 
 
 def intensity_mesh_function(mock):
-    """The jitted function seed -> the smoothed intensity mesh (in mock.unit)
-    of the mock for that seed, made of IntensityMock's pure steps. The mesh
-    is NaN if the generator made more galaxies than the catalog has rows,
-    as in simulate."""
+    """The jitted function seed -> the smoothed intensity mesh of the mock
+    for that seed, in units of the mean intensity, and the mean intensity
+    (in mock.unit), made of IntensityMock's pure steps. The mesh is NaN if
+    the generator made more galaxies than the catalog has rows, as in
+    simulate."""
     @jax.jit
     def intensity_mesh(seed):
         cat, N = mock.draw_catalog(seed)  # the generator's catalog, padded to a fixed number of rows
         L = mock.luminosities(seed, len(cat["real"]))  # step 1: luminosities, for all rows
         results = mock.catalog(cat["Position"], L, cat["Velocity"], seed)  # steps 1-2: z, flux, cells, detected
         # step 3: the copies of the last galaxy in the padded rows get zero weight (cat["real"] False)
-        mesh = mock.intensity_map(dict(results, real=cat["real"]), mock.indices(results))
-        return jnp.where(N <= len(cat["real"]), mesh, jnp.nan)  # NaN if galaxies were dropped
+        mesh, I_mean = mock.intensity_map(dict(results, real=cat["real"]), mock.indices(results))
+        return jnp.where(N <= len(cat["real"]), mesh, jnp.nan), I_mean  # NaN if galaxies were dropped
     return intensity_mesh
 
 
@@ -58,8 +60,9 @@ if __name__ == "__main__":
     mock = IntensityMock(inputs)
     intensity_mesh = intensity_mesh_function(mock)
     for seed in seeds:
-        mesh = np.asarray(intensity_mesh(seed))  # the JAX array as a numpy array
+        mesh, I_mean = [np.asarray(x) for x in intensity_mesh(seed)]  # the JAX arrays as numpy arrays
         filename = f"intensity_mesh_seed{seed}.h5"
-        files.save_to_file(mock, {"intensity_mesh": mesh}, filename, seed=seed)  # the inputs and the mesh
-        print(f"seed {seed}: intensity mesh of shape {mesh.shape}, mean {mesh.mean():.4g} {mock.unit}, "
-              f"saved to {filename}")
+        # the inputs, the mesh and the mean intensity that it is in units of
+        files.save_to_file(mock, {"intensity_mesh": mesh, "mean_intensity": I_mean}, filename, seed=seed)
+        print(f"seed {seed}: intensity mesh of shape {mesh.shape} in units of the mean intensity "
+              f"{I_mean:.4g} {mock.unit} (mean of the mesh: {mesh.mean():.4f}), saved to {filename}")
