@@ -929,7 +929,9 @@ class IntensityMock:
             if n > 0 and I_mean is None:
                 raise ValueError(f"{key} is in units of the mean intensity, so `results` must hold mean_intensity")
             if n > 0:  # float64; one mean per mock, along the first axes if there are any
-                if value.ndim <= I_mean.ndim or value.shape[:I_mean.ndim] != I_mean.shape:
+                # (a noise_mesh without sigma_noise is the number 0 of each mock: no further axes)
+                no_noise = key == "noise_mesh" and value.shape == I_mean.shape
+                if not no_noise and (value.ndim <= I_mean.ndim or value.shape[:I_mean.ndim] != I_mean.shape):
                     raise ValueError(f"{key} has the shape {value.shape}; with mean_intensity of shape "
                                      f"{I_mean.shape} (one mean per mock) it must have that shape in front "
                                      "of its own axes")
