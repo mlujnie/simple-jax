@@ -240,14 +240,17 @@ def test_astropy_quantity_that_is_python_syntax():
         inputs.evaluate("kmin", "7 % 2")
 
 
-def test_seed_as_text(tmp_path):
+def test_seed_as_text(tmp_path, monkeypatch):
     # LognormalIntensityMock takes the seed before IntensityMock reads the strings; SIMPLE's own
     # tests/test_lim_input.yaml has "seed_lognormal: None" (before: the text 'None' was kept as the seed)
     from simple_jax.simple_interface import LognormalIntensityMock
     assert LognormalIntensityMock(quickstart("seed_lognormal: 1", "seed_lognormal: '7'", tmp_path)).seed_lognormal == 7
-    drawn = LognormalIntensityMock(quickstart("seed_lognormal: 1", "seed_lognormal: None", tmp_path)).seed_lognormal
-    assert isinstance(drawn, int) and 0 <= drawn < 2**32
-    for text in ("'7.5'", "'[7]'", "'True'", "seven"):
+    seed = LognormalIntensityMock(quickstart("seed_lognormal: 1", "seed_lognormal: '7.0'", tmp_path)).seed_lognormal
+    assert seed == 7 and type(seed) is int  # a whole number written as a float is the integer
+    # None draws a seed, as SIMPLE does: the number that numpy's randint gives
+    monkeypatch.setattr(np.random, "randint", lambda high: 4321 if high == 2**32 - 1 else None)
+    assert LognormalIntensityMock(quickstart("seed_lognormal: 1", "seed_lognormal: None", tmp_path)).seed_lognormal == 4321
+    for text in ("'7.5'", "'[7]'", "'True'", "seven", "np.inf", "-np.inf"):
         with pytest.raises(ValueError, match="seed_lognormal = "):
             LognormalIntensityMock(quickstart("seed_lognormal: 1", f"seed_lognormal: {text}", tmp_path))
 

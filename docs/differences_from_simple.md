@@ -550,7 +550,7 @@ re-opened for this page.
   `LognormalIntensityMock` and `Power_Spectrum_Model`) for a
   `galaxy_selection` value other than `all`, `detected` or `undetected`,
   for a missing `intensity` or `n_gal` entry (an input without
-  `galaxy_selection` raises a `KeyError`, as before), and for `undetected`
+  `galaxy_selection` raises a `ValueError` that says it is required), and for `undetected`
   for either map without `min_flux` or `limit_ngal`. SIMPLE 25add5b raises
   for an unknown value when it paints the map (`simple/simple.py`,
   `paint_intensity_mesh`, which paints both maps). For `undetected`
@@ -793,6 +793,34 @@ is made, where SIMPLE calls them where it needs them:
 * **`dk`** (deprecated) as a plain number is in h/Mpc, as kmin and kmax;
   SIMPLE stops with an error (an AttributeError) on a plain `dk` when `kmax` is its default
   (a quantity).
+* **Errors name the key.** A wrong or missing input raises a `ValueError`
+  when the mock is made that names the key, what it must be and the value
+  given (`simple_jax.inputs`: `required`, `in_unit`, `number`, `whole`,
+  `three`, `above_zero`, `dictionary`). A key that takes one value must
+  get one (not two, and not one in a list), and a function of z that
+  returns a plain number or the wrong unit is named with its key.
+  Before (up to simple-jax 2fbc1e5), `Lmin` as a plain number raised
+  `AttributeError: 'float' object has no attribute 'to_value'`, an input
+  without the line `KeyError: 'nu_restframe'`, and `N_mesh` with two
+  entries a `TypeError` about shapes (audit of c48cfd5, finding M13).
+  What SIMPLE raises in these cases was not run.
+* **`bias`, `n_s` and `lnAs`** are checked when the mock is made: `bias`
+  is required and must be above 0 (0 gives no clustering to draw; a
+  negative bias gives the mock of the positive one, which the model with
+  RSD does not describe, see [Conventions](conventions.md), section 4;
+  SIMPLE accepts both, by reading `simple/simple.py` 25add5b, not run), and `n_s` and `lnAs` are required unless
+  both `input_pk_filename` and `f_growth_filename` are given. Before, the
+  mock was made and the first draw failed (a `TypeError`; an `IndexError`
+  for `bias: 0`). SIMPLE requires `RSD`, `bias`, `n_s` and `lnAs` always.
+* **`N_mesh`** must be three whole numbers above 0, and `nkbin` a whole
+  number above 0; a number that is not whole was rounded down before.
+* **`cosmology`** as a name that astropy does not have (`Planck2018`)
+  raises a `ValueError` that lists astropy's names; before, it was read
+  as the name of a file that is not found.
+* **`luminosity_unit`** may be a bare unit, such as `u.Lsun`, which is one
+  of it (`1 * u.Lsun`, which is also what `input_dict` then holds and a
+  mock file saves). SIMPLE needs the quantity (read from
+  `simple/simple.py` 25add5b, not run).
 * **`verbose`** is accepted, but simple-jax prints nothing (SIMPLE logs its
   steps unless `verbose` is False); `verbose: True` gives a warning that
   says so (entry 16).
@@ -911,7 +939,7 @@ by step). It differs from SIMPLE a064a48's class in these ways:
   `float32/README.md`). A `sigma_noise` or a mesh file with a unit is
   converted, so SIMPLE's inputs and files give the same map; `sigma_noise`
   must have a unit, as in SIMPLE (a plain number stops with a
-  `UnitConversionError`). P(k) has no intensity
+  `ValueError` that names the key). P(k) has no intensity
   unit and is unchanged. I_lambda (erg/s/cm²/arcsec²/Å; mean intensities of
   4e-25 to 8e-23 in the injection runs) and T_b (uK) keep SIMPLE's units.
   Whether SIMPLE's `from_file` converts a file that simple-jax wrote in
