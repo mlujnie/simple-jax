@@ -315,6 +315,14 @@ def test_model_class_matches_reference(setup, tmp_path):
                          rsd_cell_factor=False).get_models()
     with h5py.File(out_filename, "r") as f:
         written = {tracer: {key: f[tracer][key][()] for key in f[tracer]} for tracer in f}
+        # the units of the file are text that astropy reads back as a quantity
+        # (Mpc/h as a number times Mpc, not the name of self.Mpch)
+        for tracer in f:
+            assert u.Quantity(f[tracer]["k_bins"].attrs["unit"]).unit.is_equivalent(1 / u.Mpc)
+            for key in ["monopole", "quadrupole", "P_shot", "S_bar"]:
+                unit = u.Quantity(f[tracer][key].attrs["unit"]).unit
+                n = 0 if tracer == "n_gal" else 1 if "cross" in tracer else 2
+                assert unit.is_equivalent(I_UNIT**n * u.Mpc**3), f"{tracer} {key} {unit}"
     assert sorted(written) == sorted(stored)
     for tracer, expected in stored.items():
         result = written[tracer]
@@ -346,7 +354,7 @@ def test_model_class_means(setup):
     I_over_mean, _, _, n_bar, I_mean = model.slice_inputs()
     h = model.astropy_cosmo.h
     I = model.mean_intensity_per_redshift_mesh[:, 0, 0].to_value(model.unit)
-    n = model.mean_ngal_per_redshift_mesh[:, 0, 0].to_value(u.Mpc**-3) / h**3  # (h/Mpc)^3
+    n = model.mean_ngal_per_redshift_mesh[:, 0, 0].to_value(u.Mpc**-3) / h**3  # (h/Mpc)^3, converted here by hand
     np.testing.assert_allclose(I, np.asarray(I_over_mean * I_mean), rtol=1e-12)
     np.testing.assert_allclose(n, np.asarray(n_bar), rtol=1e-12)
     np.testing.assert_allclose(model.mean_intensity.to_value(model.unit), float(I_mean), rtol=1e-12)

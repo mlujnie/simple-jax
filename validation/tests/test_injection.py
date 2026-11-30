@@ -362,7 +362,7 @@ def test_jax_selection_reading():
         np.testing.assert_array_equal(lim.S_lim_mesh, f["min_flux"][:])
     table = Table.read(config["selection_function"], format="csv")
     np.testing.assert_array_equal(lim.p_table, (table["flux_ratio"], table["p"]))
-    n_bar = lim.mesh_n_bar(lim.slice_redshifts()) * cosmo.h**-3  # (Mpc/h)^-3 = h^-3 Mpc^-3, as line_weights
+    n_bar = lim.mesh_n_bar(lim.slice_redshifts())  # (h/Mpc)^3, as line_weights
     np.testing.assert_allclose(n_bar, intensity.line_weights(config)["n_bar"], rtol=1e-5)
     without_mesh = dict(load_config(INJECTION_CONFIGS[1]), selection_function=config["selection_function"])
     assert mock.IntensityMock(without_mesh).p_table is None
@@ -386,9 +386,10 @@ def test_jax_mesh_n_bar_shortcut():
     lim = mesh_mock(S_lim_mesh)
     full = np.asarray(mean_intensity.mesh_mean_per_slice(z, lim.S_lim_mesh, "n_gal", "detected", lim.lf,
                                                          lim.cosmo, *lim.thresholds))
-    np.testing.assert_allclose(lim.mesh_n_bar(z), full, rtol=1e-12)
+    h3 = lim.astropy_cosmo.h**3  # mesh_n_bar is in (h/Mpc)^3, mesh_mean_per_slice in 1/Mpc^3
+    np.testing.assert_allclose(lim.mesh_n_bar(z) * h3, full, rtol=1e-12)
     S_lim_mesh[1, 0, 0] = 1e-17  # one cell of the second slice changes, and only its n_bar
-    changed = np.asarray(mesh_mock(S_lim_mesh).mesh_n_bar(z))
+    changed = np.asarray(mesh_mock(S_lim_mesh).mesh_n_bar(z)) * h3
     np.testing.assert_allclose(changed[[0, 2]], full[[0, 2]], rtol=1e-12)
     one_cell = mean_intensity.mesh_mean_per_slice(z[1:2], np.full((1, 1, 1), 1e-17), "n_gal",
                                                   "detected", lim.lf, lim.cosmo, *lim.thresholds)

@@ -35,7 +35,9 @@ It chains the simple_jax modules:
        probability p(flux / S_lim), drawn with jax.random from the seed
        (stage catalog.SELECTION_STAGE); SIMPLE ignores selection_function
        without a mesh, and so does this. Without min_flux, limit_ngal (a
-       target density of detected galaxies, a number) gives one S_lim for
+       target density of detected galaxies, a quantity; SIMPLE means it in
+       1/Mpc^3 without h, and a quantity in another density unit, such as
+       self.Mpch**-3, is converted; one number for the box) gives one S_lim for
        the box: selection.flux_limit_for_mean_density over the slice
        redshifts, as SIMPLE does
     3. meshes (painting, smoothing): the intensity of the selected galaxies,
@@ -133,9 +135,13 @@ SIMPLE's I_nu unit, erg/s/cm^2/arcsec^2/Hz, puts a line intensity map at
 about 1e-34, too close to that limit, so I_nu maps are in Jy/sr here
 (1e-34 erg/s/cm^2/arcsec^2/Hz = 0.43 Jy/sr).
 
-Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3,
+Units: positions and box in Mpc/h, k in h/Mpc, P(k) in (Mpc/h)^3 times
+I_mean^2 (intensity), I_mean (cross) or 1 (n_gal), with I_mean the mean
+intensity that the maps are in units of (in_physical_units gives them as
+astropy quantities in physical units),
 velocities in km/s, luminosities in erg/s, fluxes in erg/s/cm^2, n_gal in
-1/Mpc^3. The intensity and noise maps are returned in units of the mean
+(h/Mpc)^3 (the luminosity function is in 1/Mpc^3, without h, as in
+SIMPLE). The intensity and noise maps are returned in units of the mean
 intensity I_mean (see I_mean), as SIMPLE's (which converts its meshes
 with .to(self.mean_intensity)), so they are numbers of order one;
 mean_intensity is returned next to them in self.unit, and a map times
@@ -262,9 +268,11 @@ class IntensityMock:
         # the switches and the tracers of run_pk must be True or False, and the tracers known
         inputs.check_switches(d)
         inputs.check_run_pk(d.get("run_pk"), TRACERS)
-        # Mpc/h as a unit: in a recent astropy u.Mpc / h is a quantity in Mpc, and
-        # u.Unit makes it a unit, so that positions in Mpc/h keep their values
-        self.Mpch = Mpch = u.Unit(u.Mpc / astropy_cosmo.h)
+        # Mpc/h as a unit with the name "(Mpc/h)": in a recent astropy u.Mpc / h is a
+        # quantity in Mpc, and def_unit makes it a unit, so that positions in Mpc/h
+        # keep their values; the name is what a quantity in it prints, such as
+        # "(Mpc/h)3" (u.Unit(u.Mpc / h), the same unit, prints "1.47798 Mpc")
+        self.Mpch = Mpch = u.def_unit("(Mpc/h)", u.Mpc / astropy_cosmo.h)
 
         # the generator's inputs: the input P(k) and growth rate f(k) files (None: computed
         # from the cosmology with n_s and lnAs, see generator_inputs) and the bias
@@ -336,7 +344,10 @@ class IntensityMock:
         # the cells must be cubic (raises if not): the generator draws the
         # galaxies on this mesh, with one cell size for the three axes
         lognormal_field.cubic_cell(self.box, self.N_mesh)
-        self.V_cell = float(painting.cell_volume(self.N_mesh, self.box, astropy_cosmo.h))
+        # the volume of a cell: V_cell in (Mpc/h)^3, as the box, and V_cell_Mpc3 =
+        # V_cell / h^3 in Mpc^3 for the intensity formula (painting), whose H(z) is in km/s/Mpc
+        self.V_cell = float(np.prod(self.box) / np.prod(self.N_mesh))
+        self.V_cell_Mpc3 = float(painting.cell_volume(self.N_mesh, self.box, astropy_cosmo.h))
         self.mask = d.get("obs_mask")  # None, an array, or an HDF5 file with the array "mask"
         if isinstance(self.mask, str):
             with h5py.File(self.mask, "r") as f:
@@ -590,15 +601,16 @@ class IntensityMock:
             return None
         return selection.flux_limit_of_redshift(z, *self.S_lim_table)
 
-    def intensity(self, L, z, V_cell):
+    def intensity(self, L, z, V_cell_Mpc3):
         """The map's weight (in self.unit) of galaxies with luminosity L (erg/s)
-        at redshift z in a cell of V_cell (Mpc^3), see painting."""
+        at redshift z in a cell of the volume V_cell_Mpc3 (Mpc^3, without h:
+        self.V_cell_Mpc3, not self.V_cell, which is in (Mpc/h)^3), see painting."""
         if self.brightness_temperature:
-            return painting.brightness_temperature(L, z, self.nu_0, V_cell, self.cosmo)
+            return painting.brightness_temperature(L, z, self.nu_0, V_cell_Mpc3, self.cosmo)
         if self.lambda_0 is not None:
-            return painting.intensity_lambda(L, z, self.lambda_0, V_cell, self.cosmo)
+            return painting.intensity_lambda(L, z, self.lambda_0, V_cell_Mpc3, self.cosmo)
         # painting.intensity_nu is in SIMPLE's unit (about 1e-34 for a line), converted to Jy/sr
-        return painting.intensity_nu(L, z, self.nu_0, V_cell, self.cosmo) * float(SIMPLE_I_NU_UNIT.to(I_NU_UNIT))
+        return painting.intensity_nu(L, z, self.nu_0, V_cell_Mpc3, self.cosmo) * float(SIMPLE_I_NU_UNIT.to(I_NU_UNIT))
 
     def check_box_length(self):
         """Raises a ValueError if the box, laid along the line of sight around
@@ -698,15 +710,16 @@ class IntensityMock:
         I_mean): the mesh times I_mean is the map in self.unit. The mesh is
         painted and smoothed in self.unit and then divided by I_mean, both
         in float32."""
-        I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell)
+        I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell_Mpc3)
         I = paint_and_smooth(indices, self.selected(cat, "intensity") * I,
                              self.N_mesh, self.box, self.s_par, self.s_perp, self.tophat)  # self.unit
         I_mean = self.I_mean(I)
         return I / I_mean.astype(jnp.float32), I_mean
 
     def galaxy_map(self, cat, indices):
-        """Step 3: the n_gal mesh (1/Mpc^3) of the catalog's galaxies in the
-        galaxy map, painted in the cells `indices`."""
+        """Step 3: the n_gal mesh ((h/Mpc)^3: galaxies per cell over V_cell)
+        of the catalog's galaxies in the galaxy map, painted in the cells
+        `indices`."""
         return painting.paint(indices, self.selected(cat, "n_gal") / self.V_cell, self.N_mesh)
 
     def I_mean(self, I=None):
@@ -725,23 +738,25 @@ class IntensityMock:
         return jnp.mean(self.intensity(rho_L, z, 1.0))  # the intensity of rho_L in 1 Mpc^3
 
     def n_bar(self):
-        """Step 4: n_bar (1/Mpc^3, one per slice), the expected number density
-        of the galaxy map's galaxies in each slice."""
+        """Step 4: n_bar ((h/Mpc)^3, one per slice), the expected number
+        density of the galaxy map's galaxies in each slice. The luminosity
+        function gives it in 1/Mpc^3; n in (h/Mpc)^3 = n in 1/Mpc^3 / h^3."""
         z = self.slice_redshifts()
         if self.S_lim_mesh is not None:
             return self.mesh_n_bar(z)
-        return mean_intensity.mean_per_redshift(z, "n_gal", self.galaxy_selection["n_gal"],
-                                                self.lf, self.cosmo, self.flux_limit(z))
+        return mean_intensity.mean_per_redshift(z, "n_gal", self.galaxy_selection["n_gal"], self.lf,
+                                                self.cosmo, self.flux_limit(z)) / self.astropy_cosmo.h**3
 
     def mesh_n_bar(self, z):
-        """The expected n_bar (1/Mpc^3) of each slice, at the slice redshifts z,
+        """The expected n_bar ((h/Mpc)^3) of each slice, at the slice redshifts z,
         for the min_flux mesh and p(r): the mean over the slice's cells (one
         cell if they are all the same, which gives the same and is faster)."""
         S_lim = self.S_lim_mesh
         if np.all(S_lim == S_lim[:, :1, :1]):
             S_lim = S_lim[:, :1, :1]
-        return mean_intensity.mesh_mean_per_slice(z, S_lim, "n_gal", self.galaxy_selection["n_gal"],
-                                                  self.lf, self.cosmo, *self.thresholds)
+        n_bar = mean_intensity.mesh_mean_per_slice(z, S_lim, "n_gal", self.galaxy_selection["n_gal"],
+                                                   self.lf, self.cosmo, *self.thresholds)  # 1/Mpc^3
+        return n_bar / self.astropy_cosmo.h**3
 
     def noise_cube(self, seed, I_mean):
         """Step 5: the drawn noise cube in units of I_mean (I_mean in self.unit);
@@ -770,8 +785,8 @@ class IntensityMock:
         rows (the steps run on the padded catalog, see padded), and, as JAX
         arrays, intensity_mesh (smoothed, without noise) and noise_mesh (0
         without noise), both in units of mean_intensity, n_gal_mesh
-        (1/Mpc^3), mean_intensity (self.unit; see I_mean), k and
-        <tracer>_P0, _P2. simple_jax.files
+        ((h/Mpc)^3), mean_intensity (self.unit; see I_mean), k and
+        <tracer>_P0, _P2 (in the units of simulate's). simple_jax.files
         saves it in SIMPLE's file format. LognormalIntensityMock.run() does
         the same with SIMPLE's step methods (simple_interface)."""
         if seed is None and (luminosity is None or noise_mesh is None and self.sigma_noise is not None
@@ -846,9 +861,11 @@ class IntensityMock:
         test_jitted.py tests the compiled mocks' statistics. The catalog has `rows` rows (see
         draw_catalog). Returns a dictionary of JAX arrays (docs/outputs.md):
         intensity_mesh and noise_mesh (in units of mean_intensity; noise_mesh
-        is 0 without sigma_noise), n_gal_mesh (1/Mpc^3), mean_intensity
+        is 0 without sigma_noise), n_gal_mesh ((h/Mpc)^3), mean_intensity
         (self.unit; see I_mean), k
-        (nkbin bin means, h/Mpc), <tracer>_P0 and <tracer>_P2 ((Mpc/h)^3)
+        (nkbin bin means, h/Mpc), <tracer>_P0 and <tracer>_P2 ((Mpc/h)^3
+        times mean_intensity^2 for the intensity, mean_intensity for the
+        cross and 1 for n_gal; in_physical_units multiplies them out)
         for each tracer in run_pk, and N_galaxies = N. If N is larger than
         the rows (galaxies dropped, see catalog_rows): op by op, where N is
         a number, a ValueError that says how many rows the seed needs;
@@ -911,7 +928,7 @@ class IntensityMock:
         simple_jax.files.from_file loads: k and <tracer>_P0, _P2 of each
         tracer in `tracers` (default: those in run_pk). The intensity and
         noise meshes are in units of the mean intensity, as the steps return
-        them, and n_gal in 1/Mpc^3."""
+        them, and n_gal in (h/Mpc)^3."""
         return power_spectra(jnp.asarray(intensity_mesh, jnp.float32), n_gal_mesh,
                              jnp.asarray(noise_mesh, jnp.float32), self.n_bar(),
                              self.mask, self.box, self.kmin, self.kmax, self.nkbin,
@@ -925,7 +942,7 @@ class IntensityMock:
         (see the module docstring). The intensity and noise meshes have no
         entry: they are numbers in units of mean_intensity."""
         return {"mean_intensity": self.unit,
-                "n_gal_mesh": u.Mpc**-3, "Position": self.Mpch, "RSD_Position": self.Mpch,
+                "n_gal_mesh": self.Mpch**-3, "Position": self.Mpch, "RSD_Position": self.Mpch,
                 "Velocity": u.km / u.s, "luminosity": u.erg / u.s, "flux": FLUX_UNIT}
 
     def numbers(self, results):
@@ -933,6 +950,74 @@ class IntensityMock:
         unit = self.units()
         return {key: value.to_value(unit[key]) if isinstance(value, u.Quantity) else value
                 for key, value in results.items()}
+
+    def in_physical_units(self, results):
+        """The results (of simulate, run_batch, run_from_catalog or
+        multipoles, or some of their keys) as astropy quantities in physical
+        units, in a new dictionary:
+        * k in h/Mpc (1 / self.Mpch);
+        * <tracer>_P0 and _P2 times I_mean^2 (intensity,
+          sky_subtracted_intensity) or I_mean (cross, sky_subtracted_cross),
+          in self.unit^2 (Mpc/h)^3 or self.unit (Mpc/h)^3, and those of n_gal
+          in (Mpc/h)^3: the steps return them in units of the mean intensity
+          I_mean = results["mean_intensity"] (see the module docstring);
+        * intensity_mesh and noise_mesh times I_mean, in self.unit;
+        * mean_intensity, n_gal_mesh and the catalog columns with the units of
+          self.units().
+        Other keys (N_galaxies, redshifts, ...) are numpy arrays. The products
+        with I_mean are made in float64: I_mean^2 of an I_lambda map is about
+        1e-45 (erg/s/cm^2/arcsec^2/AA)^2, below float32's smallest normal number
+        1.2e-38 (see Precision in the module docstring). With a
+        first axis of mocks (run_batch), each mock is multiplied by its own
+        I_mean. P.to(self.unit**2 * u.Mpc**3) gives a P(k) in Mpc^3 without h.
+        Values that are astropy quantities already (those of
+        LognormalIntensityMock, or of an earlier call) are converted with
+        their own unit and not multiplied again: a P(k) or a map to the
+        physical unit above (an astropy UnitConversionError if its unit does
+        not allow it), mean_intensity, k, n_gal_mesh and the catalog columns
+        to the units of the steps. Raises a ValueError that names the key if
+        a key needs mean_intensity and it is not in `results`, or if, with
+        one mean per mock, its first axes are not those of mean_intensity."""
+        unit = self.units()
+        out = {}
+        I_mean = results.get("mean_intensity")
+        if isinstance(I_mean, u.Quantity):
+            I_mean = I_mean.to_value(self.unit)
+        if I_mean is not None:
+            I_mean = np.asarray(I_mean, dtype=float)
+        for key, value in results.items():
+            is_P = key.endswith(("_P0", "_P2"))
+            # the power of I_mean that the numbers are in units of
+            n = 1 if key in ("intensity_mesh", "noise_mesh") else 0
+            if is_P:
+                n = 2 if key[:-3].endswith("intensity") else 1 if "cross" in key else 0
+            # the unit of the result
+            if is_P:
+                target = self.unit**n * self.Mpch**3
+            elif n > 0:
+                target = self.unit
+            else:
+                target = 1 / self.Mpch if key == "k" else unit.get(key)
+            if isinstance(value, u.Quantity):  # has a unit: convert, do not multiply by I_mean
+                if target is not None:
+                    value = value.astype(float).to(target) if n > 0 else value.to(target)
+                out[key] = value
+                continue
+            value = np.asarray(value)
+            if key == "mean_intensity":
+                value = I_mean
+            if n > 0 and I_mean is None:
+                raise ValueError(f"{key} is in units of the mean intensity, so `results` must hold mean_intensity")
+            if n > 0:  # float64; one mean per mock, along the first axes if there are any
+                # (a noise_mesh without sigma_noise is the number 0 of each mock: no further axes)
+                no_noise = key == "noise_mesh" and value.shape == I_mean.shape
+                if not no_noise and (value.ndim <= I_mean.ndim or value.shape[:I_mean.ndim] != I_mean.shape):
+                    raise ValueError(f"{key} has the shape {value.shape}; with mean_intensity of shape "
+                                     f"{I_mean.shape} (one mean per mock) it must have that shape in front "
+                                     "of its own axes")
+                value = value.astype(float) * I_mean.reshape(I_mean.shape + (1,) * (value.ndim - I_mean.ndim))**n
+            out[key] = value if target is None else value * target
+        return out
 
     def padded(self, cat, keys):
         """The columns `keys` of the catalog `cat` of N galaxies (those that are
@@ -956,20 +1041,27 @@ class IntensityMock:
 
     @property
     def box_volume(self):
-        """The volume of the box, in Mpc^3."""
-        return np.prod(self.box) / self.astropy_cosmo.h**3 * u.Mpc**3
+        """The volume of the box, in (Mpc/h)^3."""
+        return np.prod(self.box) * self.Mpch**3
+
+    def lf_integral(self):
+        """The integral of the luminosity function from Lmin to Lmax (on 10^5
+        luminosities, as SIMPLE): the expected number density of all
+        galaxies in 1/Mpc^3, the unit of the luminosity function."""
+        return float(mean_intensity.integral(self.lf["Lmin"], self.lf["Lmax"], 0, self.lf, n=100000))
 
     @property
     def n_bar_gal(self):
-        """The expected number density of all galaxies, the integral of the
-        luminosity function from Lmin to Lmax (on 10^5 luminosities, as SIMPLE)."""
-        return float(mean_intensity.integral(self.lf["Lmin"], self.lf["Lmax"], 0, self.lf,
-                                             n=100000)) * u.Mpc**-3
+        """The expected number density of all galaxies, in (h/Mpc)^3:
+        lf_integral (1/Mpc^3) / h^3."""
+        return self.lf_integral() / self.astropy_cosmo.h**3 * self.Mpch**-3
 
     @property
     def N_gal(self):
-        """The expected number of galaxies n_bar_gal V, rounded down, as SIMPLE gives the generator."""
-        return int((self.n_bar_gal * self.box_volume).to_value(1))
+        """The expected number of galaxies, rounded down, as SIMPLE gives the
+        generator: lf_integral (1/Mpc^3) times the box volume in Mpc^3,
+        which is the volume in (Mpc/h)^3 / h^3."""
+        return int(self.lf_integral() * (np.prod(self.box) / self.astropy_cosmo.h**3))
 
     @property
     def delta_redshift(self):

@@ -22,7 +22,7 @@ physics of each step is SIMPLE's (the SIMPLE paper, Lujan Niemeyer et al.
 simple-jax differs from SIMPLE, the row says so and names the entry of
 [Differences from SIMPLE](differences_from_simple.md). Units: positions and
 box in Mpc/h, velocities in km/s, luminosities in erg/s, fluxes in
-erg/s/cm², n_gal in 1/Mpc³, k in h/Mpc, P(k) in (Mpc/h)³ times u_I² (intensity), u_I
+erg/s/cm², n_gal in (h/Mpc)³, k in h/Mpc, P(k) in (Mpc/h)³ times u_I² (intensity), u_I
 (cross) or 1 (n_gal) with u_I = ⟨I⟩, the intensity and noise maps in units
 of the mean intensity I_mean, and I_mean in the map unit `mock.unit` (I_λ
 in erg/s/cm²/arcsec²/Å, I_ν in Jy/sr, T_b in μK; see [Units](units.md)).
@@ -83,7 +83,7 @@ entry 1), so the same seed gives the same random numbers in every chain
 | `draw_catalog(seed, rows=None)` | The lognormal galaxy catalog for this seed (the JAX port of lognormal_galaxies), with a fixed number of rows so that JAX knows the array sizes before it runs. The rows after the N galaxies are copies of the last galaxy, marked `real = False`. | seed → `{"Position" (rows, 3) Mpc/h, "Velocity" (rows, 3) km/s with RSD, else None, "real" (rows,) bool}`, N | yes | `run_lognormal_simulation` (the C++ lognormal_galaxies, `run_lognormal_simulation_cpp` and `load_lognormal_catalog_cpp`) |
 | `generator_grids()` | The generator's tables that do not depend on the seed (Gaussian P_G(k) on the grid, the velocity factor with RSD), made once and kept in `_cache`. | → (shape, box, inputs, N_gal) | yes | inside lognormal_galaxies |
 | `generator_inputs()` | The generator's input tables: the input P(k), the growth rate f(k) (from the files, or computed from the cosmology, entry 5) and aH. | → (k, P), (k, f), aH, computed tables or None | no (reads files) | the inputs SIMPLE writes for lognormal_galaxies |
-| `N_gal`, `n_bar_gal`, `box_volume` | The expected number of galaxies n̄ V (rounded down, as SIMPLE gives the generator), the density n̄ of all galaxies (the luminosity function's integral) and the box volume. | → int; 1/Mpc³; Mpc³ (quantities) | no (Python numbers) | the same names |
+| `N_gal`, `n_bar_gal`, `box_volume` | The expected number of galaxies n̄ V (rounded down, as SIMPLE gives the generator), the density n̄ of all galaxies (the luminosity function's integral) and the box volume. | → int; (h/Mpc)³; (Mpc/h)³ (quantities) | no (Python numbers) | the same names |
 
 ### Steps 1 and 2: the catalog
 
@@ -100,14 +100,14 @@ entry 1), so the same seed gives the same random numbers in every chain
 
 | Method | What it does | Inputs → outputs | Jit | In SIMPLE |
 | --- | --- | --- | --- | --- |
-| `intensity(L, z, V_cell)` | The intensity (or T_b) that a luminosity L at redshift z gives in a cell of volume V_cell: the painting weight of one galaxy. | L erg/s, z, V_cell Mpc³ → map unit | yes | inside `paint_intensity_mesh`, `intensity_per_luminosity_density` |
+| `intensity(L, z, V_cell_Mpc3)` | The intensity (or T_b) that a luminosity L at redshift z gives in a cell of volume V_cell_Mpc3: the painting weight of one galaxy. | L erg/s, z, V_cell_Mpc3 Mpc³ (without h: `mock.V_cell_Mpc3`, not `mock.V_cell`) → map unit | yes | inside `paint_intensity_mesh`, `intensity_per_luminosity_density` |
 | `indices(cat)`, `selected(cat, tracer)` | The cells the maps are painted in (the RSD cells with RSD), and each galaxy's weight in a tracer's map: 1 if `galaxy_selection` selects it, else 0, and 0 for the padded copies. | catalog → (N, 3) int; (N,) | yes | inside `paint_*_mesh` |
 | `intensity_map(cat, indices)` | Steps 3 and 4: paints the selected galaxies' intensity into the mesh, smooths it (Gaussian, or a top-hat along the line of sight) and divides it by the mean intensity I_mean (`I_mean`). | catalog, cells → mesh N_mesh float32 in units of I_mean, and I_mean (map unit) | yes (jitted) | `paint_intensity_mesh` |
-| `galaxy_map(cat, indices)` | Step 3: paints the selected galaxies' number density n_gal (not smoothed). | catalog, cells → mesh N_mesh float32, 1/Mpc³ | yes | `paint_galaxy_mesh` |
+| `galaxy_map(cat, indices)` | Step 3: paints the selected galaxies' number density n_gal (not smoothed). | catalog, cells → mesh N_mesh float32, (h/Mpc)³ | yes | `paint_galaxy_mesh` |
 | `slice_redshifts()` | The redshift of each slice along the line of sight (z_mid in all with `single_redshift`). | → (N_mesh[0],) | yes | `redshift_mesh_axis` |
 | `I_mean(I=None)` | Step 4: the mean intensity I_mean that the intensity and noise maps are in units of: expected from the luminosity function and the selection, or with a `min_flux` mesh the measured mean of the painted mesh I (in the map unit). | painted mesh (only with a `min_flux` mesh) → I_mean (map unit) | yes | `mean_intensity` |
-| `n_bar()` | Step 4: the expected n̄ of each slice. | → n̄ (N_mesh[0],) 1/Mpc³ | yes | `mean_ngal_per_redshift_mesh` (from `mean_intensity_per_redshift`) |
-| `mesh_n_bar(z)` | With a `min_flux` mesh: the expected n̄ of each slice from the mesh and p(r), the mean over the slice's cells. | slice redshifts → (N_mesh[0],) 1/Mpc³ | yes | `mean_intensity_per_redshift(..., use_mesh_means=False)` for n_gal |
+| `n_bar()` | Step 4: the expected n̄ of each slice. | → n̄ (N_mesh[0],) (h/Mpc)³ | yes | `mean_ngal_per_redshift_mesh` (from `mean_intensity_per_redshift`) |
+| `mesh_n_bar(z)` | With a `min_flux` mesh: the expected n̄ of each slice from the mesh and p(r), the mean over the slice's cells. | slice redshifts → (N_mesh[0],) (h/Mpc)³ | yes | `mean_intensity_per_redshift(..., use_mesh_means=False)` for n_gal |
 | `noise_cube(seed, I_mean)` | Step 5: the pixel noise, normal numbers times sigma_noise / I_mean; 0 without `sigma_noise`. | seed, I_mean → mesh in units of I_mean | yes | `get_intensity_noise_cube` |
 | `multipoles(intensity_mesh, n_gal_mesh, noise_mesh=0, tracers=None)` | Steps 4 and 6 on given meshes (the intensity and noise meshes in units of I_mean, as the steps return them): n̄, then each tracer's maps prepared (the galaxy map divided by n̄, noise added, mask, sky subtraction) and its monopole P0 and quadrupole P2 in k bins. | meshes → `{"k", "<tracer>_P0", "<tracer>_P2"}` | yes (jitted) | `Pk_multipoles` (with `_get_prepared_intensity_mesh`, `_get_prepared_n_gal_mesh`, `get_sky_background`, `bin_scipy`) |
 
@@ -126,6 +126,7 @@ entry 1), so the same seed gives the same random numbers in every chain
 | Method | What it is | In SIMPLE |
 | --- | --- | --- |
 | `units()`, `numbers(results)` | The unit of each result key; quantities turned into numbers in those units. | none |
+| `in_physical_units(results)` | The results as astropy quantities in physical units: k in h/Mpc, P0 and P2 times Ī² (intensity) or Ī (cross) in the map unit (squared) times (Mpc/h)³, the intensity and noise maps times Ī in the map unit, in float64; the other keys with the units of `units()`. | none (SIMPLE's `Pk_multipoles` returns quantities in units of Ī) |
 | `delta_redshift` | Half the box's redshift range. | the same name |
 | The settings | Everything `__init__` reads from the inputs, e.g. `box`, `N_mesh`, `RSD`, `lf`, `S_lim`, `S_lim_table`, `S_lim_mesh`, `p_table`, `sigma_noise`, `s_par`, `s_perp`, `mask`, `tracers`, `kmin`, `kmax`, `nkbin`, `unit`, `input_dict`. They cannot be set after the mock is made, and the arrays `box_size`, `mask`, `S_lim_mesh`, `S_lim_table`, `p_table` and `sigma_noise` are read-only copies (a change of an array given in the inputs does not reach the mock). The dictionaries `input_dict`, `lf` and `galaxy_selection`, and the arrays in them, cannot be frozen; do not change them. | SIMPLE's attributes, which can be changed (see [Differences from SIMPLE](differences_from_simple.md), "Settings cannot be changed after the mock is made") |
 

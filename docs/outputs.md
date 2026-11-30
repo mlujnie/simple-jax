@@ -32,7 +32,7 @@ Jy/sr for an I_ν map and μK for a T_b map ([Units](units.md)).
 | `<tracer>_P2` | (nkbin,) | float64 | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal); u_I = Ī | quadrupole of the tracer's power spectrum in each k bin |
 | `intensity_mesh` | N_mesh | float32 | Ī = `mean_intensity` | line intensity of the galaxies in each cell, smoothed, without noise, divided by Ī |
 | `noise_mesh` | N_mesh, or () without `sigma_noise` | float32 | Ī = `mean_intensity` | pixel noise of each cell divided by Ī (0 without `sigma_noise`) |
-| `n_gal_mesh` | N_mesh | float32 | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map in each cell |
+| `n_gal_mesh` | N_mesh | float32 | (h/Mpc)³ | number density of the galaxies of the galaxy map in each cell: their number in the cell over the cell volume `mock.V_cell` in (Mpc/h)³. Times h³ it is in Mpc⁻³ ([Units](units.md), "Where h is") |
 | `mean_intensity` | () | float64 | map unit | mean intensity Ī that the intensity and noise maps are in units of (below): the mean over the slices along the line of sight, not I(z_mid) ([Conventions](conventions.md)) |
 | `N_galaxies` | () | int64 | none | number of galaxies the generator made |
 
@@ -178,6 +178,14 @@ catalog columns with a unit (`Position`, `RSD_Position`, `Velocity`,
 `LognormalIntensityMock` turns those keys into astropy quantities; the
 intensity and noise meshes (in units of `mean_intensity`), `k` and the
 P0, P2 stay numbers, in h/Mpc and in the units above.
+`mock.in_physical_units(results)` returns every key with a unit as an
+astropy quantity in physical units: the P0, P2 and the two meshes
+multiplied by `mean_intensity` (squared for the intensity P0, P2) in
+float64, k in h/Mpc ([Units](units.md), "The power spectra are in units of
+the mean intensity"). Values that are quantities already are converted
+with their own unit and not multiplied again. For the P(k) of a
+`LognormalIntensityMock`, which come without `mean_intensity`:
+`lim.in_physical_units(dict(lim.run(), mean_intensity=lim.mean_intensity))`.
 
 ### The catalog of a compiled mock
 
@@ -282,7 +290,7 @@ and astropy quantities in the units above:
 | --- | --- |
 | `lim.cat` | the catalog, a dictionary of the columns of the table above |
 | `lim.intensity_mesh`, `lim.noise_mesh` | the intensity and noise meshes, as in SIMPLE quantities in units of Ī: `.value` is the map divided by Ī, and the unit is Ī itself (e.g. 3.7e-23 erg/s/cm²/arcsec²/Å), so `.to(lim.unit)` gives the map in the map unit, in float32 as the mesh: use `lim.intensity_mesh.astype(np.float64).to(lim.unit)` before squaring an I_λ map (see above) |
-| `lim.n_gal_mesh` | the galaxy mesh |
+| `lim.n_gal_mesh` | the galaxy mesh, a quantity in (h/Mpc)³ (SIMPLE's is in Mpc⁻³: `.to(u.Mpc**-3)` gives its values, and `.value` is 1/h³ times larger) |
 | `lim.mean_intensity` | Ī, a quantity in the map unit |
 | `lim.matter_mesh` | the generator's lognormal matter density δ_m, with `run_lognormal_simulation(output_matter=True)`; None otherwise |
 | `lim.velocity_mesh` | the generator's velocity field, shape (n_0, n_1, n_2, 3), km/s, with `run_lognormal_simulation(output_velocity=True)`; None otherwise |

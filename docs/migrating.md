@@ -232,6 +232,13 @@ quantities, with these differences:
 
 * `run()` returns the power spectra, a dictionary with `k`,
   `<tracer>_P0` and `<tracer>_P2` (SIMPLE's returns nothing).
+* The galaxy densities `n_gal_mesh`, `n_bar_gal`, `n_bar_gal_mesh`,
+  `n_gal_detected` and `mean_ngal_per_redshift_mesh` are quantities in
+  (h/Mpc)³, not in Mpc⁻³ as in SIMPLE: code that converts (`.to(u.Mpc**-3)`,
+  or a ratio of two of them) gets SIMPLE's values, and one that reads
+  `.value` gets numbers 1/h³ times larger (3.23 times for h = 0.6766).
+  `box_volume` is in (Mpc/h)³ as in SIMPLE
+  ([differences](differences_from_simple.md), entry 18).
 * An I_ν map (a line given by `nu_restframe`) is in Jy/sr, not
   erg/s/cm²/arcsec²/Hz: the meshes, `mean_intensity` and the saved files.
   A script that converts with `.to(unit)` gets the same numbers; one that
@@ -260,7 +267,7 @@ units, each with a first axis of one row per seed:
 
 The intensity and noise maps are in units of `mean_intensity`, which is in
 the map unit `mock.unit` (erg/s/cm²/arcsec²/Å for I_λ, Jy/sr for I_ν, μK
-for T_b), and n_gal is in 1/Mpc³; [Outputs](outputs.md)
+for T_b), and n_gal is in (h/Mpc)³; [Outputs](outputs.md)
 has every key with its shape and unit. Most numpy functions accept JAX
 arrays, and `np.asarray` turns one into a numpy array. A JAX array cannot
 be changed in place (`P0[0] = 1` raises a `TypeError`), so convert it

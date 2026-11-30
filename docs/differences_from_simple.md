@@ -717,6 +717,32 @@ re-opened for this page.
   (`text_attribute`); `validation/tests/test_input_strings.py`; the
   audit's project file `simple-jax-audit-fable/repro/R4/validation_yaml.py`.
 
+### 18. Number densities and volumes in powers of Mpc/h
+
+* **What.** SIMPLE (25add5b, read, not run) gives `n_gal_mesh`,
+  `n_bar_gal` and `n_gal_detected` in Mpc⁻³ (simple/simple.py lines 2476,
+  1446 and 1476). simple-jax gives them, `n_bar_gal_mesh`,
+  `mean_ngal_per_redshift_mesh` and the pipeline's `n_gal_mesh`, `n_bar()`
+  and `n_bar_gal` in (h/Mpc)³, and `V_cell` and `box_volume` in (Mpc/h)³,
+  like the box, the positions, k and P(k). The attributes of
+  `LognormalIntensityMock` are astropy quantities, so they are the same
+  densities as SIMPLE's and `.to(u.Mpc**-3)` gives SIMPLE's numbers; a
+  script that takes `.value` without converting gets numbers larger by
+  1/h³ (a density) or smaller by h³ (a volume). The inputs `luminosity_function` and `limit_ngal` stay in Mpc⁻³, as
+  in SIMPLE. In a saved mock file the `n_gal_mesh` dataset holds the
+  numbers in (h/Mpc)³ and its unit attribute is h³ Mpc⁻³ written as a
+  number with all its digits (such as `0.30973906309599997 Mpc-3`), which
+  SIMPLE's astropy reads (parsed with astropy 5.2.2; SIMPLE's `from_file`
+  was not run on such a file).
+* **Why.** Decision D17 of the audit of 2026-11: `mock.box` in Mpc/h next
+  to `mock.V_cell` in Mpc³ invited a wrong pixel-noise power σ² V_cell.
+* **Size.** The factor 1/h³ (3.229 for h = 0.6766) in the numbers of a
+  density and h³ (0.3097) in those of a volume; no density, map or P(k)
+  changes beyond float32 rounding.
+* **Source.** `simple_jax/mock.py` (`__init__`, `galaxy_map`, `n_bar`,
+  `box_volume`, `n_bar_gal`), [Units](units.md), "Where h is";
+  `validation/tests/test_little_h.py`.
+
 ## Not translated yet
 
 Nothing since steps P13 and P14b: simple-jax reads every input form and

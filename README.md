@@ -114,7 +114,7 @@ per seed (`np.asarray` turns one into a numpy array):
 | `<tracer>_P0`, `<tracer>_P2` | (seeds, nkbin) | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal) | monopole and quadrupole of the power spectrum, with u_I = Ī = `mean_intensity` |
 | `intensity_mesh` | (seeds, *N_mesh) | Ī = `mean_intensity` | line intensity in each cell divided by Ī, smoothed, without noise |
 | `noise_mesh` | (seeds, *N_mesh) | Ī = `mean_intensity` | pixel noise in each cell divided by Ī; (seeds,) of zeros without `sigma_noise` |
-| `n_gal_mesh` | (seeds, *N_mesh) | Mpc⁻³ (no h) | number density of the galaxies of the galaxy map |
+| `n_gal_mesh` | (seeds, *N_mesh) | (h/Mpc)³ | number density of the galaxies of the galaxy map |
 | `mean_intensity` | (seeds,) | map unit | mean intensity Ī that the maps are in units of (expected from the luminosity function; see Outputs). `intensity_mesh` times `mean_intensity` is the map in the map unit |
 | `N_galaxies` | (seeds,) | | number of galaxies drawn |
 
@@ -122,6 +122,17 @@ The tracers are those set True in `run_pk`: `intensity`, `n_gal`, `cross`
 (intensity × galaxies), `sky_subtracted_intensity` and
 `sky_subtracted_cross`. The map unit `mock.unit` is erg/s/cm²/arcsec²/Å for
 I_λ, Jy/sr for I_ν and μK for T_b ([Units](docs/units.md)).
+
+Physical units: `mock.in_physical_units(results)` returns the results as
+astropy quantities, with the P0, P2 and the two maps multiplied by
+`mean_intensity` (squared for the intensity P0 and P2) in float64:
+
+```python
+physical = mock.in_physical_units({key: value[0] for key, value in results.items()})  # the first mock
+physical["intensity_P0"]                                # in mock.unit² (Mpc/h)³
+physical["intensity_P0"].to(mock.unit**2 * u.Mpc**3)    # in mock.unit² Mpc³, without h
+physical["k"].to(1 / u.Mpc)
+```
 
 P0 and P2 are the power spectra of the intensity fluctuation δI = I − ⟨I⟩
 and of the galaxy overdensity, as in the SIMPLE paper, with the intensity

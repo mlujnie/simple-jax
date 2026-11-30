@@ -308,9 +308,9 @@ def test_expected_counts(tmp_path):
     x, v, index = x[same], v[same], index[same]
     N = np.zeros((N_CELLS,) * 3)
     np.add.at(N, tuple(index.T), 1)
-    # the painted map, as counts: n_gal_mesh is in 1/Mpc^3
+    # the painted map, as counts: n_gal_mesh is in (h/Mpc)^3, the cell side in Mpc/h
     result = mock.run_from_catalog(x, seed=1, velocity=v)
-    V_cell = (cell / Planck18.h)**3
+    V_cell = cell**3
     painted = np.asarray(result["n_gal_mesh"], float) * V_cell
     np.testing.assert_allclose(painted.sum(), N.sum(), rtol=1e-6)
 
