@@ -119,7 +119,13 @@ def test_steps_as_run_from_catalog(name):
     z = lim.redshift_mesh_axis
     I_z = lim.mean_intensity_per_redshift(z, lim.galaxy_selection["intensity"]).to_value(lim.unit)
     np.testing.assert_allclose(np.mean(I_z), expected["mean_intensity"], rtol=1e-6)  # float32 meshes
-    n_bar = lim.mean_ngal_per_redshift_mesh.to_value(u.Mpc**-3)[:, 0, 0]
+    n_bar = lim.mean_ngal_per_redshift_mesh.to_value(lim.Mpch**-3)[:, 0, 0]  # (h/Mpc)^3, as n_bar()
+    # the galaxy densities are given in (h/Mpc)^3 (not converted from another unit)
+    for density in [lim.n_gal_mesh, lim.n_bar_gal, lim.n_bar_gal_mesh, lim.n_gal_detected,
+                    lim.mean_ngal_per_redshift_mesh,
+                    lim.mean_intensity_per_redshift(z, lim.galaxy_selection["n_gal"], tracer="n_gal")]:
+        assert density.unit == lim.Mpch**-3
+    assert lim.box_volume.unit == lim.Mpch**3
     np.testing.assert_allclose(n_bar, lim.n_bar(), rtol=1e-12)
     if lim.S_lim_mesh is not None:  # the expected means of a mesh need one redshift per slice
         with pytest.raises(ValueError, match="one per slice"):
@@ -263,7 +269,8 @@ def test_simple_names(tmp_path):
     assert lim.footprint_radius is None and lim.dnu is None and lim.limit_ngal_file is None
     assert lim.min_flux_file == config["min_flux"] and lim.obs_mask is lim.mask
     assert lim.run_pk == {t: t == "n_gal" for t in TRACERS} and list(lim.LOS) == [1, 0, 0]
-    assert lim.voxel_volume.to_value(u.Mpc**3) == pytest.approx(lim.V_cell, rel=1e-14)
+    assert lim.voxel_volume.to_value(lim.Mpch**3) == pytest.approx(lim.V_cell, rel=1e-14)  # (Mpc/h)^3
+    assert lim.voxel_volume.to_value(u.Mpc**3) == pytest.approx(lim.V_cell_Mpc3, rel=1e-14)
     # SIMPLE a064a48's values of the names (validation/simple_names.py), with
     # SIMPLE in the Python named by SIMPLE_PYTHON; skipped without it, as in CI
     if "SIMPLE_PYTHON" not in os.environ:

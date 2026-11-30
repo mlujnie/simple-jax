@@ -92,9 +92,9 @@ noise (`mock.sigma_noise` 0.5 and 0.49999999999999994; project files
 | `nu_restframe`, `dnu` | Hz | |
 | `Lmin`, `Lmax` | `luminosity_unit` | |
 | `luminosity_unit` | erg/s | |
-| `luminosity_function` | L in `luminosity_unit`, dn/dL in Mpc⁻³ per `luminosity_unit` | numbers, as in SIMPLE; Mpc without h |
+| `luminosity_function` | L in `luminosity_unit`, dn/dL in Mpc⁻³ per `luminosity_unit` | numbers, as in SIMPLE; Mpc without h, see "Where h is" below |
 | `min_flux` | erg/s/cm² | a number, a mesh, an ECSV table of z, an HDF5 file or a function of z, each with its unit |
-| `limit_ngal` | Mpc⁻³ | Mpc without h |
+| `limit_ngal` | Mpc⁻³ | Mpc without h, as in SIMPLE; a quantity in another unit is converted |
 | `sigma_noise` | the map unit | must have a unit, see below |
 | `sigma_beam`, `footprint_radius` | rad | |
 | `kmin`, `kmax`, `dk` | h/Mpc | a plain number is in h/Mpc, as in SIMPLE (`dk`: see the differences page) |
@@ -131,9 +131,67 @@ in simple-jax. Until simple-jax #86, the module docstring of
 | `flux` | erg/s/cm² | `luminosity_unit`/cm² (the same for `luminosity_unit` = erg/s) |
 | `mean_intensity` | the map unit | SIMPLE: 1.0 in a unit that is Ī itself; the same intensity, except I_ν (Jy/sr here) |
 | `intensity_mesh`, `noise_mesh` | Ī = `mean_intensity` | the same |
-| `n_gal_mesh` | Mpc⁻³ (Mpc without h) | the same |
+| `n_gal_mesh` | (h/Mpc)³ | SIMPLE: Mpc⁻³; the same density ([Differences](differences_from_simple.md), entry 18) |
 | `k` (bin means) | h/Mpc | the same |
 | P0, P2 of every tracer, and the model's | (Mpc/h)³ | the same |
+
+### Where h is
+
+Lengths, volumes and number densities that simple-jax returns or keeps as
+attributes are in powers of Mpc/h:
+
+| Quantity | Unit |
+| --- | --- |
+| positions, `mock.box`, `mock.box_size`, the smoothing lengths `mock.s_par`, `mock.s_perp`, the sky radius | Mpc/h |
+| the cell volume `mock.V_cell`, the box volume `mock.box_volume` | (Mpc/h)³ |
+| `n_gal_mesh`, `mock.n_bar()`, `mock.n_bar_gal`, and of `LognormalIntensityMock` `n_bar_gal_mesh`, `n_gal_detected`, `mean_ngal_per_redshift_mesh` | (h/Mpc)³ |
+| k, P(k) | h/Mpc, (Mpc/h)³ |
+
+A number density n in (h/Mpc)³ is n in Mpc⁻³ divided by h³, and a volume V
+in (Mpc/h)³ is V in Mpc³ times h³: 1 Mpc/h = (1/h) Mpc, so
+1 (Mpc/h)³ = h⁻³ Mpc³ and 1 (h/Mpc)³ = h³ Mpc⁻³. With astropy,
+`mock.Mpch` is the unit Mpc/h of the mock's cosmology, and those of the
+table above that are quantities convert themselves:
+
+```python
+n = results["n_gal_mesh"] * mock.Mpch**-3  # a quantity in (h/Mpc)³
+n.to(u.Mpc**-3)                            # the same density in Mpc⁻³
+mock.box_volume.to(u.Mpc**3)
+```
+
+The unit is named `(Mpc/h)` for every mock, and it is the Mpc/h of that
+mock's own h: the same box of 6770705.6 Mpc³ prints as
+`2097152.0 (Mpc/h)3` for h = 0.6766 and as `4935844.4 (Mpc/h)3` for
+h = 0.9. The two units are not equal, and astropy converts between them
+when quantities of two mocks are combined, so no number is wrong; only the
+printed name does not show which h it is. A quantity in `mock.Mpch` that is
+given as an input (such as another mock's `box_size`, or
+`kmin = 0.03 / mock.Mpch`) is written to a saved mock file in Mpc with all
+digits, since astropy cannot read the name `(Mpc/h)` back.
+
+Three things are without h, as in SIMPLE:
+
+* the inputs `luminosity_function` (dn/dL in Mpc⁻³ per `luminosity_unit`)
+  and `limit_ngal` (Mpc⁻³). A luminosity function table or function is
+  plain numbers, so simple-jax cannot tell if it was meant in h³ Mpc⁻³:
+  such a table is read as Mpc⁻³ and gives 1/h³ times too many galaxies
+  (3.2 times for h = 0.6766). Multiply a dn/dL in h³ Mpc⁻³ by h³ before
+  giving it;
+* what `LognormalIntensityMock` derives from the luminosity function
+  under SIMPLE's names: `luminosity_function`, `dn_dlogL`, `L_dn_dL`,
+  `mean_selected_luminosity_moment` (Mpc⁻³) and
+  `intensity_per_luminosity_density` (per erg/s/Mpc³);
+* the cell volume in the intensity of a galaxy,
+  c L / (4π λ₀ H(z) V_cell (1 + z)²) for I_λ: there V_cell is in Mpc³,
+  because H(z) is in km/s/Mpc (`simple_jax.painting`). It is
+  `mock.V_cell_Mpc3` = `mock.V_cell` / h³; `mock.intensity(L, z, V_cell_Mpc3)`
+  takes it in Mpc³.
+
+Distances from the observer (the luminosity distance of the fluxes,
+`LognormalIntensityMock.get_comoving_distance_per_delta_z`, a quantity) are in Mpc and
+fluxes in erg/s/cm². `validation/tests/test_little_h.py` runs one setup
+given without h with h = 0.6766 and h = 0.9 and finds the same maps and
+P(k) in units without h.
 
 There are two ways to get them:
 
@@ -199,6 +257,12 @@ six (`str(unit)` of astropy), so a mesh from a SIMPLE file is known to
 1e-6 only. `simple_jax.files.from_file` returns the two meshes in units of
 the file's `mean_intensity`, whatever unit the file has them in (a file
 that simple-jax wrote before 2026-11-20 has them in the map unit).
+
+The galaxy mesh of a mock file holds the numbers in (h/Mpc)³, and its
+`unit` attribute is h³ Mpc⁻³ written as the number h³ with all its digits
+times `Mpc-3`, e.g. `"0.30973906309599997 Mpc-3"` for h = 0.6766 (SIMPLE
+writes the mesh in Mpc⁻³ with the unit `1 / Mpc3`). `from_file` returns
+the mesh in (h/Mpc)³ from either form.
 
 How the two codes read each other's I_ν files:
 

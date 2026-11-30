@@ -76,7 +76,7 @@ def test_ffts_are_float32():
     catalog, _ = load_injection()
     lim = mock.IntensityMock(run_config(RUN))
     cat = lim.catalog(catalog["Position"], jnp.asarray(catalog["luminosity"]), catalog["Velocity"])
-    weights = lim.intensity(cat["luminosity"], cat["cosmo_redshift"], lim.V_cell)
+    weights = lim.intensity(cat["luminosity"], cat["cosmo_redshift"], lim.V_cell_Mpc3)
     lowered = [
         mock.paint_and_smooth.lower(cat["RSD_indices"], weights, lim.N_mesh, lim.box,
                                     lim.s_par, lim.s_perp, lim.tophat),
@@ -152,7 +152,7 @@ def test_maps_in_units_of_mean_intensity(name):
     columns = lim.catalog(cat["Position"], lim.luminosities(3, len(cat["real"])), cat["Velocity"], 3)
     columns["real"] = cat["real"]
     weights = lim.selected(columns, "intensity") * lim.intensity(
-        columns["luminosity"], columns["cosmo_redshift"], lim.V_cell)
+        columns["luminosity"], columns["cosmo_redshift"], lim.V_cell_Mpc3)
     painted = np.asarray(mock.paint_and_smooth(lim.indices(columns), weights, lim.N_mesh, lim.box,
                                                lim.s_par, lim.s_perp, lim.tophat), np.float64)
     np.testing.assert_allclose(np.asarray(I, np.float64) * I_mean, painted,

@@ -61,7 +61,7 @@ def make_mock(**change):
 
 def expected_means(**change):
     """mean_intensity (erg/s/cm^2/Angstrom/arcsec^2) and n_bar of each slice
-    (Mpc^-3) that the mock of config(**change) divides its maps by."""
+    ((h/Mpc)^3) that the mock of config(**change) divides its maps by."""
     mock = make_mock(**change)
     I_mean, n_bar = mock.I_mean(), mock.n_bar()
     return float(I_mean), np.asarray(n_bar)
@@ -75,7 +75,8 @@ def test_limit_below_Lmin_detects_all(min_flux):
     against 4.37e-3 Mpc^-3 of all galaxies, and the mean intensity of the
     undetected ones was negative."""
     I_all, n_all = expected_means(galaxy_selection=both("all"))
-    np.testing.assert_allclose(n_all, 4.37e-3, rtol=1e-3)  # the audit's number
+    # the audit's number, in Mpc^-3; n_bar is in (h/Mpc)^3 = Mpc^-3 / h^3
+    np.testing.assert_allclose(n_all * Planck18.h**3, 4.37e-3, rtol=1e-3)
     # detected: all galaxies. n_bar of all galaxies is integrated on 10^5
     # luminosities and n_bar of the detected ones on 10^4 (as in SIMPLE),
     # which differ by 2.5e-6 here; the intensity is integrated on 10^4 in both
@@ -188,6 +189,7 @@ def test_limit_crossing_Lmin_inside_the_box():
     # 1e10 Lmin is the Lmax the mock uses for Lmax = inf; the integrand is 0 long before
     expected = np.array([quad(schechter, max(L, LMIN), 1e10 * LMIN, points=[10 * L_STAR, 100 * L_STAR],
                               epsabs=0, epsrel=1e-10)[0] for L in L_lim])
-    np.testing.assert_allclose(n_bar, expected, rtol=1e-4)
+    # the luminosity function is in 1/Mpc^3, n_bar in (h/Mpc)^3 = 1/Mpc^3 / h^3
+    np.testing.assert_allclose(n_bar * Planck18.h**3, expected, rtol=1e-4)
     slice_means = np.mean(np.asarray(mock.run_batch(SEEDS)["n_gal_mesh"]), axis=(0, 2, 3))
-    np.testing.assert_allclose(slice_means, expected, rtol=0.2)
+    np.testing.assert_allclose(slice_means * Planck18.h**3, expected, rtol=0.2)

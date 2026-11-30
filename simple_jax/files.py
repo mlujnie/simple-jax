@@ -87,6 +87,20 @@ def write_quantity(f, key, quantity):
     f[key].attrs["unit"] = str(quantity.unit)
 
 
+def without_h(quantity):
+    """The quantity in its unit with every mock.Mpch (the unit named
+    "(Mpc/h)", which astropy cannot read back from text) replaced by Mpc:
+    128 (Mpc/h) with h = 0.6766 is returned as 189.18... Mpc. Other
+    quantities are returned as they are."""
+    bases = [u.Mpc if getattr(base, "name", None) == "(Mpc/h)" else base for base in quantity.unit.bases]
+    if bases == list(quantity.unit.bases):
+        return quantity
+    unit = u.dimensionless_unscaled
+    for base, power in zip(bases, quantity.unit.powers):
+        unit = unit * base**power
+    return quantity.to(unit)
+
+
 def read_quantity(dataset):
     """A dataset with a unit attribute as a quantity."""
     return u.Quantity(dataset[()], dataset.attrs["unit"])
@@ -174,10 +188,11 @@ def save_to_file(mock, results, filename, catalog_filename=None, seed=None):
                 continue
             elif isinstance(value, dict):  # galaxy_selection, run_pk
                 f.create_group(key).attrs.update(value)
+            # a quantity in mock.Mpch (such as another mock's box_size) is written in Mpc
             elif isinstance(value, u.Quantity) and value.size > 1:
-                write_quantity(f, key, value)
+                write_quantity(f, key, without_h(value))
             elif isinstance(value, u.Quantity):
-                f.attrs[key] = str(value)
+                f.attrs[key] = str(without_h(value))
             else:  # numbers, booleans, file names
                 f.attrs[key] = value
         if mock.input_dict.get("min_flux") is None and mock.S_lim is not None:
@@ -196,7 +211,12 @@ def save_to_file(mock, results, filename, catalog_filename=None, seed=None):
             if np.ndim(results.get(key)) != 3:
                 continue
             if key == "n_gal_mesh":
-                write_quantity(f, key, np.asarray(results[key]) * unit[key])
+                # the numbers as they are, in (h/Mpc)^3 = h^3 Mpc^-3; their unit is
+                # written as the number h^3 with all its digits times Mpc-3, such
+                # as "0.30973906309599997 Mpc-3", which astropy (also SIMPLE's)
+                # reads back: str(unit) would keep six digits
+                f[key] = np.asarray(results[key])
+                f[key].attrs["unit"] = f"{mock.astropy_cosmo.h**3} Mpc-3"
                 continue
             # the intensity and noise meshes are in units of the mean intensity:
             # that is their unit, written as text with all its digits
@@ -283,6 +303,8 @@ def from_file(filename, catalog_filename=None):
         unit = units(mock)
         results = {key: read_quantity(f[key]).to_value(unit[key])
                    for key in ["n_gal_mesh", "mean_intensity"] if key in f}
+        if "n_gal_mesh" in results:  # float32 as it was written: the conversion is in float64
+            results["n_gal_mesh"] = results["n_gal_mesh"].astype(f["n_gal_mesh"].dtype)
         for key in MESHES[:2]:  # the intensity and noise meshes, in units of the mean intensity
             if key in f:
                 if "mean_intensity" not in f:

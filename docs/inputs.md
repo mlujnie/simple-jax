@@ -325,7 +325,9 @@ Without either key, simple-jax raises a `KeyError` (SIMPLE a
 
 * **The table** (CSV file, astropy table or dict) has a column `L`, in
   `luminosity_unit` as plain numbers, and a column `dn/dL` in Mpc⁻³ per
-  `luminosity_unit` (Mpc, not Mpc/h). It is interpolated linearly in log L
+  `luminosity_unit` (Mpc, not Mpc/h, as in SIMPLE, although the outputs
+  are in powers of Mpc/h: a dn/dL in h³ Mpc⁻³ must be multiplied by h³
+  first, see [Units](units.md), "Where h is"). It is interpolated linearly in log L
   and log dn/dL, and extrapolated beyond its ends from its two end rows, as
   in SIMPLE. Rows with dn/dL ≤ 0 are dropped.
 * **A function** takes L in `luminosity_unit` as a numpy array of plain
@@ -394,7 +396,8 @@ every galaxy is detected.
   a quantity array, or as an HDF5 file with the dataset `min_flux` and its
   unit as a string in `attrs["unit"]` (e.g. `"erg / (cm2 s)"`). A different
   shape raises a `ValueError`.
-* **`limit_ngal` as a number density** (e.g. `1e-4 * u.Mpc**-3`) gives one
+* **`limit_ngal` as a number density** (a quantity, e.g. `1e-4 * u.Mpc**-3`;
+  it is converted to Mpc⁻³ without h, as in SIMPLE) gives one
   S_lim for the box: the one for which the density of detected galaxies,
   averaged over the slices along the LOS, is `limit_ngal`. The detected
   density then still changes with z, because S_lim is fixed.

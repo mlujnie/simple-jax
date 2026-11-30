@@ -193,7 +193,10 @@ def assert_simple_units(mock, config, results, filenames):
     for filename in filenames:
         with h5py.File(filename, "r") as h:
             for key, unit in dict(SIMPLE_UNITS, **map_unit).items():
-                if key in h:
+                if key == "n_gal_mesh" and key in h:
+                    # (h/Mpc)^3 = h^3 Mpc^-3, as the number h^3 with all its digits times Mpc-3
+                    assert h[key].attrs["unit"] == f"{mock.astropy_cosmo.h**3} Mpc-3"
+                elif key in h:
                     assert u.Unit(h[key].attrs["unit"]) == unit, key
                     factor = 1 / mock.astropy_cosmo.h if "Position" in key else 1
                     np.testing.assert_allclose(h[key][()], results[key] * factor, rtol=1e-15, err_msg=key)
@@ -297,6 +300,55 @@ def test_meshes_in_other_units_load(tmp_path):
             assert loaded[key].shape == expected.shape
             np.testing.assert_allclose(loaded[key], expected, rtol=0, atol=rtol * np.max(np.abs(expected)),
                                        err_msg=f"{form} {key}")
+
+
+def test_galaxy_mesh_in_other_units_loads(tmp_path):
+    """from_file returns n_gal_mesh in (h/Mpc)^3, as float32, whatever unit
+    the file has it in. The file of a run is rewritten with the mesh in
+    1/Mpc^3 (the dataset times h^3 in float32), as SIMPLE writes it and as
+    simple-jax did before the densities were in powers of Mpc/h, with the
+    unit attribute as "1 / Mpc3", "Mpc-3" or (the dataset times 1e9)
+    "1 / Gpc3": the mesh loads back to 1e-6 of its largest value. A
+    from_file that took the dataset's numbers without their unit would
+    return it wrong by h^3 = 0.31."""
+    files = pytest.importorskip("simple_jax.files")
+    lim, results = jax_run(RUNS[0])
+    expected = np.asarray(results["n_gal_mesh"])
+    assert expected.dtype == np.float32 and np.max(expected) > 0
+    h3 = np.float32(lim.astropy_cosmo.h**3)
+    files.save_to_file(lim.mock, results, tmp_path / "mock.h5")
+    _, loaded = files.from_file(tmp_path / "mock.h5")
+    assert loaded["n_gal_mesh"].dtype == np.float32  # cast back after the float64 conversion
+    np.testing.assert_array_equal(loaded["n_gal_mesh"], expected)
+    for unit, factor in [("1 / Mpc3", 1.0), ("Mpc-3", 1.0), ("1 / Gpc3", 1e9)]:
+        with h5py.File(tmp_path / "mock.h5", "a") as f:
+            f["n_gal_mesh"][...] = expected * h3 * np.float32(factor)
+            f["n_gal_mesh"].attrs["unit"] = unit
+        _, loaded = files.from_file(tmp_path / "mock.h5")
+        assert loaded["n_gal_mesh"].dtype == np.float32
+        np.testing.assert_allclose(loaded["n_gal_mesh"], expected, rtol=0, atol=1e-6 * np.max(expected), err_msg=unit)
+
+
+def test_inputs_in_mpc_per_h_round_trip(tmp_path):
+    """A mock made with inputs that are quantities in another mock's
+    mock.Mpch (its box_size, and kmin and kmax in 1 / mock.Mpch) is saved
+    and loaded: the unit named "(Mpc/h)" cannot be read from text, so such
+    inputs are written in Mpc with all digits. The loaded mock has the same
+    box, kmin and kmax to 1e-14."""
+    files = pytest.importorskip("simple_jax.files")
+    from simple_jax.simple_interface import LognormalIntensityMock
+    other, _ = jax_run(RUNS[0])
+    config = dict(other.input_dict, box_size=other.box_size, kmin=0.03 / other.Mpch, kmax=0.3 / other.Mpch)
+    assert str(config["box_size"].unit) == "(Mpc/h)"
+    lim = LognormalIntensityMock(config)
+    np.testing.assert_allclose(lim.box, other.box, rtol=1e-14)
+    files.save_to_file(lim.mock, {}, tmp_path / "mock.h5")
+    with h5py.File(tmp_path / "mock.h5", "r") as f:
+        assert "(Mpc/h)" not in f.attrs["kmin"] and f["box_size"].attrs["unit"] == "Mpc"
+    loaded, _ = files.from_file(tmp_path / "mock.h5")
+    np.testing.assert_allclose(loaded.box, lim.box, rtol=1e-14)
+    assert loaded.kmin == pytest.approx(0.03, rel=1e-14) and loaded.kmax == pytest.approx(0.3, rel=1e-14)
+    assert lim.kmin == pytest.approx(0.03, rel=1e-14)
 
 
 @pytest.mark.parametrize("name", SMALL_RUNS)
@@ -475,7 +527,7 @@ def assert_simple_agrees(simple, mock, results):
     simple.pop("seed_lognormal", None)
     assert list(simple.pop("differ")) == []
     np.testing.assert_allclose(simple.pop("mean_intensity"), results["mean_intensity"], rtol=1e-7)
-    n_bar = np.asarray(mock.n_bar())
+    n_bar = np.asarray(mock.n_bar()) * mock.astropy_cosmo.h**3  # in 1/Mpc^3, as SIMPLE's here
     np.testing.assert_allclose(simple.pop("n_gal_per_slice"), n_bar, rtol=1e-7)
     assert sorted(simple) == sorted(key for key in results if key == "k" or key[-3:] in ["_P0", "_P2"])
     for key in simple:
