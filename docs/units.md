@@ -159,6 +159,16 @@ n.to(u.Mpc**-3)                            # the same density in Mpc⁻³
 mock.box_volume.to(u.Mpc**3)
 ```
 
+The unit is named `(Mpc/h)` for every mock, and it is the Mpc/h of that
+mock's own h: the same box of 6770705.6 Mpc³ prints as
+`2097152.0 (Mpc/h)3` for h = 0.6766 and as `4935844.4 (Mpc/h)3` for
+h = 0.9. The two units are not equal, and astropy converts between them
+when quantities of two mocks are combined, so no number is wrong; only the
+printed name does not show which h it is. A quantity in `mock.Mpch` that is
+given as an input (such as another mock's `box_size`, or
+`kmin = 0.03 / mock.Mpch`) is written to a saved mock file in Mpc with all
+digits, since astropy cannot read the name `(Mpc/h)` back.
+
 Three things are without h, as in SIMPLE:
 
 * the inputs `luminosity_function` (dn/dL in Mpc⁻³ per `luminosity_unit`)
@@ -174,7 +184,7 @@ Three things are without h, as in SIMPLE:
 * the cell volume in the intensity of a galaxy,
   c L / (4π λ₀ H(z) V_cell (1 + z)²) for I_λ: there V_cell is in Mpc³,
   because H(z) is in km/s/Mpc (`simple_jax.painting`). It is
-  `mock.V_cell_Mpc3` = `mock.V_cell` / h³; `mock.intensity(L, z, V_cell)`
+  `mock.V_cell_Mpc3` = `mock.V_cell` / h³; `mock.intensity(L, z, V_cell_Mpc3)`
   takes it in Mpc³.
 
 Distances from the observer (the luminosity distance of the fluxes,

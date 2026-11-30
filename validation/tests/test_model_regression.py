@@ -315,6 +315,14 @@ def test_model_class_matches_reference(setup, tmp_path):
                          rsd_cell_factor=False).get_models()
     with h5py.File(out_filename, "r") as f:
         written = {tracer: {key: f[tracer][key][()] for key in f[tracer]} for tracer in f}
+        # the units of the file are text that astropy reads back as a quantity
+        # (Mpc/h as a number times Mpc, not the name of self.Mpch)
+        for tracer in f:
+            assert u.Quantity(f[tracer]["k_bins"].attrs["unit"]).unit.is_equivalent(1 / u.Mpc)
+            for key in ["monopole", "quadrupole", "P_shot", "S_bar"]:
+                unit = u.Quantity(f[tracer][key].attrs["unit"]).unit
+                n = 0 if tracer == "n_gal" else 1 if "cross" in tracer else 2
+                assert unit.is_equivalent(I_UNIT**n * u.Mpc**3), f"{tracer} {key} {unit}"
     assert sorted(written) == sorted(stored)
     for tracer, expected in stored.items():
         result = written[tracer]

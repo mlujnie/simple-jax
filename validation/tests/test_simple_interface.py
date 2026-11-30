@@ -120,6 +120,12 @@ def test_steps_as_run_from_catalog(name):
     I_z = lim.mean_intensity_per_redshift(z, lim.galaxy_selection["intensity"]).to_value(lim.unit)
     np.testing.assert_allclose(np.mean(I_z), expected["mean_intensity"], rtol=1e-6)  # float32 meshes
     n_bar = lim.mean_ngal_per_redshift_mesh.to_value(lim.Mpch**-3)[:, 0, 0]  # (h/Mpc)^3, as n_bar()
+    # the galaxy densities are given in (h/Mpc)^3 (not converted from another unit)
+    for density in [lim.n_gal_mesh, lim.n_bar_gal, lim.n_bar_gal_mesh, lim.n_gal_detected,
+                    lim.mean_ngal_per_redshift_mesh,
+                    lim.mean_intensity_per_redshift(z, lim.galaxy_selection["n_gal"], tracer="n_gal")]:
+        assert density.unit == lim.Mpch**-3
+    assert lim.box_volume.unit == lim.Mpch**3
     np.testing.assert_allclose(n_bar, lim.n_bar(), rtol=1e-12)
     if lim.S_lim_mesh is not None:  # the expected means of a mesh need one redshift per slice
         with pytest.raises(ValueError, match="one per slice"):

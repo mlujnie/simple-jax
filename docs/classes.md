@@ -100,7 +100,7 @@ entry 1), so the same seed gives the same random numbers in every chain
 
 | Method | What it does | Inputs → outputs | Jit | In SIMPLE |
 | --- | --- | --- | --- | --- |
-| `intensity(L, z, V_cell)` | The intensity (or T_b) that a luminosity L at redshift z gives in a cell of volume V_cell: the painting weight of one galaxy. | L erg/s, z, V_cell Mpc³ (without h: `mock.V_cell_Mpc3`, not `mock.V_cell`) → map unit | yes | inside `paint_intensity_mesh`, `intensity_per_luminosity_density` |
+| `intensity(L, z, V_cell_Mpc3)` | The intensity (or T_b) that a luminosity L at redshift z gives in a cell of volume V_cell_Mpc3: the painting weight of one galaxy. | L erg/s, z, V_cell_Mpc3 Mpc³ (without h: `mock.V_cell_Mpc3`, not `mock.V_cell`) → map unit | yes | inside `paint_intensity_mesh`, `intensity_per_luminosity_density` |
 | `indices(cat)`, `selected(cat, tracer)` | The cells the maps are painted in (the RSD cells with RSD), and each galaxy's weight in a tracer's map: 1 if `galaxy_selection` selects it, else 0, and 0 for the padded copies. | catalog → (N, 3) int; (N,) | yes | inside `paint_*_mesh` |
 | `intensity_map(cat, indices)` | Steps 3 and 4: paints the selected galaxies' intensity into the mesh, smooths it (Gaussian, or a top-hat along the line of sight) and divides it by the mean intensity I_mean (`I_mean`). | catalog, cells → mesh N_mesh float32 in units of I_mean, and I_mean (map unit) | yes (jitted) | `paint_intensity_mesh` |
 | `galaxy_map(cat, indices)` | Step 3: paints the selected galaxies' number density n_gal (not smoothed). | catalog, cells → mesh N_mesh float32, (h/Mpc)³ | yes | `paint_galaxy_mesh` |
