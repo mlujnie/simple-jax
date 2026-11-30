@@ -122,7 +122,9 @@ small k, where the sinc is 1, the Kaiser multipoles (Kaiser 1987, MNRAS 227,
 f = 0.958 (the example's growth rate at small k) these are 3.391 and 2.440
 times P_lin for b = 1.5, but 1.476 and −1.391 for b = −1.5. A model with a
 negative bias therefore does not describe the mock made with the same
-input. Give a positive `bias`.
+input. Give a positive `bias`: since fix plan PR 6c a `bias` that is not
+above 0 raises a `ValueError` when the mock or the model is made (before,
+it was accepted, and mock and model disagreed without a word).
 
 ## 5. With a flux-limit mesh, each mock is divided by its own mean intensity
 

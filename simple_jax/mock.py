@@ -115,7 +115,10 @@ tables are turned into the forms the JAX steps use, once, in __init__:
 SIMPLE evaluates a function where it needs it; the two tables of functions
 are the approximations here, see N_LF and N_Z for their accuracy. A function
 of z is called with one redshift at a time and must return a quantity, as
-SIMPLE's limit_ngal(z). A string is read as an expression or a quantity
+SIMPLE's limit_ngal(z). A wrong or missing input raises a ValueError that
+names the key (simple_jax.inputs: required, in_unit, number, three); the
+bias is required, and n_s and lnAs unless both input files are given. A
+string is read as an expression or a quantity
 without Python's eval (simple_jax.inputs.evaluate; SIMPLE uses eval). A key
 that is not known raises an error, a switch
 (such as RSD) must be True or False, and a key that is given but not used
@@ -146,9 +149,10 @@ mean_intensity is the map in self.unit:
 erg/s/cm^2/arcsec^2/AA (I_UNIT) for I_lambda, Jy/sr (I_NU_UNIT; SIMPLE:
 erg/s/cm^2/arcsec^2/Hz) for I_nu, or uK for T_b. A noise sigma needs a
 unit, as in SIMPLE (a quantity, or a file or function with a unit; a plain
-number raises astropy's UnitConversionError); it is converted to self.unit,
+number raises an error); it is converted to self.unit,
 so SIMPLE's inputs in its I_nu unit give the same map.
 """
+import os
 import warnings
 from functools import partial
 
@@ -188,10 +192,17 @@ N_LF = 100000
 N_Z = 1000
 
 
-def values_of_z(function, z, unit):
+def values_of_z(function, z, unit, key):
     """The numbers in `unit` of a function of the redshift that returns
-    quantities, at the redshifts z, calling it once per redshift."""
-    return np.array([u.Quantity(function(float(z_i))).to_value(unit) for z_i in np.asarray(z)])
+    quantities, at the redshifts z, calling it once per redshift. `key` is
+    the input the function was given for: a value that is not one quantity
+    of the unit's dimension raises a ValueError that names it."""
+    values = []
+    for z_i in np.asarray(z):
+        value = function(float(z_i))
+        values.append(inputs.in_unit(key, value, unit, f"a function of z that returns a quantity (it returned "
+                                                         f"this at z = {float(z_i):g})"))
+    return np.array(values)
 
 
 def table_of_z(filename, column):
@@ -231,13 +242,24 @@ class IntensityMock:
 
         # cosmology: an astropy cosmology, the name of one in astropy.cosmology
         # (e.g. Planck18), an ECSV file of one, or a dict of FlatwCDM's parameters
-        astropy_cosmo = d["cosmology"]
+        astropy_cosmo = inputs.required(d, "cosmology")
+        forms = ("an astropy cosmology, the name of one in astropy.cosmology (such as Planck18), the name of "
+                 "an ECSV file of one, or a dictionary of the parameters of astropy's FlatwCDM")
         if isinstance(astropy_cosmo, dict):
-            astropy_cosmo = FlatwCDM(**astropy_cosmo)
+            try:
+                astropy_cosmo = FlatwCDM(**astropy_cosmo)
+            except Exception as error:  # a parameter that FlatwCDM does not have, or a wrong value
+                raise ValueError(f"cosmology = {astropy_cosmo!r} is not a dictionary of FlatwCDM's "
+                                 f"parameters (astropy: {error})") from None
         elif isinstance(astropy_cosmo, str) and astropy_cosmo in realizations.available:
             astropy_cosmo = getattr(realizations, astropy_cosmo)
-        elif isinstance(astropy_cosmo, str):
+        elif isinstance(astropy_cosmo, str) and os.path.exists(astropy_cosmo):
             astropy_cosmo = Cosmology.read(astropy_cosmo, format="ascii.ecsv")
+        elif isinstance(astropy_cosmo, str):  # a misspelled name was "a file that is not found"
+            raise ValueError(f"cosmology = {astropy_cosmo!r} is neither a cosmology of astropy.cosmology ("
+                             f"{', '.join(realizations.available)}) nor the name of an existing file")
+        if not isinstance(astropy_cosmo, Cosmology):
+            raise ValueError(f"cosmology = {astropy_cosmo!r} must be {forms}")
         self.astropy_cosmo = astropy_cosmo
         # the strings that are expressions or quantities, read without eval
         # (inputs.evaluate); the names of files and folders are kept as given
@@ -256,21 +278,40 @@ class IntensityMock:
         # from the cosmology with n_s and lnAs, see generator_inputs) and the bias
         self.input_pk_filename = d.get("input_pk_filename")
         self.f_growth_filename = d.get("f_growth_filename")
-        self.n_s, self.lnAs, self.bias = d.get("n_s"), d.get("lnAs"), d.get("bias")
+        self.n_s, self.lnAs = d.get("n_s"), d.get("lnAs")
+        # the bias is needed for every mock and model; without it the first draw
+        # failed in the generator. b = 0 would give no galaxy clustering to draw
+        # A negative bias is refused too: the galaxy field is drawn with b^2 P(k),
+        # so the mock of -b is the mock of b, while the model's redshift-space
+        # terms have b to the first power, and mock and model would differ
+        self.bias = inputs.number("bias", inputs.required(d, "bias"))
+        if not self.bias > 0:
+            raise ValueError(f"bias = {self.bias:g}: the bias must be above 0 (the galaxy field is drawn with "
+                             "b^2 P(k), so 0 gives no clustering, and a negative bias the mock of the positive "
+                             "one, which the model with redshift-space distortions does not describe)")
         if self.input_pk_filename is None or self.f_growth_filename is None:
             # an error now, not at the first mock, if they cannot be computed from this cosmology
             linear_power.check_cosmology(astropy_cosmo)
+            for key in ("n_s", "lnAs"):
+                if d.get(key) is None:
+                    raise ValueError(f"the input '{key}' is required to compute the linear P(k) and the growth "
+                                     "rate f(k) from the cosmology; give n_s and lnAs, or both "
+                                     "input_pk_filename and f_growth_filename")
+            self.n_s, self.lnAs = inputs.number("n_s", self.n_s), inputs.number("lnAs", self.lnAs)
 
         # the box: z_mid, side lengths in Mpc/h (self.box as numbers, self.box_size as a
         # quantity, as in SIMPLE), cells, mask
-        self.z_mid = self.redshift = float(d["redshift"])
+        self.z_mid = self.redshift = inputs.number("redshift", inputs.required(d, "redshift"))
         if not self.z_mid > 0:
             raise ValueError(f"redshift = {self.z_mid:g} must be above 0")
         # H(z), D(z) and D_L(z) as tables from astropy, for the JAX code
         self.cosmo = cosmology.from_astropy(astropy_cosmo, self.z_mid)
         self.single_redshift = bool(d.get("single_redshift"))
         self.RSD = bool(d.get("RSD"))  # redshift-space distortions along x
-        self.box = tuple(float(b) for b in u.Quantity(d["box_size"]).to_value(Mpch))
+        box = inputs.three("box_size", inputs.required(d, "box_size"), "lengths")
+        self.box = tuple(float(b) for b in inputs.in_unit("box_size", box, Mpch, "three lengths", "Mpc",
+                                                          shape=(3,)))
+        inputs.above_zero("box_size", box, self.box, "three lengths")
         self.box_size = self.box * Mpch
         # the comoving distance to 2 z_mid in Mpc/h, the limit of check_box_length
         self.box_limit = float(cosmology.comoving_distance(2 * self.z_mid, self.cosmo)) * astropy_cosmo.h
@@ -281,11 +322,25 @@ class IntensityMock:
         elif d.get("voxel_length") is not None:  # cells per side rounded down, as SIMPLE
             # times 1 + 1e-9: a ratio that the unit conversion left just below
             # a whole number (59.99999999999999) is that number, not one less
+            voxel = inputs.in_unit("voxel_length", d["voxel_length"], Mpch, "a length (or one per axis)", "Mpc",
+                                   shape=None)  # raises if it is not a length
+            if np.shape(voxel) not in [(), (3,)]:
+                raise ValueError(f"voxel_length = {inputs.shown(d['voxel_length'])} must be one length or "
+                                 "three, one per axis")
+            inputs.above_zero("voxel_length", d["voxel_length"], voxel, "a length")
             ratio = (self.box_size / u.Quantity(d["voxel_length"])).to_value(1)
             N_mesh = np.floor(ratio * (1 + 1e-9))
+            if N_mesh.min() < 1:  # the message names the key that was given, not N_mesh
+                raise ValueError(f"voxel_length = {inputs.shown(d['voxel_length'])} is larger than the box "
+                                 f"({self.box[0]:g}, {self.box[1]:g}, {self.box[2]:g} Mpc/h)")
         else:
             raise ValueError("You must give either 'N_mesh' or 'voxel_length' as input.")
-        self.N_mesh = tuple(int(n) for n in N_mesh)
+        try:
+            self.N_mesh = tuple(inputs.whole("N_mesh", n) for n in inputs.three("N_mesh", N_mesh, "numbers of cells"))
+        except ValueError as error:  # one entry is not a whole number above 0: the message shows all three
+            if "must have three" in str(error):
+                raise
+            raise ValueError(f"N_mesh = {inputs.shown(N_mesh)} must be three whole numbers above 0") from None
         # the cells must be cubic (raises if not): the generator draws the
         # galaxies on this mesh, with one cell size for the three axes
         lognormal_field.cubic_cell(self.box, self.N_mesh)
@@ -299,20 +354,32 @@ class IntensityMock:
                 self.mask = f["mask"][:]
         if self.mask is not None:
             if np.shape(self.mask) != self.N_mesh:  # as SIMPLE asserts
-                raise ValueError(f"obs_mask has shape {self.mask.shape}, not N_mesh = {self.N_mesh}")
+                raise ValueError(f"obs_mask has shape {np.shape(self.mask)}, not N_mesh = {self.N_mesh}")
 
         # luminosity function: table of L (in luminosity_unit) and dn/dL in Mpc^-3 per unit,
         # from a CSV file, as an astropy Table, or a function of L tabulated (N_LF)
-        self.luminosity_unit = L_unit = u.Quantity(d["luminosity_unit"])
-        self.Lmin = d["Lmin"]
-        self.Lmax = u.Quantity(d.get("Lmax", np.inf * L_unit))
-        Lmin, Lmax = self.Lmin.to_value(L_unit), self.Lmax.to_value(L_unit)
+        L_unit = inputs.required(d, "luminosity_unit")
+        if isinstance(L_unit, u.UnitBase):  # a bare unit, such as u.Lsun: one of it
+            # also in the inputs (input_dict is d), which simple_jax.files can save as a quantity only
+            L_unit = d["luminosity_unit"] = 1.0 * L_unit
+        # one luminosity above 0 (raises if not): Lmin and Lmax are converted to it below
+        inputs.above_zero("luminosity_unit", L_unit,
+                          inputs.in_unit("luminosity_unit", L_unit, u.erg / u.s, "a luminosity"), "a luminosity")
+        self.luminosity_unit = L_unit = u.Quantity(L_unit)
+        self.Lmin = inputs.required(d, "Lmin")
+        self.Lmax = d["Lmax"] if d.get("Lmax") is not None else np.inf * L_unit
+        Lmin = inputs.in_unit("Lmin", self.Lmin, L_unit, "a luminosity", "erg / s")
+        Lmax = inputs.in_unit("Lmax", self.Lmax, L_unit, "a luminosity", "erg / s")
+        self.Lmin, self.Lmax = u.Quantity(self.Lmin), u.Quantity(self.Lmax)
         if not Lmin < Lmax:
             raise ValueError(f"Lmin = {self.Lmin:.6g} must be below Lmax = {self.Lmax:.6g}")
-        table = d["luminosity_function"]
+        table = inputs.required(d, "luminosity_function")
         if isinstance(table, str):
             table = Table.read(table, format="csv")
-        elif callable(table):  # on Lmin to Lmax (1e10 Lmin if Lmax is inf, as SIMPLE)
+        elif not callable(table) and not (hasattr(table, "keys") and {"L", "dn/dL"} <= set(table.keys())):
+            raise ValueError(f"luminosity_function = {inputs.shown(table)} must be the name of a CSV file, a "
+                             "function of L, or a table with the columns 'L' and 'dn/dL'")
+        if callable(table):  # on Lmin to Lmax (1e10 Lmin if Lmax is inf, as SIMPLE)
             L = np.logspace(np.log10(Lmin), np.log10(Lmax if np.isfinite(Lmax) else 1e10 * Lmin), N_LF)
             # zeros (a cut, or an underflow) become the smallest float, so that the
             # table falls to ~0 there: luminosity_function_table drops zero rows,
@@ -334,8 +401,8 @@ class IntensityMock:
         if isinstance(min_flux, str) and h5py.is_hdf5(min_flux):
             with h5py.File(min_flux, "r") as f:
                 min_flux = f["min_flux"][:] * u.Unit(f["min_flux"].attrs["unit"])
-        if np.size(min_flux) > 1:
-            self.S_lim_mesh = u.Quantity(min_flux).to_value(FLUX_UNIT)
+        if np.prod(inputs.shape_of(min_flux)) > 1:  # more than one value: a mesh
+            self.S_lim_mesh = inputs.in_unit("min_flux", min_flux, FLUX_UNIT, "a flux", shape=None)
             if self.S_lim_mesh.shape != self.N_mesh:  # as SIMPLE asserts
                 raise ValueError(f"min_flux has shape {self.S_lim_mesh.shape}, not N_mesh = {self.N_mesh}")
         elif isinstance(min_flux, str):
@@ -345,26 +412,26 @@ class IntensityMock:
                                 table["min_flux"].quantity[order].to_value(FLUX_UNIT))
         elif callable(min_flux):  # on the redshifts of SIMPLE's limit_ngal table, but N_Z of them
             z = np.linspace(self.z_mid - self.delta_redshift - 0.01, self.z_mid + self.delta_redshift + 0.1, N_Z)
-            self.S_lim_table = (z, values_of_z(min_flux, z, FLUX_UNIT))
+            self.S_lim_table = (z, values_of_z(min_flux, z, FLUX_UNIT, "min_flux"))
         elif min_flux is not None:
-            self.S_lim = float(u.Quantity(min_flux).to_value(FLUX_UNIT))
+            self.S_lim = float(inputs.in_unit("min_flux", min_flux, FLUX_UNIT, "a flux"))
         elif isinstance(d.get("limit_ngal"), str) or callable(d.get("limit_ngal")):
             # a target density of z: SIMPLE's table of S_lim(z) (SIMPLE uses min_flux if both are given)
             n_lim = d["limit_ngal"]
             if isinstance(n_lim, str):
                 n_lim = table_of_z(n_lim, "limit_ngal")
             self.S_lim_table = tuple(np.asarray(a) for a in selection.flux_limit_table_for_density(
-                lambda z: jnp.asarray(values_of_z(n_lim, z, u.Mpc**-3)),
+                lambda z: jnp.asarray(values_of_z(n_lim, z, u.Mpc**-3, "limit_ngal")),
                 self.z_mid, self.delta_redshift, self.lf, self.cosmo))
             if not np.all(np.isfinite(self.S_lim_table[1])):  # NaN outside [0, n(>Lmin)], SIMPLE raises above
                 raise ValueError("limit_ngal(z) is outside [0, n(>Lmin)] on the box's redshifts")
         elif d.get("limit_ngal") is not None:  # a number
-            n_lim = u.Quantity(d["limit_ngal"]).to_value(u.Mpc**-3)
+            n_lim = inputs.in_unit("limit_ngal", d["limit_ngal"], u.Mpc**-3, "a number density")
             self.S_lim = float(selection.flux_limit_for_mean_density(n_lim, self.slice_redshifts(),
                                                                      self.lf, self.cosmo))
             if not np.isfinite(self.S_lim):  # NaN outside [0, n(>Lmin)]; SIMPLE raises above n(>Lmin)
                 raise ValueError(f"limit_ngal = {n_lim} Mpc^-3 is outside [0, n(>Lmin)]")
-        self.galaxy_selection = dict(d["galaxy_selection"])  # a copy: a later change of the input is not seen
+        self.galaxy_selection = dict(inputs.dictionary("galaxy_selection", inputs.required(d, "galaxy_selection")))  # a copy: a later change of the input is not seen
         # checked here, not when the maps are painted. Without a flux limit every
         # galaxy is detected, so a map of the undetected ones would be empty
         no_limit = self.S_lim is None and self.S_lim_table is None and self.S_lim_mesh is None
@@ -397,10 +464,13 @@ class IntensityMock:
         # given), I_nu (nu_0 given) or T_b (nu_0 = c / lambda_0 if lambda_0 is given)
         self.lambda_0, self.nu_0 = None, None
         if d.get("lambda_restframe") is not None:
-            self.lambda_0 = d["lambda_restframe"].to_value(u.AA)
-            nu_0 = (const.c / d["lambda_restframe"]).to_value(u.Hz)
+            self.lambda_0 = inputs.in_unit("lambda_restframe", d["lambda_restframe"], u.AA, "a wavelength")
+            nu_0 = (const.c / u.Quantity(d["lambda_restframe"])).to_value(u.Hz)
+        elif d.get("nu_restframe") is not None:
+            self.nu_0 = nu_0 = inputs.in_unit("nu_restframe", d["nu_restframe"], u.Hz, "a frequency")
         else:
-            self.nu_0 = nu_0 = d["nu_restframe"].to_value(u.Hz)
+            raise ValueError("the line is not given: give lambda_restframe (its rest wavelength) or "
+                             "nu_restframe (its rest frequency)")
         self.brightness_temperature = bool(d.get("brightness_temperature"))
         if self.brightness_temperature:
             self.nu_0, self.unit = nu_0, u.uK
@@ -412,14 +482,15 @@ class IntensityMock:
         H_z = float(cosmology.hubble(self.z_mid, self.cosmo)) / astropy_cosmo.h  # km/s/(Mpc/h)
         self.s_par, self.s_perp = 0.0, 0.0
         if d.get("do_spectral_smooth") and self.lambda_0 is not None:
-            self.s_par = float(smoothing.sigma_par_wavelength(
-                d["dlambda"].to_value(u.AA), self.lambda_0, H_z))
+            dlambda = inputs.in_unit("dlambda", inputs.required(d, "dlambda"), u.AA, "a wavelength")
+            self.s_par = float(smoothing.sigma_par_wavelength(dlambda, self.lambda_0, H_z))
         elif d.get("do_spectral_smooth"):
-            self.s_par = float(smoothing.sigma_par_frequency(
-                d["dnu"].to_value(u.Hz), nu_0, self.z_mid, H_z))
+            dnu = inputs.in_unit("dnu", inputs.required(d, "dnu"), u.Hz, "a frequency")
+            self.s_par = float(smoothing.sigma_par_frequency(dnu, nu_0, self.z_mid, H_z))
         if d.get("do_angular_smooth"):
             D_A = astropy_cosmo.angular_diameter_distance(self.z_mid).to_value(Mpch)  # Mpc/h
-            self.s_perp = float(smoothing.sigma_perp(d["sigma_beam"].to_value(u.rad), self.z_mid, D_A))
+            sigma_beam = inputs.in_unit("sigma_beam", inputs.required(d, "sigma_beam"), u.rad, "an angle")
+            self.s_perp = float(smoothing.sigma_perp(sigma_beam, self.z_mid, D_A))
         self.tophat = bool(d.get("do_spectral_tophat_smooth"))
 
         # pixel noise: None, or sigma converted to self.unit from one quantity, a
@@ -433,22 +504,28 @@ class IntensityMock:
         elif isinstance(sigma, str):
             sigma = table_of_z(sigma, "sigma_noise")
         if callable(sigma):
-            sigma = np.broadcast_to(values_of_z(sigma, self.slice_redshifts(), self.unit)[:, None, None],
+            sigma = np.broadcast_to(values_of_z(sigma, self.slice_redshifts(), self.unit, "sigma_noise")[:, None, None],
                                     self.N_mesh)
         elif sigma is not None:
-            sigma = u.Quantity(sigma).to_value(self.unit)
+            given = sigma
+            sigma = inputs.in_unit("sigma_noise", sigma, self.unit, "an intensity (the map's dimension)",
+                                   shape=None)
+            if np.shape(sigma) not in [(), self.N_mesh]:  # before, the first simulate failed
+                raise ValueError(f"sigma_noise = {inputs.shown(given)} must be one value or a mesh of shape "
+                                 f"N_mesh = {self.N_mesh}")
         self.sigma_noise = sigma
 
         # power spectra: tracers and nkbin k bins from kmin to kmax (h/Mpc;
         # the defaults below if not given); the sky radius R (Mpc/h) of the
         # footprint, if a tracer is sky-subtracted or footprint_radius is
         # given (for Pk_multipoles of a tracer not in run_pk)
-        self.tracers = tuple(t for t in TRACERS if d.get("run_pk", {}).get(t))
+        # (run_pk: None, which an empty "run_pk:" in a YAML file gives, is no tracer)
+        self.tracers = tuple(t for t in TRACERS if (d.get("run_pk") or {}).get(t))
         self.sky_R = None
         sky = any(t.startswith("sky_subtracted") for t in self.tracers)
         if sky or d.get("footprint_radius") is not None:
-            self.sky_R = float(prepare.sky_radius(
-                self.z_mid, d["footprint_radius"].to_value(u.rad), self.cosmo))
+            radius = inputs.in_unit("footprint_radius", inputs.required(d, "footprint_radius"), u.rad, "an angle")
+            self.sky_R = float(prepare.sky_radius(self.z_mid, radius, self.cosmo))
         # the Nyquist frequency pi / (cell size); the cells are cubic
         k_N = np.pi * self.N_mesh[0] / self.box[0]
         # The default bins have the width w of power_spectrum.default_bin_width
@@ -457,10 +534,13 @@ class IntensityMock:
         # mode is in no bin, and kmax = kmin + n w with the largest whole n
         # for which kmax is not above k_N (1e-9: round-off of the ratio)
         w = power_spectrum.default_bin_width(self.N_mesh, self.box)
-        kmin = u.Quantity(d["kmin"] if d.get("kmin") is not None else w / 2, 1 / Mpch).to_value(1 / Mpch)
+        wavenumber = "a wavenumber (a number without a unit is in h/Mpc)"
+        kmin = inputs.in_unit("kmin", d["kmin"] if d.get("kmin") is not None else w / 2, 1 / Mpch,
+                              wavenumber, "1 / Mpc", plain_number=True)
         kmax = kmin + np.floor((k_N - kmin) / w + 1e-9) * w
         self.kmin = kmin
-        self.kmax = u.Quantity(d["kmax"] if d.get("kmax") is not None else kmax, 1 / Mpch).to_value(1 / Mpch)
+        self.kmax = inputs.in_unit("kmax", d["kmax"] if d.get("kmax") is not None else kmax, 1 / Mpch,
+                                   wavenumber, "1 / Mpc", plain_number=True)
         if d.get("kmax") is None and not self.kmin < self.kmax:  # n = 0 or below
             raise ValueError(
                 f"kmin = {self.kmin:.6g} h/Mpc leaves no room for a default k bin of width "
@@ -474,9 +554,9 @@ class IntensityMock:
                           f"corners of the Fourier grid, and the bins above sqrt(3) k_N = "
                           f"{np.sqrt(3) * k_N:.6g} h/Mpc are empty (NaN).")
         if d.get("nkbin") is not None:
-            self.nkbin = int(d["nkbin"])
+            self.nkbin = inputs.whole("nkbin", d["nkbin"])
         elif d.get("dk") is not None:  # deprecated, as SIMPLE: the old number of bins
-            dk = u.Quantity(d["dk"], 1 / Mpch).to_value(1 / Mpch)
+            dk = inputs.in_unit("dk", d["dk"], 1 / Mpch, wavenumber, "1 / Mpc", plain_number=True)
             self.nkbin = int(np.floor((self.kmax - self.kmin) / dk)) - 1
             warnings.warn(f"dk is deprecated, use nkbin. Using nkbin = floor((kmax - kmin) / dk) - 1 "
                           f"= {self.nkbin}.", FutureWarning)

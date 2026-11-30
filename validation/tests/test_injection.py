@@ -315,7 +315,10 @@ def test_jax_refuses_what_is_not_translated(tmp_path):
     for n_lim in ["1e-2 / u.Mpc**3", "-1e-3 / u.Mpc**3"]:
         with pytest.raises(ValueError, match="limit_ngal"):
             mock.IntensityMock(dict(detected, min_flux=None, limit_ngal=n_lim))
-    with pytest.raises(u.UnitConversionError):  # sigma_noise is an I_lambda, the map a T_b
+    # sigma_noise is an I_lambda mesh, the map a T_b: the error names the key and the mesh's shape and unit,
+    # not its values (fix plan PR 6c; before, astropy's UnitConversionError)
+    with pytest.raises(ValueError, match=r"sigma_noise = an array of shape \(64, 64, 64\) in erg / .* must be an "
+                                         r"intensity \(the map's dimension\): an astropy quantity in a unit such as uK"):
         mock.IntensityMock(dict(detected, brightness_temperature=True))
 
 
