@@ -769,21 +769,31 @@ is made, where SIMPLE calls them where it needs them:
   (a quantity).
 * **Errors name the key.** A wrong or missing input raises a `ValueError`
   when the mock is made that names the key, what it must be and the value
-  given (`simple_jax.inputs`: `required`, `in_unit`, `number`, `three`).
+  given (`simple_jax.inputs`: `required`, `in_unit`, `number`, `whole`,
+  `three`, `above_zero`, `dictionary`). A key that takes one value must
+  get one (not two, and not one in a list), and a function of z that
+  returns a plain number or the wrong unit is named with its key.
   Before (up to simple-jax 2fbc1e5), `Lmin` as a plain number raised
   `AttributeError: 'float' object has no attribute 'to_value'`, an input
   without the line `KeyError: 'nu_restframe'`, and `N_mesh` with two
   entries a `TypeError` about shapes (audit of c48cfd5, finding M13).
   What SIMPLE raises in these cases was not run.
 * **`bias`, `n_s` and `lnAs`** are checked when the mock is made: `bias`
-  is required and must not be 0, and `n_s` and `lnAs` are required unless
+  is required and must be above 0 (0 gives no clustering to draw; a
+  negative bias gives the mock of the positive one, which the model with
+  RSD does not describe, see [Conventions](conventions.md), section 4;
+  SIMPLE accepts both, by reading `simple/simple.py` 25add5b, not run), and `n_s` and `lnAs` are required unless
   both `input_pk_filename` and `f_growth_filename` are given. Before, the
   mock was made and the first draw failed (a `TypeError`; an `IndexError`
   for `bias: 0`). SIMPLE requires `RSD`, `bias`, `n_s` and `lnAs` always.
-* **`N_mesh`** must be three whole numbers above 0; a number that is not
-  whole was rounded down before.
+* **`N_mesh`** must be three whole numbers above 0, and `nkbin` a whole
+  number above 0; a number that is not whole was rounded down before.
+* **`cosmology`** as a name that astropy does not have (`Planck2018`)
+  raises a `ValueError` that lists astropy's names; before, it was read
+  as the name of a file that is not found.
 * **`luminosity_unit`** may be a bare unit, such as `u.Lsun`, which is one
-  of it (`1 * u.Lsun`). SIMPLE needs the quantity (read from
+  of it (`1 * u.Lsun`, which is also what `input_dict` then holds and a
+  mock file saves). SIMPLE needs the quantity (read from
   `simple/simple.py` 25add5b, not run).
 * **`verbose`** is accepted, but simple-jax prints nothing (SIMPLE logs its
   steps unless `verbose` is False); `verbose: True` gives a warning that

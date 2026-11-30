@@ -84,8 +84,9 @@ WRONG = [
     ({"N_mesh": [32, 32]}, "N_mesh = [32, 32] must have three numbers of cells, one per axis"),
     ({"bias": DROP}, "the input 'bias' is required (the linear galaxy bias), but it is not given"),
     ({"bias": None}, "the input 'bias' is required"),
-    ({"bias": 0.0}, "bias = 0: the bias must not be 0"),
-    ({"bias": 0}, "bias = 0: the bias must not be 0"),
+    ({"bias": 0.0}, "bias = 0: the bias must be above 0"),
+    ({"bias": 0}, "bias = 0: the bias must be above 0"),
+    ({"bias": -1.5}, "bias = -1.5: the bias must be above 0"),  # the mock of -b is the mock of b, the model is not
     # the other shapes of N_mesh and box_size
     ({"N_mesh": 32}, "N_mesh = 32 must have three numbers of cells"),
     ({"N_mesh": [32, 32, 32, 32]}, "N_mesh = [32, 32, 32, 32] must have three numbers of cells"),
@@ -155,6 +156,64 @@ WRONG = [
 ]
 
 
+ERG_S, MPC_H = u.erg / u.s, u.Mpc / Planck18.h
+WRONG += [
+    # the message names the key that is wrong, not the next one that is converted with it
+    ({"luminosity_unit": [1e42] * ERG_S}, "luminosity_unit = <Quantity [1.e+42] erg / s> must be a luminosity: one "
+                                          "value, not an array of shape (1,)"),
+    ({"luminosity_unit": 0 * ERG_S}, "luminosity_unit = <Quantity 0. erg / s> must be a luminosity above 0"),
+    ({"N_mesh": DROP, "voxel_length": 500 * MPC_H}, "voxel_length = <Quantity 738.98"),  # larger than the box
+    ({"N_mesh": DROP, "voxel_length": -4 * MPC_H}, "voxel_length = <Quantity -5.91"),
+    ({"N_mesh": DROP, "voxel_length": 0 * MPC_H}, "voxel_length = <Quantity 0. Mpc> must be a length above 0"),
+    ({"N_mesh": DROP, "voxel_length": [4, 4] * MPC_H}, "voxel_length = <Quantity [5.91"),
+    ({"cosmology": 0.7}, "cosmology = 0.7 must be an astropy cosmology, the name of one"),
+    ({"cosmology": "Planck2018"}, "cosmology = 'Planck2018' is neither a cosmology of astropy.cosmology ("),
+    ({"cosmology": {"H0": 70, "Om": 0.3}}, "cosmology = {'H0': 70, 'Om': 0.3} is not a dictionary of FlatwCDM's"),
+    # a key that takes one value got two, or one in a list (before: an unrelated error, some only in simulate)
+    ({"Lmin": [2e41] * ERG_S}, "Lmin = <Quantity [2.e+41] erg / s> must be a luminosity: one value, not an array"),
+    ({"Lmin": [2e41, 3e41] * ERG_S}, "Lmin = <Quantity [2.e+41, 3.e+41] erg / s> must be a luminosity: one value"),
+    ({"Lmax": [1e44, 2e44] * ERG_S}, "Lmax = "),
+    ({"lambda_restframe": [1215.67, 1216] * u.AA}, "lambda_restframe = <Quantity [1215.67, 1216.  ] Angstrom> must "
+                                                    "be a wavelength: one value, not an array of shape (2,)"),
+    (dict(NU_LINE, nu_restframe=[115.27, 230.54] * u.GHz), "nu_restframe = "),
+    ({"min_flux": [3e-17] * FLUX}, "min_flux = <Quantity [3.e-17] erg / (s cm2)> must be a flux: one value"),
+    ({"min_flux": DROP, "limit_ngal": [1e-4, 2e-4] / u.Mpc**3}, "limit_ngal = "),
+    ({"do_spectral_smooth": True, "dlambda": [5, 6] * u.AA}, "dlambda = "),
+    (dict(NU_LINE, do_spectral_smooth=True, dnu=[1, 2] * u.GHz), "dnu = "),
+    ({"do_angular_smooth": True, "sigma_beam": [6] * u.arcsec}, "sigma_beam = "),
+    ({"footprint_radius": [1, 2] * u.deg}, "footprint_radius = "),
+    ({"kmin": [0.05]}, "kmin = [0.05] must be a wavenumber"), ({"kmax": [0.7, 0.75]}, "kmax = "),
+    ({"nkbin": DROP, "dk": [0.1, 0.2]}, "dk = "),
+    ({"sigma_noise": np.full(32, 2e-22) * I_LAMBDA}, "sigma_noise = an array of shape (32,) in erg / (Angstrom s "
+     "arcsec2 cm2) must be one value or a mesh of shape N_mesh = (32, 32, 32)"),
+    # a list of quantities in the wrong unit: the message, not an error from writing it
+    ({"min_flux": [3e-17 * ERG_S, 3e-17 * ERG_S]}, "min_flux = [<Quantity 3.e-17 erg / s>, <Quantity 3.e-17 erg / s>] "
+                                                   "must be a flux"),
+    # keys that were converted without the helpers
+    ({"nkbin": [31]}, "nkbin = [31] must be a whole number above 0"), ({"nkbin": 31.5}, "nkbin = 31.5 must be"),
+    ({"nkbin": 0}, "nkbin = 0 must be"), ({"nkbin": -7}, "nkbin = -7 must be"),
+    ({"nkbin": np.nan}, "nkbin = nan must be"), ({"nkbin": 31 * u.Mpc}, "nkbin = <Quantity 31. Mpc> must be"),
+    ({"N_mesh": [32, np.nan, 32]}, "N_mesh = [32, nan, 32] must be three whole numbers above 0"),
+    ({"N_mesh": [32, np.inf, 32]}, "N_mesh = [32, inf, 32] must be three whole numbers above 0"),
+    ({"N_mesh": np.ones((3, 1))}, "N_mesh = array("), ({"box_size": np.ones((3, 1)) * u.Mpc}, "box_size = "),
+    ({"N_mesh": DROP, "voxel_length": np.nan * u.Mpc}, "voxel_length = <Quantity nan Mpc> must be a length above 0"),
+    ({"redshift": np.inf}, "redshift = inf must be a number"), ({"redshift": True}, "redshift = True must be"),
+    ({"box_size": [0, 128, 128] * MPC_H}, "box_size = <Quantity [  0."),
+    ({"box_size": [np.nan, 128, 128] * MPC_H}, "box_size = "),
+    ({"bias": 1.5 * u.Unit("2")}, "bias = <Quantity 1.5 2> must be a number"),  # the YAML text '1.5 2'
+    ({"bias": True}, "bias = True must be a number"), ({"bias": np.nan}, "bias = nan must be a number"),
+    ({"min_flux": lambda z: 3e-17}, "min_flux = 3e-17 must be a function of z that returns a quantity (it returned "
+                                    "this at z = "),
+    ({"sigma_noise": lambda z: 2e-22 * FLUX}, "sigma_noise = <Quantity 2.e-22 erg / (s cm2)> must be a function of "
+                                              "z that returns a quantity (it returned this at z = "),
+    ({"min_flux": DROP, "limit_ngal": lambda z: 1e-4}, "limit_ngal = 0.0001 must be a function of z"),
+    ({"obs_mask": [[1, 0], [0, 1]]}, "obs_mask has shape (2, 2), not N_mesh = (32, 32, 32)"),
+    ({"obs_mask": 1}, "obs_mask has shape (), not N_mesh"),
+    ({"luminosity_function": 3.0}, "luminosity_function = 3.0 must be the name of a CSV file, a function of L, or "
+                                   "a table with the columns 'L' and 'dn/dL'"),
+]
+
+
 @pytest.mark.parametrize("changes, message", WRONG)
 def test_error_names_the_key(changes, message):
     with pytest.raises(ValueError) as error:
@@ -169,6 +228,10 @@ def test_message():
         "Lmin = 2e+41 must be a luminosity: an astropy quantity in a unit such as erg / s. It has no unit: "
         "multiply it by an astropy unit. (astropy: '' (dimensionless) and '1e+42 erg / s' (power/radiant flux) "
         "are not convertible)")
+    # the hint "It has no unit" only where there is none
+    with pytest.raises(ValueError) as error:
+        make(Lmin=2e41 * u.erg)
+    assert "must be a luminosity" in str(error.value) and "It has no unit" not in str(error.value)
     # a mesh is shown by its shape and unit, not by its values
     with pytest.raises(ValueError, match=r"sigma_noise = an array of shape \(32, 32, 32\) without a unit must be"):
         make(sigma_noise=np.ones((32, 32, 32)))
@@ -184,7 +247,7 @@ def test_other_classes():
     for cls in (LognormalIntensityMock, Power_Spectrum_Model):
         with pytest.raises(ValueError, match="the input 'bias' is required"):
             cls(inputs(bias=DROP))
-        with pytest.raises(ValueError, match="bias = 0: the bias must not be 0"):
+        with pytest.raises(ValueError, match="bias = 0: the bias must be above 0"):
             cls(inputs(bias=0.0))
 
 
@@ -204,6 +267,32 @@ def test_luminosity_unit_as_a_unit():
     assert as_unit.n_bar_gal.value == pytest.approx(in_erg.n_bar_gal.value, rel=1e-6)
 
 
+def test_save_with_a_bare_unit(tmp_path):
+    # the bare unit is kept in the inputs as a quantity, which a mock file can hold (before: save_to_file
+    # raised "Object dtype dtype('O') has no native HDF5 equivalent" after the mock was drawn)
+    files = pytest.importorskip("simple_jax.files")
+    from simple_jax.simple_interface import LognormalIntensityMock
+    L_sun = u.Lsun.to(u.erg / u.s)
+    lim = LognormalIntensityMock(_solar_inputs(tmp_path, L_sun))
+    assert lim.mock.input_dict["luminosity_unit"] == 1 * u.Lsun
+    results = {key: np.asarray(value) for key, value in lim.mock.simulate(1).items()}
+    files.save_to_file(lim, results, tmp_path / "mock.h5")
+    new, loaded = files.from_file(tmp_path / "mock.h5")
+    assert new.mock.luminosity_unit == 1 * u.Lsun and new.mock.Lmin == lim.mock.Lmin
+    np.testing.assert_array_equal(loaded["n_gal_mesh"], results["n_gal_mesh"])
+
+
+def _solar_inputs(tmp_path, L_sun):
+    """The reference input on 16^3 cells with luminosities in the bare unit
+    u.Lsun and the audit's luminosity function as a table (a mock file
+    cannot hold a function)."""
+    from astropy.table import Table
+    L = np.logspace(7, 12, 200)  # solar luminosities
+    Table({"L": L, "dn/dL": schechter(L * L_sun / 1e42) * L_sun / 1e42}).write(tmp_path / "lf.csv", format="csv")
+    return inputs(luminosity_unit=u.Lsun, Lmin=5e7 * u.Lsun, luminosity_function=str(tmp_path / "lf.csv"),
+                  N_mesh=[16, 16, 16], kmax=0.35, seed_lognormal=1, out_dir=str(tmp_path))
+
+
 def test_accepted():
     k_h = make(kmin=0.05, kmax=0.75)
     assert (k_h.kmin, k_h.kmax) == (0.05, 0.75)  # plain numbers are in h/Mpc
@@ -216,7 +305,27 @@ def test_accepted():
     assert np.isinf(make(Lmax=DROP).Lmax.value) and np.isinf(make(Lmax=None).Lmax.value)
     assert make(Lmax=1e44 * u.erg / u.s).Lmax == 1e44 * u.erg / u.s
     assert make(**NU_LINE).nu_0 == pytest.approx(115.27e9, rel=1e-12)
-    assert make(bias=-1.5).bias == -1.5  # only b^2 enters; not refused
+    # the box as a list or tuple of three quantities, as on main (numpy cannot take the shape of such a list)
+    L = 128 * u.Mpc / Planck18.h
+    assert make(box_size=[L, L, L]).box == make(box_size=(L, L, L)).box == make().box
+    # a deprecated dk as a plain number is in h/Mpc, the form docs/inputs.md names
+    with pytest.warns(FutureWarning, match="dk is deprecated"):
+        from simple_jax.mock import IntensityMock
+        assert IntensityMock(inputs(nkbin=DROP, dk=0.2)).nkbin == 2  # floor((0.75 - 0.05) / 0.2) - 1 = 3 - 1
+    # number() gives floats, whatever number was given
+    mock = make(bias=2, n_s=np.float32(1), lnAs=3, redshift="2")
+    assert [type(x) for x in (mock.bias, mock.n_s, mock.lnAs, mock.z_mid)] == [float] * 4
+    assert (mock.bias, mock.n_s, mock.lnAs, mock.z_mid) == (2.0, 1.0, 3.0, 2.0)
+    # the smoothing length from dnu (a frequency in any unit) for a line given by its frequency:
+    # sigma_par = c dnu (1 + z)^2 / (nu_0 H(z)) in Mpc/h, the formula of smoothing.sigma_par_frequency
+    # (c dnu (1 + z) / (nu_obs H) with nu_obs = nu_0 / (1 + z)), with H(z) from astropy. The formula itself is
+    # tested in test_smoothing.py; here the point is that dnu arrives in the unit of nu_0, whatever its own
+    nu = make(do_spectral_smooth=True, dnu=0.05 * u.GHz, **NU_LINE)
+    H_z = Planck18.H(2.0).to_value(u.km / u.s / u.Mpc) / Planck18.h
+    expected = 299792.458 * 0.05 * 3**2 / (115.27 * H_z)
+    assert nu.s_par == pytest.approx(expected, rel=1e-6)
+    assert make(do_spectral_smooth=True, dnu=5e7 * u.Hz, **NU_LINE).s_par == pytest.approx(nu.s_par, rel=1e-12)
+    assert make(run_pk=None).tracers == ()  # an empty "run_pk:" in a YAML file
     files = {"input_pk_filename": os.path.join(VALIDATION_DIR, "inputs", "example_pk.dat"),
              "f_growth_filename": os.path.join(VALIDATION_DIR, "inputs", "example_fnu.txt")}
     mock = make(n_s=DROP, lnAs=DROP, **files)  # nothing is computed from the cosmology

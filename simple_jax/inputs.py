@@ -334,14 +334,29 @@ def dictionary(key, value):
     return value
 
 
+def shape_of(value):
+    """The shape of a value: () for one number or quantity, (3,) for three.
+    A list of quantities is read as astropy reads it (numpy cannot take its
+    shape); what is not numbers at all (a function, text) has shape ()."""
+    try:
+        return np.shape(u.Quantity(value))
+    except Exception:
+        pass
+    try:
+        return np.shape(value)
+    except Exception:
+        return ()
+
+
 def shown(value):
     """The value as an error message shows it: itself, or for an array of
     more than 6 numbers (a mesh) its shape and unit, since printing a mesh
     takes dozens of lines."""
-    if np.size(value) <= 6:
+    shape = shape_of(value)
+    if np.prod(shape) <= 6:
         return repr(value)
     unit = f" in {value.unit}" if hasattr(value, "unit") else " without a unit"
-    return f"an array of shape {np.shape(value)}{unit}"
+    return f"an array of shape {shape}{unit}"
 
 
 def required(d, key):
@@ -352,16 +367,18 @@ def required(d, key):
     return d[key]
 
 
-def in_unit(key, value, unit, what, like=None, plain_number=False):
+def in_unit(key, value, unit, what, like=None, plain_number=False, shape=()):
     """The input `key` as a number (or an array of numbers) in `unit`, or a
     ValueError that names the key, what it must be (`what`, e.g. "a
     length"), an example unit (`like`; by default `unit` itself) and the
     value given. plain_number: a number without a unit is in `unit` (kmin,
     kmax and dk, as in SIMPLE); otherwise it is refused, as astropy refuses
-    to convert it."""
+    to convert it. shape: the shape the value must have, by default () for
+    one value (a list of one value is refused too: the code downstream
+    needs a number); None for any shape (a mesh)."""
     try:
         quantity = u.Quantity(value, unit) if plain_number else u.Quantity(value)
-        return quantity.to_value(unit)
+        result = quantity.to_value(unit)
     except Exception as error:
         hint = ""
         if not hasattr(value, "unit") and not isinstance(value, str):
@@ -369,19 +386,50 @@ def in_unit(key, value, unit, what, like=None, plain_number=False):
         like = u.Unit(unit).to_string() if like is None else like
         raise ValueError(f"{key} = {shown(value)} must be {what}: an astropy quantity in a unit such as {like}."
                          f"{hint} (astropy: {error})") from None
+    if shape is not None and np.shape(result) != shape:
+        wanted = "one value" if shape == () else f"{shape[0]} values"
+        raise ValueError(f"{key} = {shown(value)} must be {what}: {wanted}, not an array of shape "
+                         f"{np.shape(result)}")
+    return result
 
 
 def number(key, value, what="a number"):
-    """The input `key` as a float, or a ValueError that names the key."""
+    """The input `key` as a float, or a ValueError that names the key. Not
+    a number: True or False (float(True) is 1.0), NaN and infinity, and a
+    quantity with a unit (astropy reads the YAML text '3.094 3.1', two
+    numbers by a slip, as 3.094 in a unit of 3.1, whose float is 9.59)."""
     try:
-        return float(value)
+        if isinstance(value, (bool, np.bool_)) or getattr(value, "unit", 1) != 1:
+            raise TypeError
+        result = float(value)
     except Exception:
-        raise ValueError(f"{key} = {shown(value)} must be {what}") from None
+        result = np.nan
+    if not np.isfinite(result):
+        raise ValueError(f"{key} = {shown(value)} must be {what}")
+    return result
+
+
+def whole(key, value, what="a whole number above 0"):
+    """The input `key` as an int, or a ValueError that names the key if it
+    is not a whole number above 0 (31.5 bins were rounded down to 31)."""
+    result = number(key, value, what)
+    if result != int(result) or result < 1:
+        raise ValueError(f"{key} = {shown(value)} must be {what}")
+    return int(result)
 
 
 def three(key, values, what):
     """The three entries of the input `key` (one per axis, the line of sight
     first), or a ValueError that names the key if it does not have three."""
-    if np.shape(values) != (3,):
+    if shape_of(values) != (3,):
         raise ValueError(f"{key} = {shown(values)} must have three {what}, one per axis (the line of sight first)")
     return values
+
+
+def above_zero(key, value, numbers, what):
+    """Raise a ValueError that names the key unless all `numbers` (the
+    value in its unit) are finite and above 0. For the keys whose 0, NaN or
+    infinity fails in the next line with an error that does not name them
+    (a division by the box size, a unit of scale 0, a number of cells)."""
+    if not np.all(np.isfinite(numbers) & (np.asarray(numbers) > 0)):
+        raise ValueError(f"{key} = {shown(value)} must be {what} above 0 (and not NaN or infinite)")

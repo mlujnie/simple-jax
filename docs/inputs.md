@@ -58,9 +58,13 @@ The rules, the same as in SIMPLE except where a rule says otherwise:
   be and the value given, for example `Lmin = 2e+41 must be a luminosity:
   an astropy quantity in a unit such as erg / s. It has no unit: ...`
   (an array of more than 6 numbers, such as a mesh, is shown by its shape
-  and unit). (A
-  function or table of z that returns plain numbers still stops with
-  astropy's `UnitConversionError`.) Any
+  and unit). The same holds for a function of z that returns a plain
+  number or the wrong unit: the message names the key, the value returned
+  and the redshift. A key that takes one value must get one: two values,
+  or one value in a list (`Lmin: [2e41] * u.erg / u.s`), raise a
+  `ValueError` that names the key; `box_size` takes three (an array, or a
+  list or tuple of three quantities), `voxel_length` one or three, and
+  `min_flux` and `sigma_noise` one value or a mesh of shape `N_mesh`. Any
   unit of the right dimension is accepted and converted, so Mpc and Mpc/h
   both work for `box_size`. The exceptions are `kmin`, `kmax` and `dk`, where
   a plain number is in h/Mpc.
@@ -157,7 +161,7 @@ These keys must always be given:
 | `luminosity_function`, `luminosity_unit`, `Lmin` | the luminosity function |
 | `galaxy_selection` | which galaxies go into the intensity map and the galaxy map |
 | `lambda_restframe` or `nu_restframe` | the line |
-| `bias` | the linear galaxy bias, not 0 |
+| `bias` | the linear galaxy bias, above 0 |
 | `n_s` and `lnAs` | the primordial power spectrum, unless both `input_pk_filename` and `f_growth_filename` are given |
 
 A missing one raises a `ValueError` that names it when the mock is made
@@ -172,7 +176,7 @@ power spectrum is computed.
 | `cosmology` | an astropy cosmology; the name of one in `astropy.cosmology` (e.g. `Planck18`); the name of an ECSV file written by astropy; a dict of `FlatwCDM`'s arguments | required | the background cosmology: distances, H(z), and the input P(k) and f(k) if they are not given as files |
 | `n_s` | number | none | the spectral index of the primordial power spectrum |
 | `lnAs` | number | none | ln(10¹⁰ A_s), with A_s at the pivot 0.05/Mpc (**not as in SIMPLE**, see below) |
-| `bias` | number, not 0 | required | the linear galaxy bias b, constant in k and z. Only b² enters the mock, so give it positive ([Conventions](conventions.md)) |
+| `bias` | number above 0 | required | the linear galaxy bias b, constant in k and z. Only b² enters the mock, so the mock of −b would be the mock of b, while the model with RSD has b to the first power; 0 and negative values are refused ([Conventions](conventions.md)) |
 | `input_pk_filename` | text file | computed | the linear matter P(k) |
 | `f_growth_filename` | text file | computed | the linear growth rate f(k), used for the velocities with RSD |
 
@@ -484,7 +488,7 @@ lengths are computed at z_mid and used for the whole box.
 | `run_pk` | dict of tracer: bool | none | which power spectra to compute |
 | `kmin` | number in h/Mpc, or 1/length | w / 2 (w: below) | the lower edge of the first k bin |
 | `kmax` | number in h/Mpc, or 1/length | kmin + n w, the largest that is not above k_N | the upper edge of the last k bin |
-| `nkbin` | integer | (kmax − kmin) / w, rounded | the number of k bins, linear in k |
+| `nkbin` | whole number above 0 | (kmax − kmin) / w, rounded | the number of k bins, linear in k |
 | `dk` | number in h/Mpc, or 1/length | none | deprecated: used only without `nkbin`, as nkbin = floor((kmax − kmin) / dk) − 1, with a `FutureWarning` |
 
 * The tracers in `run_pk` are `intensity`, `n_gal`, `cross` (intensity ×
@@ -571,7 +575,10 @@ All of these are listed above. In short:
   requires all three always.
 * A wrong or missing input raises a `ValueError` that names the key.
   `N_mesh` must be three whole numbers above 0 (a number that is not whole
-  was rounded down before), and `bias` must not be 0.
+  was rounded down before), `nkbin` a whole number above 0, and `bias`,
+  `box_size`, `voxel_length` and `luminosity_unit` above 0. `bias`, `n_s`,
+  `lnAs` and `redshift` must be finite plain numbers (not True or False,
+  and not a quantity with a unit).
 * `dlambda`, `dnu` and `sigma_beam` are read only when their smoothing is on.
 * The input P(k) file must reach k = 100 h/Mpc.
 * A luminosity function or `min_flux` given as a Python function is turned
