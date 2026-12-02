@@ -17,8 +17,12 @@ where lambda_0 is the line's rest wavelength and [L_low, L_high] is
     detected    [L_lim(z), Lmax]
     undetected  [Lmin, L_lim(z)],   L_lim(z) = 4 pi D_L(z)^2 S_lim(z),
 
-with S_lim the flux limit. As in SIMPLE, L_lim is not clipped to
-[Lmin, Lmax], and without a flux limit every selection is 'all'. Each
+with S_lim the flux limit. The mock has galaxies only from Lmin to Lmax,
+so L_lim is clipped to [Lmin, Lmax] (clip_limit): a limit below Lmin detects
+all galaxies, and n_bar and rho_L of the undetected ones are 0; a limit
+above Lmax detects none. SIMPLE (25add5b) does not clip it for a flux limit
+that is a number or a function of z, and so integrates phi outside
+[Lmin, Lmax]. Without a flux limit every selection is 'all'. Each
 integral is the trapezoid rule on N luminosities spaced evenly in log L,
 N = 10^4, except n_bar of all galaxies, which n_bar_gal integrates on 10^5.
 phi is the table interpolated linearly in log10 L and log10 phi and
@@ -82,22 +86,35 @@ def luminosity_function(L, lf):
 
 def integral(L_low, L_high, moment, lf, n=10000):
     """int phi(L) L^moment dL from L_low to L_high (arrays of the same shape),
-    by the trapezoid rule on n luminosities spaced evenly in log L."""
+    by the trapezoid rule on n luminosities spaced evenly in log L. Exactly 0
+    for L_low = L_high (a selection without galaxies), where the rounding of
+    the n luminosities would leave a number of either sign (2e-33 Mpc^-3
+    for the n_bar of test_flux_limit_range.py)."""
     L = 10.0 ** jnp.linspace(jnp.log10(L_low), jnp.log10(L_high), n, axis=-1)
-    return jnp.trapezoid(luminosity_function(L, lf) * L**moment, L, axis=-1)
+    return jnp.where(L_low == L_high, 0.0, jnp.trapezoid(luminosity_function(L, lf) * L**moment, L, axis=-1))
+
+
+def clip_limit(L_lim, Lmin, Lmax):
+    """The luminosity limit L_lim clipped to [Lmin, Lmax], the luminosities
+    the mock's galaxies have: the same galaxies are detected with a limit
+    below Lmin as with Lmin (all), and with a limit above Lmax as with Lmax
+    (none). Used for a flux limit that is a number or a function of z
+    (luminosity_range) and for a mesh (mean_above)."""
+    return jnp.clip(L_lim, Lmin, Lmax)
 
 
 def luminosity_range(z, selection, lf, cosmo, S_lim=None):
     """L_low and L_high (arrays of the shape of z, in lf's unit) of the
     selection ('all', 'detected' or 'undetected') at redshifts z, for flux
-    limits S_lim (a number or one per z; None for no limit: every selection
-    is 'all')."""
+    limits S_lim (erg/s/cm^2; a number or one per z; None for no limit:
+    every selection is 'all'). L_lim = 4 pi D_L(z)^2 S_lim is clipped to
+    [Lmin, Lmax] (clip_limit)."""
     z = jnp.asarray(z, dtype=float)
     if selection == "all" or S_lim is None:
         L_low, L_high = lf["Lmin"], lf["Lmax"]
     elif selection in ("detected", "undetected"):
         D_L = cosmology.luminosity_distance(z, cosmo) * MPC_CM
-        L_lim = 4 * np.pi * D_L**2 * S_lim / lf["unit"]
+        L_lim = clip_limit(4 * np.pi * D_L**2 * S_lim / lf["unit"], lf["Lmin"], lf["Lmax"])  # in lf's unit
         L_low, L_high = (L_lim, lf["Lmax"]) if selection == "detected" else (lf["Lmin"], L_lim)
     else:
         raise ValueError("selection must be 'all', 'detected' or 'undetected'")
@@ -179,8 +196,9 @@ def mesh_moment_per_slice(L_lim, selection, moment, lf, r_g=jnp.ones(1), w_g=jnp
 
     The integral from any L to Lmax is the trapezoid rule on n luminosities
     spaced evenly in log L from Lmin to Lmax, as one running integral from
-    Lmin, interpolated linearly in log L. It is constant below Lmin and above
-    Lmax: a limit below Lmin detects all galaxies, one above Lmax none."""
+    Lmin, interpolated linearly in log L, at the limit r_g L_lim clipped to
+    [Lmin, Lmax] (clip_limit): a limit below Lmin detects all galaxies, one
+    above Lmax none."""
     L = jnp.logspace(jnp.log10(lf["Lmin"]), jnp.log10(lf["Lmax"]), n)
     f = luminosity_function(L, lf) * L**moment
     running = jnp.concatenate([jnp.zeros(1), jnp.cumsum((f[1:] + f[:-1]) / 2 * jnp.diff(L))])
@@ -202,7 +220,7 @@ def mean_above(L_lim, L, running, r_g, w_g):
     (jax.lax.map compiles the function it is given, which here would be new
     in every call of mesh_moment_per_slice)."""
     def detected(L_slice):  # mean over the cells of one slice
-        L_low = jnp.ravel(L_slice)[:, None] * r_g  # each cell and threshold
+        L_low = clip_limit(jnp.ravel(L_slice)[:, None] * r_g, L[0], L[-1])  # each cell and threshold
         above = running[-1] - jnp.interp(jnp.log(L_low), jnp.log(L), running)
         return jnp.mean(above @ w_g)
     return jax.lax.map(detected, L_lim)  # one slice at a time

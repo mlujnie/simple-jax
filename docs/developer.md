@@ -12,7 +12,7 @@ for changes.
       selection.py       flux-limit selection, as SIMPLE's apply_selection_function
       smoothing.py       Gaussian, top-hat and sky top-hat smoothing of a mesh, as SIMPLE's filters
       gaussian_power.py  the Gaussian power spectrum P_G(k) from the input P(k), as lognormal_galaxies
-      linear_power.py    the linear P(k) and growth rate f(k) from the cosmology, as lognormal_galaxies' compute_pk
+      linear_power.py    the linear P(k) and growth rate f(k) from the cosmology (fitting formulae; started as a port of lognormal_galaxies' compute_pk)
       mean_intensity.py  expected mean intensity and galaxy density per redshift, as SIMPLE's mean_intensity_per_redshift
       lognormal_field.py  the Gaussian modes, the lognormal density field and the velocities, as lognormal_galaxies
       lognormal_catalog.py  the galaxy catalog (Poisson counts per cell, positions within the cells), as lognormal_galaxies; generate() runs the whole generator, from_tables() also gives its matter and velocity grids
@@ -21,6 +21,7 @@ for changes.
       prepare.py         sky subtraction, noise, slice means and mask applied to the meshes, as SIMPLE's _get_prepared_intensity_mesh and _get_prepared_n_gal_mesh
       pk_model.py        the power spectrum model (signal and noise) as pure functions, as in SIMPLE's Power_Spectrum_Model
       model.py           Power_Spectrum_Model, used as SIMPLE's class of that name, on top of pk_model.py
+      inputs.py          checks of the input dictionary (unknown keys, switches that are not booleans, keys that are given but not used), the reader of its strings, which replaces SIMPLE's eval, and the conversions whose errors name the key
       mock.py            IntensityMock: the pure, jittable pipeline from the seed (or a catalog) to the power spectra, with simulate() and run_batch()
       simple_interface.py  LognormalIntensityMock, used as SIMPLE's class of that name on top of IntensityMock: the step methods, run() and the files
       files.py           save and load the mock, its meshes, catalog and P(k) in SIMPLE's file formats

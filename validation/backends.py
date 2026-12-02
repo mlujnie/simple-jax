@@ -64,14 +64,26 @@ def intensity_unit(config):
 
 
 def in_simple_units(mock, config, results):
-    """The JAX results with the intensity, noise and mean intensity in
-    SIMPLE's unit, intensity_unit(config): simple-jax's I_nu maps are in Jy/sr
-    (simple_jax.mock.I_NU_UNIT). Converted in numpy, which keeps float32
-    numbers below 1.2e-38 (SIMPLE's I_nu maps are about 1e-34)."""
+    """The JAX results with the intensity and noise meshes and the mean
+    intensity as physical maps in SIMPLE's unit, intensity_unit(config), and
+    the n_gal mesh in 1/Mpc^3, as the stored references hold them.
+    simple-jax returns the n_gal mesh in (h/Mpc)^3, which times h^3 (in
+    float32) is the mesh in 1/Mpc^3. It returns the two meshes in
+    units of mean_intensity, and mean_intensity in mock.unit (Jy/sr for an
+    I_nu map, simple_jax.mock.I_NU_UNIT): each mesh is multiplied by its
+    mock's mean_intensity in SIMPLE's unit, in float32. Converted in numpy,
+    which keeps float32 numbers below 1.2e-38 (SIMPLE's I_nu maps are about
+    1e-34)."""
     scale = mock.unit.to(intensity_unit(config))
     results = {key: np.asarray(value) for key, value in results.items()}
-    for key in ["intensity_mesh", "noise_mesh", "mean_intensity"]:
-        results[key] = results[key] * results[key].dtype.type(scale)
+    results["mean_intensity"] = results["mean_intensity"] * scale
+    if "n_gal_mesh" in results:
+        results["n_gal_mesh"] = results["n_gal_mesh"] * np.float32(mock.astropy_cosmo.h**3)
+    for key in ["intensity_mesh", "noise_mesh"]:
+        # one mean per mock: a number, or with a first axis of mocks (run_compiled)
+        # one per mock, which then multiplies that mock's mesh
+        I_mean = np.float32(results["mean_intensity"]).reshape((-1,) + (1,) * (results[key].ndim - 1))
+        results[key] = results[key] * (I_mean if results[key].ndim > 0 else I_mean[0])
     return results
 
 
@@ -158,8 +170,13 @@ def run_reference_jax_generator(config, seed):
     run_reference, but SIMPLE's call of lognormal_galaxies
     (run_lognormal_simulation_cpp) is replaced by a call of jax_catalog in
     the Python SIMPLE_JAX_PYTHON, with the inputs SIMPLE would give the C++
-    code. The JAX generator writes the catalog and its P_G table where the
-    C++ code would, and SIMPLE goes on as usual."""
+    code, except aH: the JAX generator gets a H(z) of the cosmology, as in
+    the JAX pipeline (simple_jax.mock.IntensityMock.generator_inputs), while
+    SIMPLE 25add5b gives the C++ code 100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z),
+    which is 0.25 % smaller for the validation cosmology at z = 2.2245 (see
+    docs/differences_from_simple.md, "aH given to the generator"). The JAX
+    generator writes the catalog and its P_G table where the C++ code would,
+    and SIMPLE goes on as usual."""
     from simple.simple import LognormalIntensityMock
 
     if "SIMPLE_JAX_PYTHON" not in os.environ:
@@ -176,7 +193,8 @@ def run_reference_jax_generator(config, seed):
             "seed": lim.seed_lognormal,  # as the JAX key; SIMPLE draws no seeds from it here
             # the velocities need a growth rate table f(k); real space uses no velocities
             "f_file": lim.f_growth_filename if lim.RSD else None,
-            "aH": lognormal_aH(cosmo, z),
+            # a H(z) in km/s/(Mpc/h): astropy's H in km/s/Mpc, divided by h
+            "aH": cosmo.H(z).to_value("km / (s Mpc)") / cosmo.h / (1 + z),
             "catalog_file": lim.lognormal_bin_filename,
             "pkG_file": os.path.join(lim.out_dir, "inputs", lim.outfile_prefix + "_pkG.dat"),
         }
@@ -191,20 +209,15 @@ def run_reference_jax_generator(config, seed):
         return run_reference(config, seed)
 
 
-def lognormal_aH(cosmo, z):
-    """aH in km/s/(Mpc/h) at redshift z for the astropy cosmology cosmo, as
-    SIMPLE sets it for lognormal_galaxies. This is not a H(z) / h of the
-    cosmology, which is 0.25% larger for config 1 (Om0 + Ode0 leaves out the
-    radiation and the massive neutrinos); kept, so that both generators get
-    the same inputs."""
-    return 100 * np.sqrt(cosmo.Om0 * (1 + z)**3 + cosmo.Ode0) / (1 + z)
-
-
 def run_jax(config, seed, generator):
     """SIMPLE-JAX: the lognormal catalog of the generator ("jax" in this
     Python, "cpp" in SIMPLE_PYTHON), then simple_jax.mock with the
     luminosities and the noise drawn with jax.random from `seed`. Returns
-    what run() returns. Needs JAX, so a recent Python."""
+    what run() returns. Needs JAX, so a recent Python. With generator "cpp"
+    the velocities are made with SIMPLE's aH (cpp_catalog), which for SIMPLE
+    25add5b is 0.25 % smaller than the aH of generator "jax" for the
+    validation cosmology (docs/differences_from_simple.md, "aH given to the
+    generator"); the compiled pipelines only have generator "jax"."""
     import jax
     from simple_jax import lognormal_catalog
     from simple_jax.simple_interface import LognormalIntensityMock
@@ -213,7 +226,7 @@ def run_jax(config, seed, generator):
     # the expected number of galaxies n_bar V, as SIMPLE's n_bar_gal (on 10^5
     # luminosities) and N_gal (rounded down), which the generator is given
     N_exp = (lim.n_bar_gal * lim.box_volume).to_value(1)
-    if generator == "jax":  # the class's generator (simple_jax.lognormal_catalog.generate)
+    if generator == "jax":  # the class's generator (simple_jax.lognormal_catalog.from_tables on the mesh)
         # the validation gives the generator the configs' P(k) table: without it the class
         # would compute P(k) from the cosmology instead, which no config means. f(k) for
         # the velocities comes from f_growth_filename, or else from the cosmology
@@ -304,7 +317,7 @@ def run_compiled(config, seeds, pipeline, generator="jax"):
             "N_gal": out["N_galaxies"],
             # the galaxies of the galaxy map in each slice: n_gal_mesh is the number
             # of galaxies in a cell over the cell's volume V_cell (in Mpc^3)
-            "n_gal_per_slice": np.rint(np.sum(out["n_gal_mesh"], axis=(2, 3), dtype=float) * mock.V_cell),
+            "n_gal_per_slice": np.rint(np.sum(out["n_gal_mesh"], axis=(2, 3), dtype=float) * mock.V_cell_Mpc3),
             "N_exp": np.full(n, (mock.n_bar_gal * mock.box_volume).to_value(1)),
             "box_size": np.tile(mock.box, (n, 1)),
         }
@@ -332,7 +345,8 @@ def run_compiled(config, seeds, pipeline, generator="jax"):
 def cpp_catalog(config, seed, out_dir):
     """SIMPLE's call of lognormal_galaxies for `config` and seed_lognormal =
     `seed`, with the files in out_dir: the catalog (out_dir/catalog.bin) and
-    the P_G table (out_dir/inputs/validation_pkG.dat). Needs SIMPLE, so Python 3.8."""
+    the P_G table (out_dir/inputs/validation_pkG.dat). Needs SIMPLE, so Python 3.8.
+    The velocities carry SIMPLE's aH (see run_jax)."""
     from simple.simple import LognormalIntensityMock
 
     lim = LognormalIntensityMock(dict(config, seed_lognormal=seed, out_dir=out_dir + "/",
@@ -363,7 +377,8 @@ def run_injected(config, catalog, pipeline="reference"):
     noise_mesh    the noise added to the intensity map, in I_UNIT (an I_lambda,
                   as sigma_noise_64.h5), shape N_mesh; used only if the config
                   has sigma_noise (an I_nu or T_b map with it stops with a
-                  UnitConversionError, as SIMPLE's run() and the JAX mock do)
+                  UnitConversionError in SIMPLE's run(), and with a ValueError
+                  that names sigma_noise when the JAX mock is made)
 
     Returns a dictionary of numpy arrays: the catalog stage per galaxy
     (cosmo_redshift, flux in erg/s/cm^2, detected, realspace_indices), the

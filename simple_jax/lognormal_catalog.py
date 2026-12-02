@@ -165,7 +165,8 @@ def catalog_rows(N_gal):
     64^3 cells, N was above the rows in 4 of 20 seeds (up to 11 % above
     N_gal). So these rows are only a first guess: if N is
     larger, galaxies, from_tables and mock.run_batch draw again with
-    padded_size(N) rows, and mock.simulate gives NaN."""
+    padded_size(N) rows, and mock.simulate raises an error op by op and
+    gives NaN compiled."""
     return padded_size(int(1.01 * N_gal + 10 * np.sqrt(N_gal)) + 1)
 
 
@@ -223,33 +224,36 @@ def generate(k_in, P_in, bias, lengths, nmax, N_gal, seed, f_table=None, aH=None
     (N, 3) in km/s, both float32, and the galaxies' Gaussian P_G table (k_G, P_G)."""
     # the Gaussian P(k) of the galaxies and the matter (the tables lognormal_galaxies writes)
     tables = gaussian_power.gaussian_power_tables(k_in, P_in, bias)
-    box, x, v, _ = from_tables(tables, lengths, nmax, N_gal, seed, f_table, aH)
+    shape, box = lf.grid(lengths, nmax)  # the C++ code's grid
+    box, x, v, _ = from_tables(tables, shape, box, N_gal, seed, f_table, aH)
     return box, x, v, tables[1]
 
 
-def from_tables(tables, lengths, nmax, N_gal, seed, f_table=None, aH=None):
+def from_tables(tables, shape, box, N_gal, seed, f_table=None, aH=None):
     """generate() from the tables of gaussian_power.gaussian_power_tables
-    ((r, xi), the galaxies' (k, P_G) and the matter's (k, P_G)). Returns the
+    ((r, xi), the galaxies' (k, P_G) and the matter's (k, P_G)), on a grid of
+    `shape` cubic cells in the box `box` (Mpc/h): a mock's mesh, or
+    lognormal_field.grid(lengths, nmax). Returns the
     box, positions and velocities as generate(), and the grids that
     lognormal_galaxies can write (output_matter, output_velocity): the
     lognormal matter density delta_m, from which the velocities are made
     (None without f_table), and the velocity field, shape (n_0, n_1, n_2, 3)
     in km/s."""
-    shape, box, inputs = grids(tables, lengths, nmax, f_table, aH)
+    shape, box, inputs = grids(tables, shape, box, f_table, aH)
     x, v, N, fields = draw(seed, shape, box, inputs, N_gal, catalog_rows(N_gal))
     if N > len(x):  # rare (see catalog_rows): again with rows for all N, the same first rows
         x, v, N, fields = draw(seed, shape, box, inputs, N_gal, padded_size(int(N)))
     return box, np.asarray(x)[:N], np.asarray(v)[:N], fields
 
 
-def grids(tables, lengths, nmax, f_table=None, aH=None):
+def grids(tables, shape, box, f_table=None, aH=None):
     """The generator's inputs that do not depend on the seed, computed once
-    in numpy: the number of cells along each axis and the box (D n_i, see
-    lognormal_field.grid), and a dictionary of P_G of the galaxies and of
-    the matter on the rfft half grid and the velocity factor (None without
-    f_table; the velocities are then 0)."""
+    in numpy, for a grid of `shape` cubic cells in the box `box` (Mpc/h):
+    the shape as a tuple, the box as an array, and a dictionary of P_G of
+    the galaxies and of the matter on the rfft half grid and the velocity
+    factor (None without f_table; the velocities are then 0)."""
     _, (k_g, P_g), (k_m, P_m) = tables
-    shape, box = lf.grid(lengths, nmax)
+    shape, box = tuple(int(n) for n in shape), np.asarray(box, dtype=float)
     factor = None if f_table is None else lf.velocity_factor(*f_table, aH, shape, box)
     return shape, box, {"P_g": lf.power_on_grid(k_g, P_g, shape, box),
                         "P_m": lf.power_on_grid(k_m, P_m, shape, box), "velocity_factor": factor}

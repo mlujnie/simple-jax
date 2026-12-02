@@ -10,7 +10,7 @@
   min_flux mesh, here a random 16^3 mesh instead of the 64^3 one), with the
   same noise.
 
-Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
+Both with the default k bins (fundamental-mode wide, from half of it up to k_N).
 
 * test_simulate_is_run_from_catalog: simulate(seed) gives exactly the maps
   and P(k) of run_from_catalog on run_lognormal_simulation's catalog for
@@ -31,9 +31,13 @@ Both with SIMPLE's default k bins (fundamental-mode wide, up to k_N).
   the cause is inferred, it was not reproduced on arm64).
 * test_too_many_galaxies: with fewer catalog rows than galaxies,
   run_lognormal_simulation draws again with rows for all galaxies (the same
-  catalog as with enough rows), simulate gives NaN maps and P(k), and
-  run_batch runs again with enough rows (the maps of run_from_catalog, as
-  in test_run_batch_is_simulate).
+  catalog as with enough rows), simulate op by op raises a ValueError
+  that gives the rows the seed needs (and runs with them, and with exactly
+  as many rows as galaxies, but not with one fewer; fix plan PR 6d, audit
+  finding M19: before, it returned NaN maps and P(k)), simulate under
+  jax.jit and under jax.vmap gives NaN maps and P(k), and run_batch runs
+  again with enough rows (the maps of run_from_catalog, as in
+  test_run_batch_is_simulate).
 * test_steps_under_one_jit: draw_catalog, luminosities, catalog and
   intensity_map chained under one jax.jit (examples/partial_run.py)
   give exactly simulate's intensity_mesh for the same seed.
@@ -99,7 +103,7 @@ pytestmark = pytest.mark.fast
 
 SMALL = {"box_size": "np.array([128, 128, 128]) * u.Mpc / cosmo.h", "N_mesh": [16, 16, 16],
          "obs_mask": None, "sigma_noise": "4.25e-12 * u.erg / u.s / u.cm**2 / u.sr / u.AA",
-         "kmin": None, "kmax": None, "nkbin": None}  # SIMPLE's default k bins
+         "kmin": None, "kmax": None, "nkbin": None}  # the default k bins
 
 
 def small_mock(name, simple_interface=False):
@@ -176,9 +180,27 @@ def test_too_many_galaxies(monkeypatch):
         monkeypatch.setattr(lognormal_catalog, "catalog_rows", lambda N_gal: 1024)  # ~56,000 galaxies
         lim.run_lognormal_simulation()
     assert np.array_equal(lim.cat["Position"].value, x) and np.array_equal(lim.cat["Velocity"].value, v)
-    results = lim.mock.simulate(3)
-    assert int(results["N_galaxies"]) > 1024
+    # op by op, simulate raises and names the rows the seed needs ...
+    import jax
+    from simple_jax import catalog
+    rows = catalog.padded_size(len(x))
+    with pytest.raises(ValueError, match=f"seed 3 draws {len(x)} galaxies, more than the 1024 rows of the "
+                                         f"padded catalog.*simulate\\(3, rows={rows}\\)"):
+        lim.mock.simulate(3)
+    with pytest.raises(ValueError, match="more than the 2048 rows"):
+        lim.mock.simulate(3, rows=2048)
+    # ... and with those rows, or exactly enough, it gives the mock (fewer rows than galaxies by one raise)
+    enough = lim.mock.simulate(3, rows=rows)
+    assert int(enough["N_galaxies"]) == len(x) and np.all(np.isfinite(enough["intensity_mesh"]))
+    assert np.all(np.isfinite(lim.mock.simulate(3, rows=len(x))["intensity_mesh"]))
+    with pytest.raises(ValueError, match=f"more than the {len(x) - 1} rows"):
+        lim.mock.simulate(3, rows=len(x) - 1)
+    # compiled, it cannot raise: NaN maps and P(k), under jax.jit and under jax.vmap
+    results = jax.jit(lim.mock.simulate)(3)
+    assert int(results["N_galaxies"]) == len(x) > 1024
     assert all(np.all(np.isnan(value)) for key, value in results.items() if key != "N_galaxies")
+    results = jax.vmap(lim.mock.simulate)(np.array([3, 4]))
+    assert np.all(np.isnan(results["intensity_P0"])) and np.all(np.asarray(results["N_galaxies"]) > 1024)
     batch = lim.mock.run_batch([3])
     assert int(batch["N_galaxies"][0]) == len(x)
     assert_close({key: value[0] for key, value in batch.items()},
@@ -196,7 +218,13 @@ def test_steps_under_one_jit(name):
     spec.loader.exec_module(example)
 
     intensity_mesh = example.intensity_mesh_function(mock)
-    np.testing.assert_array_equal(intensity_mesh(3), jax.jit(mock.simulate)(3)["intensity_mesh"])
+    mesh, I_mean = intensity_mesh(3)
+    simulated = jax.jit(mock.simulate)(3)
+    np.testing.assert_array_equal(mesh, simulated["intensity_mesh"])
+    # the mean intensity is a float64 that the two compiled functions may round differently in the
+    # last bit (seen with JAX 0.12.0.1 on an x86-64 CPU for "rsd": 1.5e-16), which does not change
+    # the float32 mean that the mesh is divided by (the meshes above are equal bit for bit)
+    np.testing.assert_allclose(I_mean, simulated["mean_intensity"], rtol=1e-15, atol=0)
 
 
 # The compiled path, PR B (test plan B1-B4): jax.jit(simulate) and run_batch

@@ -315,7 +315,10 @@ def test_jax_refuses_what_is_not_translated(tmp_path):
     for n_lim in ["1e-2 / u.Mpc**3", "-1e-3 / u.Mpc**3"]:
         with pytest.raises(ValueError, match="limit_ngal"):
             mock.IntensityMock(dict(detected, min_flux=None, limit_ngal=n_lim))
-    with pytest.raises(u.UnitConversionError):  # sigma_noise is an I_lambda, the map a T_b
+    # sigma_noise is an I_lambda mesh, the map a T_b: the error names the key and the mesh's shape and unit,
+    # not its values (fix plan PR 6c; before, astropy's UnitConversionError)
+    with pytest.raises(ValueError, match=r"sigma_noise = an array of shape \(64, 64, 64\) in erg / .* must be an "
+                                         r"intensity \(the map's dimension\): an astropy quantity in a unit such as uK"):
         mock.IntensityMock(dict(detected, brightness_temperature=True))
 
 
@@ -359,7 +362,7 @@ def test_jax_selection_reading():
         np.testing.assert_array_equal(lim.S_lim_mesh, f["min_flux"][:])
     table = Table.read(config["selection_function"], format="csv")
     np.testing.assert_array_equal(lim.p_table, (table["flux_ratio"], table["p"]))
-    n_bar = lim.mesh_n_bar(lim.slice_redshifts()) * cosmo.h**-3  # (Mpc/h)^-3 = h^-3 Mpc^-3, as line_weights
+    n_bar = lim.mesh_n_bar(lim.slice_redshifts())  # (h/Mpc)^3, as line_weights
     np.testing.assert_allclose(n_bar, intensity.line_weights(config)["n_bar"], rtol=1e-5)
     without_mesh = dict(load_config(INJECTION_CONFIGS[1]), selection_function=config["selection_function"])
     assert mock.IntensityMock(without_mesh).p_table is None
@@ -373,18 +376,20 @@ def test_jax_mesh_n_bar_shortcut():
     from simple_jax import mean_intensity
 
     def mesh_mock(S_lim_mesh):
-        """realspace_probabilistic on 3 x 4 x 5 cells with this flux-limit mesh (erg/s/cm^2)."""
+        """realspace_probabilistic on 3 x 4 x 5 cubic cells (128 Mpc/h) with this
+        flux-limit mesh (erg/s/cm^2)."""
         return mock.IntensityMock(dict(load_config("realspace_probabilistic"), N_mesh=[3, 4, 5],
-                                       obs_mask=None, sigma_noise=None, min_flux=S_lim_mesh * mock.FLUX_UNIT))
+                                       box_size="np.array([384, 512, 640]) * u.Mpc / cosmo.h", obs_mask=None, sigma_noise=None, min_flux=S_lim_mesh * mock.FLUX_UNIT))
 
     z = np.array([2.1, 2.2, 2.3])
     S_lim_mesh = np.array([3e-18, 5e-18, 8e-18])[:, None, None] * np.ones((3, 4, 5))
     lim = mesh_mock(S_lim_mesh)
     full = np.asarray(mean_intensity.mesh_mean_per_slice(z, lim.S_lim_mesh, "n_gal", "detected", lim.lf,
                                                          lim.cosmo, *lim.thresholds))
-    np.testing.assert_allclose(lim.mesh_n_bar(z), full, rtol=1e-12)
+    h3 = lim.astropy_cosmo.h**3  # mesh_n_bar is in (h/Mpc)^3, mesh_mean_per_slice in 1/Mpc^3
+    np.testing.assert_allclose(lim.mesh_n_bar(z) * h3, full, rtol=1e-12)
     S_lim_mesh[1, 0, 0] = 1e-17  # one cell of the second slice changes, and only its n_bar
-    changed = np.asarray(mesh_mock(S_lim_mesh).mesh_n_bar(z))
+    changed = np.asarray(mesh_mock(S_lim_mesh).mesh_n_bar(z)) * h3
     np.testing.assert_allclose(changed[[0, 2]], full[[0, 2]], rtol=1e-12)
     one_cell = mean_intensity.mesh_mean_per_slice(z[1:2], np.full((1, 1, 1), 1e-17), "n_gal",
                                                   "detected", lim.lf, lim.cosmo, *lim.thresholds)

@@ -12,7 +12,7 @@ rtol = 1e-12 and atol = 1e-8 Mpc (1e-8 km/s/Mpc for H).
 import astropy.units as u
 import numpy as np
 import pytest
-from astropy.cosmology import (Cosmology, FlatLambdaCDM, Flatw0waCDM, FlatwCDM, LambdaCDM,
+from astropy.cosmology import (Cosmology, FlatLambdaCDM, Flatw0waCDM, FlatwCDM, LambdaCDM, Planck18,
                                w0waCDM, w0wzCDM, wpwaCDM)
 
 from validation.configs import load_config
@@ -100,6 +100,42 @@ def test_sky_radius_in_a_curved_universe():
     R = prepare.sky_radius(Z_MID, 1e-3, cosmology.from_astropy(astropy_cosmo, Z_MID))
     expected = astropy_cosmo.comoving_transverse_distance(Z_MID).value * astropy_cosmo.h * 1e-3
     np.testing.assert_allclose(R, expected, rtol=1e-12)
+
+
+# the cosmologies of test_aH, each with the E(z) = H(z) / H0 of the Friedmann
+# equation written out here (None: astropy's, with photons and neutrinos)
+AH_COSMOLOGIES = {
+    "Planck18": (lambda: Planck18, None),
+    "flat wCDM, w = -0.8": (lambda: FlatwCDM(H0=67.66, Om0=0.31, w0=-0.8),
+                            lambda z: np.sqrt(0.31 * (1 + z)**3 + 0.69 * (1 + z)**(3 * (1 - 0.8)))),
+    "flat wCDM, w = -1.2": (lambda: FlatwCDM(H0=67.66, Om0=0.31, w0=-1.2),
+                            lambda z: np.sqrt(0.31 * (1 + z)**3 + 0.69 * (1 + z)**(3 * (1 - 1.2)))),
+    # Omega_k = 1 - Om0 - Ode0 = +0.05 (open) and -0.05 (closed)
+    "LambdaCDM, Omega_k = +0.05": (lambda: LambdaCDM(H0=67.66, Om0=0.31, Ode0=0.64),
+                                   lambda z: np.sqrt(0.31 * (1 + z)**3 + 0.05 * (1 + z)**2 + 0.64)),
+    "LambdaCDM, Omega_k = -0.05": (lambda: LambdaCDM(H0=67.66, Om0=0.31, Ode0=0.74),
+                                   lambda z: np.sqrt(0.31 * (1 + z)**3 - 0.05 * (1 + z)**2 + 0.74)),
+}
+
+
+@pytest.mark.parametrize("name", AH_COSMOLOGIES)
+def test_aH(name):
+    # aH, which turns the generator's displacements into velocities, is
+    # a H(z_mid) of the mock's cosmology in km/s per Mpc/h: 100 E(z_mid) /
+    # (1 + z_mid), since H0 / h = 100 km/s/Mpc. With SIMPLE's
+    # 100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z), which holds for flat LambdaCDM
+    # without radiation only, aH was 0.25 % too small for Planck18, 3.0 %
+    # too small for w = -0.8, 1.6 % too large for w = -1.2, 2.3 % too small
+    # for Omega_k = +0.05 and 2.4 % too large for Omega_k = -0.05 (z_mid =
+    # 2.2245, simple-jax 40e4496, the cosmologies above), and the RSD
+    # displacement v_x (1 + z) / H(z) with it.
+    mock = pytest.importorskip("simple_jax.mock")
+    make_cosmology, E = AH_COSMOLOGIES[name]
+    astropy_cosmo = make_cosmology()
+    lim = mock.IntensityMock(dict(open_w0wa_config(), cosmology=astropy_cosmo))
+    if E is None:
+        E = astropy_cosmo.efunc
+    np.testing.assert_allclose(lim.generator_inputs()[2], 100 * E(lim.z_mid) / (1 + lim.z_mid), rtol=1e-12)
 
 
 def open_w0wa_config():

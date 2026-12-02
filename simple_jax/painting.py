@@ -7,11 +7,13 @@ Each galaxy adds a weight to the cell it lies in (nearest grid point, NGP),
 with the cell indices from simple_jax.catalog.cell_indices. A galaxy with
 luminosity L at redshift z, in a cell of comoving volume V_cell, has the weight
 
-    n_gal     1 / V_cell                                    in 1/Mpc^3
+    n_gal     1 / V_cell                                    in (h/Mpc)^3, V_cell in (Mpc/h)^3
     I_lambda  c L / (4 pi lambda_rest H(z) V_cell (1 + z)^2)   in erg/s/cm^2/arcsec^2/AA
     I_nu      c L / (4 pi nu_rest H(z) V_cell)                 in erg/s/cm^2/arcsec^2/Hz
     T_b       c^2 (1 + z)^2 I_nu / (2 k_B nu_rest^2)           in uK
 
+In the intensities V_cell is in Mpc^3, without h, since H(z) is in km/s/Mpc
+(cell_volume; the mock keeps both volumes, V_cell and V_cell_Mpc3).
 I_lambda and I_nu are per arcsec^2; T_b is the Rayleigh-Jeans brightness
 temperature of I_nu (per sr) at the observed frequency nu_rest / (1 + z). For
 T_b with a line given by its wavelength, SIMPLE uses nu_rest = c / lambda_rest.

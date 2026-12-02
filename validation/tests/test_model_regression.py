@@ -10,6 +10,10 @@ config 3 with top-hat spectral smoothing, the sky-subtracted intensity and
 cross, and all galaxies in the galaxy map but detected ones in the intensity,
 realspace_probabilistic (min_flux a 3D mesh, with a detection probability)
 and rsd_full (config 3 with RSD: the Kaiser P_m with the config's f(k)).
+SIMPLE's RSD signal is the Kaiser formula itself, so the JAX model is
+compared with the reference rsd_full with rsd_cell_factor=False, without
+the factor sinc(k_par Delta) that it puts on the velocity term by default
+(tests/test_rsd_model.py tests that factor against mocks).
 Nothing is random, so the model must reproduce them to rounding error.
 
 The window convolution (convolve_window) runs in float32, since make_map
@@ -42,16 +46,21 @@ One part of the JAX model differs from the stored SIMPLE model on purpose:
 the pixel noise of the sky-subtracted intensity, for a sigma that changes
 within a slice (setup sky_subtracted_tophat, with config 3's sigma mesh).
 SIMPLE a064a48, which made the references, convolves (1 - D_sky)^2 with the
-window W sigma; simple_jax.pk_model computes the exact sum over the cells
-(sky_subtracted_white_noise; tested in test_sky_pixel_noise.py). For this
-tracer the JAX tests compare with the stored noise plus the difference
-"exact sum minus SIMPLE's term" (sky_pixel_noise_change), both computed here
-with numpy from validation/expectation.py, with the same tolerance. So the
-stored file still pins the Poisson noise of this tracer, and the exact sum
-is checked a second time on a 64^3 mesh with a fractional mask. The change
-is large: in this setup the exact pixel noise P0 is 2.05 times SIMPLE's term
-in the first bin (k = 0.016 h/Mpc), 1.69 times at k = 0.098 h/Mpc and 1.03
-times in the last bin (k = 0.385 h/Mpc).
+window W sigma; simple_jax.pk_model averages the power of 100 random noise
+maps through the estimator (sky_subtracted_white_noise; tested in
+test_sky_pixel_noise.py), an unbiased estimate of the exact sum over the
+cells. For this tracer the JAX tests compare with the stored noise plus the
+difference "exact sum minus SIMPLE's term" (sky_pixel_noise_change), both
+computed here with numpy from validation/expectation.py, to
+RANDOM_RTOL = 3e-2 of the scale instead of MULTIPOLE_RTOL, because the
+average has a random error: over 16 seeds its rms is at most 3.7e-3 of the
+scale in P0 and 6.2e-3 in P2 (both in the first bin), and the largest
+difference 7.4e-3 and 1.2e-2 (simple-jax at this PR, JAX 0.12.0.1; seed 0,
+which the tests use: 2.6e-3 and 1.2e-2). The change itself is much larger:
+in this setup the exact pixel noise P0 is 2.05 times SIMPLE's term in the
+first bin (k = 0.016 h/Mpc), 1.69 times at k = 0.098 h/Mpc and 1.03 times in
+the last bin (k = 0.385 h/Mpc). That the average has no bias is tested in
+test_sky_pixel_noise.py, to its much smaller standard error over 32 seeds.
 """
 import functools
 
@@ -63,6 +72,7 @@ from astropy.cosmology import Cosmology
 from astropy.table import Table
 
 from validation import expectation
+from validation.configs import load_config
 from validation.backends import I_UNIT
 from validation.intensity import evaluate, min_flux_is_mesh
 from validation.make_model_reference import (SETUPS, model_config, model_reference_file,
@@ -198,6 +208,13 @@ def jax_inputs(config):
 # the (setup, tracer) whose JAX noise differs from the stored SIMPLE model on
 # purpose (see the module docstring)
 SKY_PIXEL_NOISE_CHANGED = [("sky_subtracted_tophat", "sky_subtracted_intensity")]
+RANDOM_RTOL = 3e-2
+
+
+def multipole_rtol(setup, tracer):
+    """The tolerance of the JAX multipoles, relative to the scale: for the
+    noise of SKY_PIXEL_NOISE_CHANGED that of an average over noise maps."""
+    return RANDOM_RTOL if (setup, tracer) in SKY_PIXEL_NOISE_CHANGED else MULTIPOLE_RTOL
 
 
 @functools.lru_cache(maxsize=None)
@@ -338,7 +355,7 @@ def test_jax_noise_matches_reference(setup):
         change = sky_pixel_noise_change(setup, tracer)
         for key in ["noise_P0", "noise_P2"]:
             assert np.all(np.abs(results[tracer][key] - expected[key] - change[key[-2:]])
-                          <= MULTIPOLE_RTOL * scale), f"{tracer} {key}"
+                          <= multipole_rtol(setup, tracer) * scale), f"{tracer} {key}"
 
 
 @pytest.mark.parametrize("setup", SETUPS)
@@ -352,9 +369,20 @@ def test_model_class_matches_reference(setup, tmp_path):
 
     stored, _ = load_model_reference(setup)
     out_filename = str(tmp_path / "model.h5")
-    Power_Spectrum_Model(model_config(setup), out_filename=out_filename).get_models()
+    # rsd_cell_factor=False: the stored models are SIMPLE's, whose RSD signal
+    # (setup rsd_full) is the Kaiser formula without sinc(k_par Delta)
+    Power_Spectrum_Model(model_config(setup), out_filename=out_filename,
+                         rsd_cell_factor=False).get_models()
     with h5py.File(out_filename, "r") as f:
         written = {tracer: {key: f[tracer][key][()] for key in f[tracer]} for tracer in f}
+        # the units of the file are text that astropy reads back as a quantity
+        # (Mpc/h as a number times Mpc, not the name of self.Mpch)
+        for tracer in f:
+            assert u.Quantity(f[tracer]["k_bins"].attrs["unit"]).unit.is_equivalent(1 / u.Mpc)
+            for key in ["monopole", "quadrupole", "P_shot", "S_bar"]:
+                unit = u.Quantity(f[tracer][key].attrs["unit"]).unit
+                n = 0 if tracer == "n_gal" else 1 if "cross" in tracer else 2
+                assert unit.is_equivalent(I_UNIT**n * u.Mpc**3), f"{tracer} {key} {unit}"
     assert sorted(written) == sorted(stored)
     for tracer, expected in stored.items():
         result = written[tracer]
@@ -366,8 +394,69 @@ def test_model_class_matches_reference(setup, tmp_path):
                                        err_msg=f"{tracer} {key}")
         for written_key, ell in [("monopole", "P0"), ("quadrupole", "P2")]:
             total = expected["signal_" + ell] + expected["noise_" + ell] + sky_pixel_noise_change(setup, tracer)[ell]
-            assert np.all(np.abs(result[written_key] - total) <= MULTIPOLE_RTOL * scale), \
+            assert np.all(np.abs(result[written_key] - total) <= multipole_rtol(setup, tracer) * scale), \
                 f"{tracer} {written_key}"
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_model_class_noise(setup):
+    # Power_Spectrum_Model.get_noise(tracer), the documented way to the
+    # model's noise (fix plan PR 7d): the noise monopole and quadrupole per k
+    # bin and the levels P_shot and S_bar against the references, with the
+    # tolerances above; get_model's monopole minus the noise is the stored
+    # signal; and the three attributes of the other noise model stay None
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.model import Power_Spectrum_Model
+
+    stored, _ = load_model_reference(setup)
+    model = Power_Spectrum_Model(model_config(setup), rsd_cell_factor=False)  # as the stored models
+    for tracer, expected in stored.items():
+        noise = model.get_noise(tracer)
+        assert sorted(noise) == ["P0", "P2", "P_shot", "S_bar", "k"]
+        scale = np.abs(expected["signal_P0"]) + np.abs(expected["noise_P0"])
+        np.testing.assert_allclose(noise["k"], expected["k"], rtol=RTOL, atol=0)
+        for key in ["P_shot", "S_bar"]:
+            assert isinstance(noise[key], float)
+            np.testing.assert_allclose(noise[key], expected[key], rtol=JAX_RTOL, atol=0, err_msg=f"{tracer} {key}")
+        change = sky_pixel_noise_change(setup, tracer)
+        for ell in ["P0", "P2"]:
+            assert np.all(np.abs(noise[ell] - expected["noise_" + ell] - change[ell])
+                          <= multipole_rtol(setup, tracer) * scale), f"{tracer} {ell}"
+        k, P0, P2 = model.get_model(tracer)
+        assert np.all(np.abs(P0 - noise["P0"] - expected["signal_P0"]) <= MULTIPOLE_RTOL * scale), tracer
+    assert model.im_shot_noise_model is None  # only set with do_model_shot_noise
+    with pytest.raises(ValueError, match="Tracer must be"):
+        model.get_noise("intensity_noise")
+
+
+def test_model_class_noise_of_random_catalogs():
+    # get_noise with do_model_shot_noise (the Poisson noise of random
+    # catalogs), on 16^3 cells in a 128 Mpc/h box (realspace_unsmoothed with
+    # a scalar pixel noise, default k bins, seed_lognormal = 1): P_shot is
+    # the array on the rfft half grid that model_shot_noise keeps in
+    # im_shot_noise_model (n_gal: ngal_shot_noise_model), not 0; S_bar is
+    # that of the default model; and get_model's P0 and P2 minus the noise
+    # are those of the default model minus its noise (the same signal), to
+    # 1e-6 of the largest P0 (the difference found is 1e-8: float32 sums)
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.model import Power_Spectrum_Model
+
+    config = dict(load_config("realspace_unsmoothed"), box_size="np.array([128, 128, 128]) * u.Mpc / cosmo.h",
+                  N_mesh=[16, 16, 16], kmin=None, kmax=None, nkbin=None, seed_lognormal=1,
+                  sigma_noise="4.25e-12 * u.erg / u.s / u.cm**2 / u.sr / u.AA")
+    default = Power_Spectrum_Model(config)
+    model = Power_Spectrum_Model(config, do_model_shot_noise=True)
+    for tracer, attribute in [("intensity", "im_shot_noise_model"), ("n_gal", "ngal_shot_noise_model")]:
+        noise, expected = model.get_noise(tracer), default.get_noise(tracer)
+        assert noise["P_shot"] is getattr(model, attribute)
+        assert noise["P_shot"].shape == (16, 16, 9) and np.all(noise["P_shot"] > 0)
+        assert noise["S_bar"] == expected["S_bar"] and (noise["S_bar"] > 0) == (tracer == "intensity")
+        assert np.any(noise["P0"] != expected["P0"])  # another noise model
+        k, P0, P2 = model.get_model(tracer)
+        k_default, P0_default, P2_default = default.get_model(tracer)
+        scale = 1e-6 * np.max(np.abs(P0_default))
+        np.testing.assert_allclose(P0 - noise["P0"], P0_default - expected["P0"], rtol=0, atol=scale)
+        np.testing.assert_allclose(P2 - noise["P2"], P2_default - expected["P2"], rtol=0, atol=scale)
 
 
 @pytest.mark.parametrize("setup", ["realspace_paper_small_detected", "realspace_probabilistic"])
@@ -386,7 +475,7 @@ def test_model_class_means(setup):
     I_over_mean, _, _, n_bar, I_mean = model.slice_inputs()
     h = model.astropy_cosmo.h
     I = model.mean_intensity_per_redshift_mesh[:, 0, 0].to_value(model.unit)
-    n = model.mean_ngal_per_redshift_mesh[:, 0, 0].to_value(u.Mpc**-3) / h**3  # (h/Mpc)^3
+    n = model.mean_ngal_per_redshift_mesh[:, 0, 0].to_value(u.Mpc**-3) / h**3  # (h/Mpc)^3, converted here by hand
     np.testing.assert_allclose(I, np.asarray(I_over_mean * I_mean), rtol=1e-12)
     np.testing.assert_allclose(n, np.asarray(n_bar), rtol=1e-12)
     np.testing.assert_allclose(model.mean_intensity.to_value(model.unit), float(I_mean), rtol=1e-12)
@@ -431,6 +520,28 @@ def test_model_class_from_file_lognormal_P(tmp_path):
     model = Power_Spectrum_Model(config, lognormal_P=True)
     assert loaded.lognormal_P is True
     np.testing.assert_array_equal(loaded.get_model("n_gal"), model.get_model("n_gal"))
+
+
+def test_model_class_from_file_rsd_cell_factor(tmp_path):
+    # from_file passes rsd_cell_factor on: with RSD the loaded model is the
+    # model made from the config, with the factor (the default) and without,
+    # and the two differ
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.simple_interface import LognormalIntensityMock
+    from simple_jax.model import Power_Spectrum_Model
+
+    config = model_config("rsd_full")
+    mock = LognormalIntensityMock(config)
+    mock.cat = {"Position": np.zeros((0, 3)) * mock.Mpch}  # no galaxies
+    mock.save_to_file(str(tmp_path / "mock.h5"))
+    quadrupoles = []
+    for kwargs in ({}, {"rsd_cell_factor": False}):
+        loaded = Power_Spectrum_Model.from_file(str(tmp_path / "mock.h5"), None, only_meshes=(), **kwargs)
+        assert loaded.rsd_cell_factor is kwargs.get("rsd_cell_factor", True)
+        loaded_model = loaded.get_model("n_gal")
+        np.testing.assert_array_equal(loaded_model, Power_Spectrum_Model(config, **kwargs).get_model("n_gal"))
+        quadrupoles.append(np.asarray(loaded_model[2]))
+    assert np.max(np.abs(quadrupoles[0] / quadrupoles[1] - 1)) > 0.1
 
 
 def test_model_class_masks():
@@ -581,13 +692,16 @@ def test_jax_interpolate():
 
 def test_jax_kaiser():
     # the RSD signal is (b + f mu^2)^2 P_lin, as SIMPLE's kaiser_pkmu (the
-    # reference rsd_full checks it on the k grid of config 3)
+    # reference rsd_full checks it on the k grid of config 3), with the
+    # velocity term f mu^2 times c if c is given
     pytest.importorskip("jax")
     from simple_jax import pk_model
 
     mu, f, P = np.linspace(0, 1, 5), np.linspace(0.9, 1.1, 5), np.linspace(1e3, 2e3, 5)
     np.testing.assert_allclose(pk_model.matter_power(P, mu, 1.5, f), (1.5 + f * mu**2)**2 * P,
                                rtol=1e-14)
+    np.testing.assert_allclose(pk_model.matter_power(P, mu, 1.5, f, 0.5),
+                               (1.5 + 0.5 * f * mu**2)**2 * P, rtol=1e-14)
     np.testing.assert_allclose(pk_model.matter_power(P, mu, 1.5), 1.5**2 * P, rtol=1e-14)
 
 

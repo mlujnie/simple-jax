@@ -44,7 +44,7 @@ def test_generator_dtypes():
     shape, box = lf.grid([128.0] * 3, 16)
     P = lf.power_on_grid(*tables[1][:2], shape, box)
     assert lf.gaussian_modes(1, shape, box, P, P)[0].dtype == jnp.complex64
-    _, x, v, grids = lognormal_catalog.from_tables(tables, [128.0] * 3, 16, 4000, 1,
+    _, x, v, grids = lognormal_catalog.from_tables(tables, shape, box, 4000, 1,
                                                    (k, 0.5 * np.ones_like(k)), 100.0)
     for array in [x, v, grids["matter"], grids["velocity"]]:
         assert array.dtype == np.float32
@@ -76,11 +76,11 @@ def test_ffts_are_float32():
     catalog, _ = load_injection()
     lim = mock.IntensityMock(run_config(RUN))
     cat = lim.catalog(catalog["Position"], jnp.asarray(catalog["luminosity"]), catalog["Velocity"])
-    weights = lim.intensity(cat["luminosity"], cat["cosmo_redshift"], lim.V_cell)
+    weights = lim.intensity(cat["luminosity"], cat["cosmo_redshift"], lim.V_cell_Mpc3)
     lowered = [
         mock.paint_and_smooth.lower(cat["RSD_indices"], weights, lim.N_mesh, lim.box,
                                     lim.s_par, lim.s_perp, lim.tophat),
-        mock.power_spectra.lower(np.ones(lim.N_mesh), np.ones(lim.N_mesh), np.ones(lim.N_mesh), 1.0,
+        mock.power_spectra.lower(np.ones(lim.N_mesh), np.ones(lim.N_mesh), np.ones(lim.N_mesh),
                                  np.ones(lim.N_mesh[0]), lim.mask, lim.box, lim.kmin, lim.kmax,
                                  lim.nkbin, TRACERS, lim.sky_R)]
     for code in lowered:
@@ -115,3 +115,57 @@ def test_float64_positions_are_rounded_first():
     stored = lim.catalog(np.asarray(given["Position"]), luminosity, np.asarray(given["Velocity"]))
     for key in ["realspace_indices", "RSD_indices", "cosmo_redshift", "RSD_Position", "flux"]:
         np.testing.assert_array_equal(given[key], stored[key], err_msg=key)
+
+
+@pytest.mark.parametrize("name", ["rsd", "probabilistic"])
+def test_maps_in_units_of_mean_intensity(name):
+    """simulate's intensity and noise maps are in units of mean_intensity
+    (fix plan PR 7a, audit finding M22), on the 16^3 mocks of test_batch.py:
+    "rsd" (I_lambda, noise, the expected mean intensity) and "probabilistic"
+    (a min_flux mesh: the measured mean), seed 3.
+    * jnp.var and jnp.std of the float32 maps are finite, not 0, and equal
+      the float64 ones to 1e-5. Returned in erg/s/cm^2/arcsec^2/AA, an
+      I_lambda map of about 1e-23 has squares of 1e-46, below float32's
+      smallest number 1.4e-45, and jnp.var of it was 0.0 (M22).
+    * A map times mean_intensity is the map in mock.unit: for the intensity,
+      the mesh painted and smoothed from the same catalog's weights
+      (paint_and_smooth, which does not know the mean), to float32 rounding;
+      for the noise, a standard deviation of sigma_noise in every cell, to
+      the 5 % that 16^3 = 4096 normal numbers allow (expected scatter of
+      the standard deviation 1 / sqrt(2 * 4096) = 1.1 %).
+    * mean_intensity is the expected mean, so the map of one mock has a mean
+      near 1 but not 1 ("rsd": within 20 %, and off by more than 1e-4); with
+      a min_flux mesh it is the measured mean of the painted map, so that
+      map's mean is 1 to float32 rounding (1e-6)."""
+    from validation.tests.test_batch import small_mock
+    lim = small_mock(name)
+    results = lim.simulate(3)
+    I, I_mean = results["intensity_mesh"], float(results["mean_intensity"])
+    maps = [I] + ([results["noise_mesh"]] if lim.sigma_noise is not None else [])
+    for mesh in maps:
+        assert mesh.dtype == jnp.float32
+        exact = np.var(np.asarray(mesh, np.float64))
+        assert exact > 0
+        np.testing.assert_allclose(float(jnp.var(mesh)), exact, rtol=1e-5)
+        np.testing.assert_allclose(float(jnp.std(mesh)), np.sqrt(exact), rtol=1e-5)
+
+    # the map in mock.unit, painted from the same catalog without the mean
+    cat, _ = lim.draw_catalog(3)
+    columns = lim.catalog(cat["Position"], lim.luminosities(3, len(cat["real"])), cat["Velocity"], 3)
+    columns["real"] = cat["real"]
+    weights = lim.selected(columns, "intensity") * lim.intensity(
+        columns["luminosity"], columns["cosmo_redshift"], lim.V_cell_Mpc3)
+    painted = np.asarray(mock.paint_and_smooth(lim.indices(columns), weights, lim.N_mesh, lim.box,
+                                               lim.s_par, lim.s_perp, lim.tophat), np.float64)
+    np.testing.assert_allclose(np.asarray(I, np.float64) * I_mean, painted,
+                               rtol=0, atol=1e-6 * np.max(np.abs(painted)))
+    mean = np.mean(np.asarray(I, np.float64))
+    if lim.S_lim_mesh is None:
+        assert 1e-4 < abs(mean - 1) < 0.2
+    else:
+        assert abs(mean - 1) < 1e-6
+        np.testing.assert_allclose(I_mean, np.mean(painted), rtol=1e-12)
+    if lim.sigma_noise is not None:
+        noise = np.asarray(results["noise_mesh"], np.float64) * I_mean  # in mock.unit
+        sigma = np.broadcast_to(lim.sigma_noise, lim.N_mesh)  # in mock.unit
+        assert abs(np.std(noise[sigma > 0] / sigma[sigma > 0]) - 1) < 0.05

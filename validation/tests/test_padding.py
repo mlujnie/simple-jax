@@ -58,7 +58,9 @@ def test_padding_changes_nothing(name):
     assert set(cat) <= set(results)
     for key in cat:
         np.testing.assert_array_equal(results[key], cat[key], err_msg=key)
-    np.testing.assert_array_equal(results["intensity_mesh"], lim.intensity_map(cat, lim.indices(cat)))
+    I, I_mean = lim.intensity_map(cat, lim.indices(cat))
+    np.testing.assert_array_equal(results["intensity_mesh"], I)
+    np.testing.assert_array_equal(results["mean_intensity"], I_mean)
     np.testing.assert_array_equal(results["n_gal_mesh"], lim.galaxy_map(cat, lim.indices(cat)))
 
 

@@ -63,8 +63,10 @@ def test_multipole_vs_reference(check, multipole):
 def small_catalog(seed, f_file=None):
     """backends.jax_catalog on a 16 x 9 x 11 grid of 8 Mpc/h cells with
     config 1's P(k), bias and f(k), and 20000 galaxies. aH = 103.19 km/s/(Mpc/h)
-    is config 1's, 100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z) at z = 2.2245 with
-    Om0 = 0.30966 (as in backends.run_reference_jax_generator)."""
+    is a fixed number of this test: SIMPLE 25add5b's value for config 1,
+    100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z) at z = 2.2245 with Om0 = 0.30966.
+    (simple-jax itself gives the generator H(z) / h / (1 + z) of the cosmology,
+    103.45; the tests that use small_catalog do not depend on which.)"""
     config = load_config(CONFIG)
     return backends.jax_catalog(config["input_pk_filename"], config["bias"], [128.0, 72.0, 88.0], 16,
                                 20000, seed, f_file, 103.19)
