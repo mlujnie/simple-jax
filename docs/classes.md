@@ -186,4 +186,7 @@ levels `P_shot` and `S_bar` of the Poisson and the pixel noise; not in
 SIMPLE) and `slice_inputs()` (what the model uses per slice along the
 line of sight: I(z)/⟨I⟩, the Poisson noise of the intensity and of the
 cross power, n̄ and ⟨I⟩); see [Outputs](outputs.md), "The noise in the
-power spectra".
+power spectra". Its attributes `noise_maps` (100) and `noise_maps_seed` (0)
+set the number of random noise maps and their seed for the pixel noise of
+`sky_subtracted_intensity` with a mask and a `sigma_noise` mesh (see
+[Inputs](inputs.md), "Mask and sky subtraction").

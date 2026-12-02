@@ -500,6 +500,17 @@ lengths are computed at z_mid and used for the whole box.
   noise over a disc of comoving radius D(z_mid) × `footprint_radius` across
   the LOS, and is subtracted from the intensity map
   (`simple_jax.prepare`).
+* The model of `sky_subtracted_intensity` averages over 100 random noise
+  maps for its pixel noise if both the mask and `sigma_noise` change within
+  a slice along the LOS (a `sigma_noise` mesh with a mask). This takes about
+  a minute for 311³ cells on a CPU and leaves a random error in that noise
+  term: for 100 maps of 64 slices an rms of about 1 % of its P0 in the
+  lowest k bins, and about 1.5 % of its P0 in the quadrupole there, which
+  falls as 1 / √(number of maps × number of slices); the same seed gives the same
+  model (`noise_maps` and `noise_maps_seed` of `Power_Spectrum_Model`).
+  The model is exact and needs no maps if `sigma_noise` is a number or a
+  function of redshift, or without a mask: see [Differences from SIMPLE](differences_from_simple.md), "The
+  power spectrum model".
 
 ## Power spectra
 

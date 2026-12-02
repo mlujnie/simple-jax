@@ -97,6 +97,8 @@ def test_model_dtypes():
     assert pk_model.convolve_window(np.ones((lim.N_mesh[0], lim.N_mesh[1], lim.N_mesh[2] // 2 + 1)),
                                     W).dtype == jnp.float32
     assert pk_model.white_noise_through_window(W, 1.0).dtype == jnp.float32
+    assert pk_model.sky_subtracted_white_noise(np.full((1, lim.N_mesh[1], lim.N_mesh[2] // 2 + 1), 0.5),
+                                               W, 1.0).dtype == jnp.float32
     k, P0, P2 = lim.get_model("sky_subtracted_cross")
     assert k.dtype == P0.dtype == P2.dtype == np.float64
 

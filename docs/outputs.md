@@ -295,12 +295,17 @@ All are in the units of the P0 of that tracer: (Mpc/h)³ times Ī²
 
 * `P0` and `P2` are the noise as it is in the measured multipoles, with the
   smoothing, the sky subtraction and the masks applied. Subtract these
-  from a measured P0, not the levels below. One case is known to be wrong:
-  for `sky_subtracted_intensity` with a `sigma_noise` that changes from
-  cell to cell within a slice (a mesh), the model's pixel noise is far off
-  at low k, and with `do_model_shot_noise` also with a mask (see "The
-  sky-subtracted pixel noise of the model" under "Not fixed yet" in
-  [differences from SIMPLE](differences_from_simple.md)).
+  from a measured P0, not the levels below. For `sky_subtracted_intensity`
+  with a mask and a `sigma_noise` that changes from cell to cell within a
+  slice (a mesh), the pixel noise in them is an average over random noise
+  maps, with a random error: for 100 maps of 64 slices about 1 % rms of the
+  pixel noise P0 in the lowest k bins, and about 1.5 % of it in P2 (see "The pixel noise of the
+  sky-subtracted intensity" under "The power spectrum model" in
+  [differences from SIMPLE](differences_from_simple.md)). One case is known
+  to be wrong: with `do_model_shot_noise` and a mask, the noise of
+  `sky_subtracted_intensity` is far off at low k (see "The noise of the
+  sky-subtracted model with `do_model_shot_noise`" under "Kept as in
+  SIMPLE" there).
 * `P_shot` is the level of the Poisson noise before the smoothing: the mean
   over the slices along the line of sight (and over the mask) of the noise
   of each slice, which changes with redshift

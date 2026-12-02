@@ -26,6 +26,7 @@ non-cubic one (grid_of).
 """
 import numpy as np
 from scipy.interpolate import CubicSpline
+from scipy.special import j1
 from scipy.stats import binned_statistic
 
 
@@ -190,3 +191,61 @@ def slice_mean_white_noise(W, a2, n):
     a2_perp = np.mean(a2, axis=(1, 2))[:, None, None]
     correction = np.mean(2 * np.real(Wa2_hat * np.conj(W_hat)) - a2_perp * np.abs(W_hat) ** 2, axis=0)
     return np.mean(W**2 * a2) - np.broadcast_to(correction, W_hat.shape)
+
+
+def sky_tophat(box_size, n, R):
+    """D_sky(k_perp) = 2 J_1(k_perp R) / (k_perp R), 1 at k_perp = 0, on the
+    rfft half grid: the angular top-hat of radius R (Mpc/h) with which
+    SIMPLE estimates the sky (SIMPLE paper, Lujan Niemeyer, Bernal & Komatsu
+    2023, ApJ 958, 4, Eq. 23)."""
+    x = k_grid(box_size, n)[2] * R
+    return np.where(x > 0, 2 * j1(x) / np.where(x > 0, x, 1.0), 1.0)
+
+
+def sky_subtracted_white_noise(W, a2, D_sky):
+    """Expected power spectrum, on the rfft half grid, of a white noise e that
+    is independent from cell to cell, with power a2(x) in cell x (its variance
+    sigma^2(x) times the cell volume) on an n^3 grid, after SIMPLE's
+    estimator with sky subtraction: the sky average T[e] is subtracted (T
+    multiplies the Fourier transform by D_sky(k_perp), sky_tophat) and the
+    map is multiplied by the window W,
+
+        m(x) = W(x) sum_y F(x - y) e(y),   F(r) = [r = 0] - T(r),
+
+    with T(r) the inverse Fourier transform of D_sky. The estimator also
+    subtracts the mean of each slice along the line of sight before the
+    window, which changes nothing: D_sky = 1 at k_perp = 0, so e - T[e] has
+    no k_perp = 0 mode.
+
+    This is the exact sum, with no assumption on W or a2. With
+    <e(y) e(y')> = sigma^2(y) [y = y'],
+
+        <|m~(k)|^2> = sum_y sigma^2(y) |sum_x W(x) F(x - y) e^{-ik.x}|^2,
+        P(k) = (V / N^2) <|m~(k)|^2> = (1 / N) sum_y a2(y) |...|^2,
+
+    N = n^3 the number of cells and V the box volume. D_sky does not depend
+    on k_par, so F(r) is 0 unless r lies in one slice: the sum over x runs
+    over the slice of y only, and its absolute value is that of the 2D
+    Fourier transform of W(x) F(x - y) in that slice, which does not depend
+    on k_par. The code loops over the n^2 positions of y in a slice and takes
+    the 2D transforms of all slices at once (n^2 FFTs of n^3 cells: 0.3 s
+    for n = 32, 9 s for n = 64). Two limits follow from the sum and are
+    checked in tests/test_sky_pixel_noise.py: without a mask (W = 1) it is
+    mean(a2) (1 - D_sky)^2, since the inner sum is then (1 - D_sky) e^{-ik.y};
+    and for the same a2 in every cell it is a2 times (1 - D_sky)^2 convolved
+    with the window (convolve_window), the power of W times a field of power
+    a2 (1 - D_sky)^2. simple_jax.pk_model.sky_subtracted_white_noise computes
+    an unbiased estimate of it in JAX (an average over noise maps), or a
+    closed form where W and a2 allow one.
+    """
+    n = np.shape(D_sky)[0]
+    W, a2 = np.broadcast_to(W, (n, n, n)), np.broadcast_to(a2, (n, n, n))
+    F = -np.fft.irfft2(D_sky[0], s=(n, n))  # -T(r) in a slice
+    F[0, 0] += 1
+    P = np.zeros((n, n // 2 + 1))
+    for j in range(n):
+        for l in range(n):
+            F_y = np.roll(F, (j, l), axis=(0, 1))  # F(x - y) for y at (j, l) of the slice
+            G = np.fft.rfft2(W * F_y)  # of every slice (axes 1 and 2)
+            P += np.sum(a2[:, j, l, None, None] * np.abs(G) ** 2, axis=0)
+    return np.broadcast_to(P / n**3, D_sky.shape)
