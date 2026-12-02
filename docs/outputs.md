@@ -298,7 +298,8 @@ All are in the units of the P0 of that tracer: (Mpc/h)³ times Ī²
   from a measured P0, not the levels below. For `sky_subtracted_intensity`
   with a mask and a `sigma_noise` that changes from cell to cell within a
   slice (a mesh), the pixel noise in them is an average over random noise
-  maps, with a random error below 1 % (see "The pixel noise of the
+  maps, with a random error of about 1 % rms in the lowest k bins for 100
+  maps of 64 slices (see "The pixel noise of the
   sky-subtracted intensity" under "The power spectrum model" in
   [differences from SIMPLE](differences_from_simple.md)). One case is known
   to be wrong: with `do_model_shot_noise` and a mask, the noise of

@@ -1156,7 +1156,8 @@ these ways:
   mesh), SIMPLE's model of the `sky_subtracted_intensity` noise is wrong,
   and simple-jax computes the expectation instead: exactly where a closed
   form exists, and otherwise as an average over random noise maps, with a
-  random error below 1 %
+  random error (an rms of about 1 % in the lowest k bins for 100 maps of 64
+  slices, see below)
   (`simple_jax.pk_model.sky_subtracted_white_noise`; the same fix is
   proposed for SIMPLE).
 

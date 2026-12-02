@@ -44,7 +44,9 @@ get_intensity_noise convolves (1 - D_sky)^2 with the window W sigma, which is
 right only for a sigma that is the same in all cells of a slice. For a mask
 and a sigma that both change within a slice, sky_subtracted_white_noise
 averages the power of random noise maps through the estimator, so the model
-then has a random error (well below 1 % with the default 100 maps).
+then has a random error: an rms of about 1 % of the pixel noise P0 in the
+lowest k bins for the default 100 maps of 64 slices, which falls as
+1 / sqrt(n_maps n_x).
 
 For min_flux given as a 3D mesh, with or without a detection probability
 p(flux / min_flux) (SIMPLE's selection_function), the functions here are
