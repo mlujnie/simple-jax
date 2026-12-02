@@ -79,7 +79,7 @@ Each was decided by the maintainer, on the date given.
   investigated (unexplained).
 
 * `catalog`: the error of SIMPLE's redshift table, 8.7e-6, is for config 1;
-  simple-jax does not copy that table (differences_from_simple.md, entry 7).
+  simple-jax does not copy that table (differences_from_simple.md, entry 19).
 * `files`: SIMPLE a064a48 loses the selection_function in from_file, so the
   expected n_gal per slice of a loaded mock is 0.960-0.963 of its value
   (SIMPLE a064a48 on the injected catalog of `validation/tests/test_files.py`,

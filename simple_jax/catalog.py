@@ -18,6 +18,7 @@ z_mid is the box's middle redshift and L_x its length along x:
             spaced evenly from z_mid - dz - 0.1 to z_mid + dz + 0.1, n_x =
             number of cells along x, which is off by up to 8.7e-6 for 64
             cells over 512 Mpc/h at z_mid = 2.2245 and by more for fewer cells
+            (docs/differences_from_simple.md, entry 19)
     RSD     x + v_x (1 + z) / H(z) along x, and observed redshift (1 + z)(1 + v_x / c) - 1
     flux    L / (4 pi D_L(z)^2), with D_L interpolated linearly between 1000
             redshifts from the smallest to the largest z of the catalog
@@ -106,7 +107,7 @@ def redshift_along_los(x, z_mid, L_x, cosmo):
                - cosmology.comoving_distance(z_mid - dzs, cosmo))
     dz = jnp.interp(L_x / h, D_width, dzs)
     # z at the distance D_min + x, in Mpc (SIMPLE interpolates z(D) linearly
-    # between N_mesh[0] redshifts instead; see docs/differences_from_simple.md)
+    # between N_mesh[0] redshifts instead; docs/differences_from_simple.md, entry 19)
     D_min = cosmology.comoving_distance(z_mid - dz, cosmo)
     return cosmology.redshift_at_distance(D_min + x / h, cosmo), dz
 

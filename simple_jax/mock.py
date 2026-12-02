@@ -618,8 +618,8 @@ class IntensityMock:
         D(z_mid + dz) - D(z_mid - dz) = L_x (catalog.redshift_along_los). The
         left side grows with dz, so the near end is at z > 0 (dz < z_mid) only
         if L_x < D(2 z_mid) - D(0) = D(2 z_mid). The distance tables end at
-        2 z_mid + 0.1, and catalog.redshift_along_los clamps beyond them
-        without an error."""
+        2 z_mid + 0.1, and catalog.redshift_along_los clamps dz to z_mid for
+        a longer box, without an error."""
         if self.box[0] >= self.box_limit:
             raise ValueError(
                 f"the box is {self.box[0]:.6g} Mpc/h long along the line of sight (the first axis), "

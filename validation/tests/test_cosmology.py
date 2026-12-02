@@ -74,6 +74,32 @@ def test_redshift_along_los_at_low_z(z_mid, L_x):
     np.testing.assert_allclose(dz, expected_dz, rtol=1e-12)
     np.testing.assert_allclose(D(np.asarray(z)) - D(z_mid - expected_dz), x / h, rtol=0, atol=1e-7)
 
+@pytest.mark.parametrize("name", COSMOLOGIES)
+@pytest.mark.parametrize("z_mid", [0.05, Z_MID, 6.0])
+def test_redshift_at_distance(name, z_mid):
+    # redshift_at_distance is the inverse of D(z). Against the D(z) spline: z -> D -> z
+    # gives z back to 1e-12 on 20001 redshifts between the tables' nodes, over the whole
+    # table for z_mid = 0.05 and 2.2245 and from z_mid / 2 to 3 z_mid / 2 for z_mid = 6
+    # (measured at most 9e-14, and 4e-11 for z_mid = 6, where astropy's own D(z) is
+    # accurate to about 1e-10, see the module docstring; so 1e-10 there). Against astropy:
+    # its D at the returned z is the D asked for to 1e-7 Mpc (1e-10 in z; measured 2e-8 Mpc)
+    cosmology = pytest.importorskip("simple_jax.cosmology")
+    astropy_cosmo = COSMOLOGIES[name]()
+    cosmo = cosmology.from_astropy(astropy_cosmo, z_mid)
+    lo, hi = (-0.1, 2 * z_mid + 0.1) if z_mid < 6 else (z_mid / 2, 3 * z_mid / 2)
+    z = np.linspace(lo, hi, 20001)
+    z_back = np.asarray(cosmology.redshift_at_distance(cosmology.comoving_distance(z, cosmo), cosmo))
+    np.testing.assert_allclose(z_back, z, rtol=0, atol=1e-12 if z_mid < 6 else 1e-10)
+    D = astropy_cosmo.comoving_distance(z[::10]).to_value(u.Mpc)
+    z_back = np.asarray(cosmology.redshift_at_distance(D, cosmo))
+    np.testing.assert_allclose(astropy_cosmo.comoving_distance(z_back).to_value(u.Mpc), D, rtol=0, atol=1e-7)
+    # NaN outside the tables, a scalar for a scalar, and the same under jax.jit (to rounding)
+    import jax
+    D_ends = np.asarray(cosmology.comoving_distance([-0.1, 2 * z_mid + 0.1], cosmo))
+    assert np.all(np.isnan(cosmology.redshift_at_distance(D_ends + [-1e-6, 1e-6], cosmo)))
+    assert cosmology.redshift_at_distance(D[5], cosmo).shape == ()
+    np.testing.assert_allclose(jax.jit(cosmology.redshift_at_distance)(D, cosmo), z_back, rtol=0, atol=1e-14)
+
 
 def test_derivative_and_jit():
     # jax.grad of D(z) is c / H(z), the integrand of D; a scalar z gives a

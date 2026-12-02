@@ -311,20 +311,8 @@ re-opened for this page.
   astropy's `z_at_value`. The catalog stage copies two of SIMPLE's
   interpolation tables (the box's half width dz on 1000 nodes, D_L on 1000
   nodes), so their coarse interpolation is the same as SIMPLE's. It does
-  not copy the third: SIMPLE interpolates z(D) linearly between only
-  N_mesh[0] redshifts from z_mid − dz − 0.1 to z_mid + dz + 0.1, so a
-  galaxy's redshift depends on the number of cells; simple-jax inverts the
-  D(z) spline (`simple_jax.cosmology.redshift_at_distance`: a linear first
-  guess between the spline's nodes and two Newton steps), to 2e-15 in z for
-  z_mid = 2.2245 (measured against the spline on 200001 redshifts,
-  Planck18). SIMPLE's z is off by up to 8.7e-6 for the 64 cells over
-  512 Mpc/h of config 1 at z_mid = 2.2245 (against astropy's `z_at_value`,
-  20,001 positions), and astropy's D(z) at SIMPLE's z is off by up to
-  5.7 Mpc for 4 cells over the same box
-  (`test_catalog.py::test_redshift_does_not_depend_on_the_cells` at the
-  commit before the change; audit finding M21). The fluxes follow the
-  redshifts: for config 1, 1.4e-5 relative at most (1000 test galaxies of
-  `test_catalog.py`).
+  not copy the third, SIMPLE's z(D) table for the galaxy redshifts: see
+  entry 19.
 * **Why.** astropy cannot run inside `jax.jit`. A table keeps astropy as
   the only source of the cosmology, so that these tables can be made for
   every astropy cosmology (w0waCDM, curved universes, a user's own class;
@@ -757,6 +745,73 @@ re-opened for this page.
 * **Source.** `simple_jax/mock.py` (`__init__`, `galaxy_map`, `n_bar`,
   `box_volume`, `n_bar_gal`), [Units](units.md), "Where h is";
   `validation/tests/test_little_h.py`.
+
+### 19. Galaxy redshifts are exact, not from SIMPLE's z(D) table
+
+* **What.** Each galaxy's redshift is the redshift at its comoving distance
+  D(z_mid − dz) + x along the line of sight. SIMPLE (25add5b,
+  `assign_redshift_along_axis`, read, not run) interpolates z(D) linearly
+  between only N_mesh[0] redshifts spaced evenly from z_mid − dz − 0.1 to
+  z_mid + dz + 0.1, so its redshifts carry the error of that table and
+  depend on the number of cells. simple-jax inverts D(z) instead
+  (`simple_jax.cosmology.redshift_at_distance`): once per mock it makes a
+  cubic spline of z over evenly spaced distances from the D(z) spline of
+  entry 7, with as many nodes (every 10⁻³ in z on average), and evaluates
+  it for every galaxy. The fluxes (through D_L(z)), the map weights, the
+  RSD shift v_x (1 + z) / H(z) and the RSD redshift follow the redshift.
+  The slice redshifts and the box's half width dz are not changed (entry 7).
+* **Why.** Maja's decision of 2026-12-02 (audit finding M21): SIMPLE keeps
+  its table, which she wrote because it was much faster than computing z
+  for every galaxy; simple-jax uses the exact z. Until then simple-jax
+  copied the table (her answer 2 in the catalog-stage plan, 2026-10-29).
+  The exact z is not slower in simple-jax (see Speed).
+* **Size.** Largest error of SIMPLE's table against the inverse of
+  astropy's D(z), on 20,001 positions along the 512 Mpc/h of config 1
+  (z_mid = 2.2245, dz = 0.2837; a numpy copy of SIMPLE's table with
+  astropy's D), and the relative flux error 2 Δz dlnD_L/dz that follows:
+
+  | N_mesh[0] | Δz | flux | along the line of sight |
+  | --- | --- | --- | --- |
+  | 4 | 3.8e-3 | 4.7e-3 | 3.4 Mpc/h |
+  | 16 | 1.5e-4 | 1.9e-4 | 0.14 Mpc/h |
+  | 32 | 3.6e-5 | 4.5e-5 | 0.032 Mpc/h |
+  | 64 | 8.7e-6 | 1.1e-5 | 0.0078 Mpc/h |
+  | 128 | 2.1e-6 | 2.7e-6 | 0.0019 Mpc/h |
+  | 311 | 3.6e-7 | 4.5e-7 | 0.00032 Mpc/h |
+  | 1024 | 3.3e-8 | 4.2e-8 | 0.00003 Mpc/h |
+
+  (the last column is Δz c / H(z_mid), the distance that Δz corresponds
+  to). The error falls as 1/N_mesh[0]² and grows with the redshift range
+  of the box. simple-jax's z is 4e-15 from the same inverse of astropy's
+  D(z), for every N_mesh. On the 20,000 injected galaxies of
+  `validation/references/injection.h5` (config 3's 64³ grid, thirteen
+  runs, SIMPLE fb42ed3 stored): z differs from SIMPLE's by up to 8.8e-6
+  (4.5e-6 of z), the flux by 1.1e-5, the RSD shift by 1.1e-6, the intensity
+  meshes by 9.3e-6 and their P0 and P2 by 8.8e-6 of the largest value (1.0e-6
+  with SIMPLE's table, entry 6); no detection and no cell changes, so the
+  galaxy maps are the same. A galaxy whose flux is within 1.1e-5 of a
+  flux limit could be detected in one code and not in the other; none of
+  the 20,000 is.
+* **Accuracy of the inverse.** z → D(z) spline → z gives z back to 9e-14
+  over the whole table (−0.1 to 2 z_mid + 0.1) for z_mid = 0.05 to 2.2245,
+  and to 4e-11 between z_mid/2 and 3 z_mid/2 for z_mid = 4 and 6, where
+  astropy's own D(z) is accurate to about 1e-10 (entry 7); Planck18, the
+  validation cosmology and an open w0waCDM, 200,001 redshifts each.
+* **Speed.** For 10⁷ galaxies under `jax.jit` (one CPU process on a 4-core
+  Intel Xeon at 2.3 GHz, jax 0.12.1, best of 7 calls after compilation):
+  0.02 s for the exact z and 0.5 s for a JAX copy of SIMPLE's table with 64
+  nodes (0.6 s with 311), whose `jnp.interp` searches the nodes for every
+  galaxy while the spline's nodes are evenly spaced and need no search.
+  Without `jax.jit`, 10⁶ galaxies take 53 ms (exact) and 42 ms (table).
+  scipy's `interp1d` on 64 nodes, as SIMPLE calls it, takes 0.33 s for 10⁷
+  distances on the same machine (numpy 2; SIMPLE itself was not timed).
+  Making all cosmology tables takes 0.05 s per mock.
+* **Source.** `simple_jax/cosmology.py` (`from_astropy`,
+  `redshift_at_distance`), `simple_jax/catalog.py` (`redshift_along_los`);
+  `validation/tests/test_cosmology.py::test_redshift_at_distance`,
+  `test_catalog.py::test_redshift_does_not_depend_on_the_cells`,
+  `test_injection.py` (the JAX pipeline as it is and with SIMPLE's table
+  put back); project files `pr-checks/simple-jax-pkg3e/`.
 
 ## Not translated yet
 
