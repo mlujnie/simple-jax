@@ -44,9 +44,9 @@ get_intensity_noise convolves (1 - D_sky)^2 with the window W sigma, which is
 right only for a sigma that is the same in all cells of a slice. For a mask
 and a sigma that both change within a slice, sky_subtracted_white_noise
 averages the power of random noise maps through the estimator, so the model
-then has a random error: an rms of about 1 % of the pixel noise P0 in the
-lowest k bins for the default 100 maps of 64 slices, which falls as
-1 / sqrt(n_maps n_x).
+then has a random error: for the default 100 maps of 64 slices an rms of
+about 1 % of the pixel noise P0 in the lowest k bins, and about 1.5 % of
+that P0 in the quadrupole, which falls as 1 / sqrt(n_maps n_x).
 
 For min_flux given as a 3D mesh, with or without a detection probability
 p(flux / min_flux) (SIMPLE's selection_function), the functions here are
@@ -301,12 +301,14 @@ def sky_subtracted_white_noise(sky, W, a2, n_maps=100, seed=0):
     Random error. |d~_i|^2 of one slice is the squared absolute value of a
     Gaussian number, so its standard deviation is about its mean, and a mode
     k_perp has a relative error of about 1 / sqrt(n_maps n_x) (larger if a
-    few slices carry most of the noise). Measured for P0 in the lowest bin
-    (pure pixel noise; scatter between seeds): config 3 with top-hat
-    smoothing (64^3 cells, 512 Mpc/h, its mask and sigma mesh, sky radius
-    9.96 Mpc/h, 37 bins up to k_N; 12 seeds, against the sum over the cells)
-    0.9 % for 100 maps and 0.5 % for 300, and 0.4 % or less in the bins
-    above; a 311^3 mesh (cells of 4 Mpc/h, a random sky mask with weights,
+    few slices carry most of the noise). Measured (pure pixel noise; rms over
+    seeds, in per cent of the exact pixel noise P0 of the bin): config 3 with
+    top-hat smoothing (64^3 cells, 512 Mpc/h, its mask and sigma mesh, sky
+    radius 9.96 Mpc/h, 37 bins up to k_N; 32 seeds, against the sum over the
+    cells), bins 1 to 4: P0 0.79, 0.37, 0.38, 0.36 % and P2 1.5, 1.1, 0.8,
+    0.5 % for 100 maps, P0 0.47, 0.24, 0.23, 0.18 % and P2 0.93, 0.61, 0.44,
+    0.30 % for 300 (largest single value for 100 maps: 1.8 % in P0, 2.8 % in
+    P2); P0 on a 311^3 mesh (cells of 4 Mpc/h, a random sky mask with weights,
     sigma^2 = 1 / N_IFU per sky pixel times a profile, same sky radius and
     bins; 4 seeds) 0.3 % for 10 maps. Time on 4 CPU cores (Intel Xeon
     2.3 GHz, JAX 0.12.0.1): 0.7 s for 100 maps of 64^3 cells, 0.56 s for

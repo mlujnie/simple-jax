@@ -1156,8 +1156,8 @@ these ways:
   mesh), SIMPLE's model of the `sky_subtracted_intensity` noise is wrong,
   and simple-jax computes the expectation instead: exactly where a closed
   form exists, and otherwise as an average over random noise maps, with a
-  random error (an rms of about 1 % in the lowest k bins for 100 maps of 64
-  slices, see below)
+  random error (for 100 maps of 64 slices an rms of about 1 % of the pixel
+  noise P0 in the lowest k bins, and about 1.5 % of it in P2, see below)
   (`simple_jax.pk_model.sky_subtracted_white_noise`; the same fix is
   proposed for SIMPLE).
 
@@ -1237,14 +1237,20 @@ these ways:
 
   *Random error.* The power of one slice of one map has a standard
   deviation of about its mean, so a mode k_perp has a relative error of
-  about 1 / √(n_maps n_x), n_x the number of slices. Measured as the rms
-  over seeds of P0 of the pixel noise in the lowest bin, where it is
-  largest: on setup (i), against the exact sum, 0.9 % for 100 maps and
-  0.5 % for 300 (12 seeds), which is 0.4 % of signal plus noise for 100
-  maps; on a 311³ mesh (cells of 4 Mpc/h, a random sky mask with weights,
+  about 1 / √(n_maps n_x), n_x the number of slices. Measured on setup (i)
+  against the exact sum, as the rms over 32 seeds of the error of the
+  pixel noise multipole in per cent of the exact pixel noise P0 of the same
+  bin (bins 1 to 4, where it is largest): for 100 maps P0 0.79, 0.37, 0.38,
+  0.36 % and P2 1.5, 1.1, 0.8, 0.5 %; for 300 maps P0 0.47, 0.24, 0.23,
+  0.18 % and P2 0.93, 0.61, 0.44, 0.30 %. The quadrupole is about twice as
+  uncertain as the monopole. A single seed and bin can be off by more: the
+  largest of the 32 seeds and 37 bins is 1.8 % in P0 and 2.8 % in P2 for 100
+  maps (the P2 value is the default seed 0 in the first bin). For 100 maps
+  the rms is 0.4 % (P0) and 0.6 % (P2) of signal plus noise P0 in the first
+  bin (16 seeds). On a 311³ mesh (cells of 4 Mpc/h, a random sky mask with weights,
   σ² = 1 / N_IFU per sky pixel times a profile along the line of sight, sky
-  radius 9.96 Mpc/h, 37 bins up to k_N; scatter between 4 seeds) 0.3 % for
-  10 maps. Time: 0.7 s for 100 maps of 64³ cells and 0.56 s for each map of
+  radius 9.96 Mpc/h, 37 bins up to k_N; scatter of P0 between 4 seeds, P2
+  not measured) 0.3 % for 10 maps. Time: 0.7 s for 100 maps of 64³ cells and 0.56 s for each map of
   311³ cells (4 cores of an Intel Xeon at 2.3 GHz, JAX 0.12.0.1, CPU), so
   about a minute for the default at 311³.
 

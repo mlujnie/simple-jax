@@ -429,6 +429,37 @@ def test_model_class_noise(setup):
         model.get_noise("intensity_noise")
 
 
+def test_model_class_noise_maps():
+    # The attributes noise_maps and noise_maps_seed of Power_Spectrum_Model
+    # reach the pixel noise of sky_subtracted_intensity (setup
+    # sky_subtracted_tophat: a mask and a sigma mesh, so the model averages
+    # over noise maps): the defaults are 100 and 0 and give the model of
+    # pk_model.intensity_noise with n_maps=100, seed=0 (what jax_noise
+    # computes); another seed or number of maps gives another noise P0, and
+    # the defaults again the first one. The noise of intensity, without sky
+    # subtraction, uses no noise maps and stays the same.
+    pytest.importorskip("jax")  # skips the test without JAX
+    from simple_jax.model import Power_Spectrum_Model
+
+    config = model_config("sky_subtracted_tophat")
+    model = Power_Spectrum_Model(config, rsd_cell_factor=False)
+    assert (model.noise_maps, model.noise_maps_seed) == (100, 0)
+
+    def noise(tracer, n_maps, seed):
+        model.noise_maps, model.noise_maps_seed = n_maps, seed
+        return model.get_noise(tracer)["P0"]
+
+    default = noise("sky_subtracted_intensity", 100, 0)
+    direct = jax_noise(config, jax_inputs(config))["sky_subtracted_intensity"]["noise_P0"]
+    np.testing.assert_allclose(default, direct, rtol=1e-6, atol=0)
+    other_seed, fewer_maps = noise("sky_subtracted_intensity", 100, 1), noise("sky_subtracted_intensity", 50, 0)
+    for other in (other_seed, fewer_maps):
+        # different, but only by the random error (below 3 % of the noise P0 in every bin)
+        assert 1e-5 < np.max(np.abs(other / default - 1)) < 0.03
+    np.testing.assert_array_equal(noise("sky_subtracted_intensity", 100, 0), default)
+    np.testing.assert_array_equal(noise("intensity", 50, 1), noise("intensity", 100, 0))
+
+
 def test_model_class_noise_of_random_catalogs():
     # get_noise with do_model_shot_noise (the Poisson noise of random
     # catalogs), on 16^3 cells in a 128 Mpc/h box (realspace_unsmoothed with
