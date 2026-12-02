@@ -29,6 +29,13 @@ The attributes im_shot_noise_model, ngal_shot_noise_model and
 cross_shot_noise_model belong to do_model_shot_noise and are None without
 it.
 
+The pixel noise of sky_subtracted_intensity, for a mask and a sigma_noise
+mesh that both change within a slice along the line of sight, is the average
+power of random noise maps through the estimator
+(simple_jax.pk_model.sky_subtracted_white_noise): the attributes noise_maps
+(their number, 100) and noise_maps_seed (0) can be changed before the model
+is computed. The same seed gives the same model.
+
 With RSD the signal is the Kaiser (b + f mu^2 c)^2 P_lin with
 c = sinc(k_par Delta), Delta the cell size along the line of sight, on the
 velocity term (not in SIMPLE): the mocks of the built-in generator have this
@@ -102,6 +109,8 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         the signal uses P_LN (lognormal_P), and whether the velocity term of
         the RSD signal gets sinc(k_par Delta) (rsd_cell_factor)."""
         self.rsd_cell_factor = rsd_cell_factor
+        # for the pixel noise of the sky-subtracted intensity (pk_model.sky_subtracted_white_noise)
+        self.noise_maps, self.noise_maps_seed = 100, 0
         if lognormal_P and self.RSD:
             raise ValueError("lognormal_P is the power spectrum of the lognormal field in real space; "
                              "set RSD to False or lognormal_P to False")
@@ -228,7 +237,8 @@ class Power_Spectrum_Model(LognormalIntensityMock):
             damped = {"intensity": D**2 * sky_sq, "cross": T, "n_gal": 1.0}[base] * P_shot
             noise = jnp.where(removed, 0.0, S_bar * sky_sq + damped)
         elif base == "intensity":
-            noise = pk_model.intensity_noise(D, sky, removed, W, P_shot_I, a2_pixel)
+            noise = pk_model.intensity_noise(D, sky, removed, W, P_shot_I, a2_pixel,
+                                             self.noise_maps, self.noise_maps_seed)
             P_shot = jnp.mean(W**2 * P_shot_I[:, None, None])
         elif base == "cross":
             noise = pk_model.cross_noise(T, removed, W_g, W, c)

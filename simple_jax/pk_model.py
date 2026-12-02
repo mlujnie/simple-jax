@@ -38,6 +38,16 @@ noise sigma(z) given as a function or table, SIMPLE's get_intensity_model
 uses the standard deviation of the drawn noise mesh in every cell; here the
 caller passes sigma per cell.
 
+The pixel noise of the sky-subtracted intensity is
+sky_subtracted_white_noise, which SIMPLE 25add5b does not have: its
+get_intensity_noise convolves (1 - D_sky)^2 with the window W sigma, which is
+right only for a sigma that is the same in all cells of a slice. For a mask
+and a sigma that both change within a slice, sky_subtracted_white_noise
+averages the power of random noise maps through the estimator, so the model
+then has a random error: for the default 100 maps of 64 slices an rms of
+about 1 % of the pixel noise P0 in the lowest k bins, and about 1.5 % of
+that P0 in the quadrupole, which falls as 1 / sqrt(n_maps n_x).
+
 For min_flux given as a 3D mesh, with or without a detection probability
 p(flux / min_flux) (SIMPLE's selection_function), the functions here are
 the same: only their inputs per slice change. I(z), n_bar (which the
@@ -232,7 +242,98 @@ def common_selection(selection_I, selection_g):
     return "all"
 
 
-def intensity_noise(D, sky, removed, W, P_shot, a2_pixel):
+def sky_subtracted_white_noise(sky, W, a2, n_maps=100, seed=0):
+    """Power on the rfft half grid of a noise that is white before the mask,
+    with the power a2 in each cell (broadcast to W's shape), after the sky
+    subtraction and the multiplication by the window W; sky is the
+    sky_subtraction_factor 1 - D_sky. Exact where a closed form exists (the
+    two cases below), otherwise the average over n_maps random noise maps
+    drawn from seed, with a random error (below). In float32. Reads the
+    values of W and a2, so it cannot be compiled.
+
+    Derivation. Sums run over the N_c cells; d~(k) = sum_x d(x) e^{-ik.x}.
+    The noise is n(y) = sigma(y) e(y) in units of <I>, with <e(y) e(y')> = 1
+    for y = y' and 0 otherwise, and a2 = sigma^2 V_cell. The estimator
+    (simple_jax.prepare, steps 2 to 5) makes
+
+        d(x) = W(x) sum_y F(x - y) n(y),   F(r) = [r = 0] - T(r),
+
+    where T(r), the kernel of the sky average, is the inverse Fourier
+    transform of D_sky(k_perp). D_sky(0) = 1, so n - T[n] has mean 0 in every
+    slice and step 4 (minus the slice mean) changes nothing. Then
+
+        <|d~(k)|^2> = sum_y sigma^2(y) |sum_x W(x) F(x - y) e^{-ik.x}|^2,
+        N(k) = V <|d~(k)|^2> / N_c^2 = (1 / N_c) sum_y a2(y) |...|^2.
+
+    D_sky does not depend on k_par, so F(r) is 0 unless r lies in one slice:
+    the sum over x runs over the slice of y only, and its absolute value is
+    that of the 2D Fourier transform of W(x) F(x - y) in that slice, which
+    does not depend on k_par. So N depends on k_perp only, and is the mean
+    over the slices i of N_i = (1 / N_perp) sum_{y in slice i} a2(y) |...|^2
+    (N_perp cells in a slice). N_i is the expected power of slice i alone:
+    N_i = <|d~_i(k_perp)|^2> / N_perp, with d~_i the 2D transform of slice i
+    of d for the noise n = sqrt(a2) e (the first line above, in one slice).
+
+    Two cases have a closed form, which is used:
+
+    - W is the same in all cells of each slice (for example no mask). Then
+      for a cell y of slice i the sum over x is W_i (1 - D_sky) e^{-ik.y},
+      with the absolute value squared W_i^2 (1 - D_sky)^2 for every y of the
+      slice, so N = (1 / N_c) sum_y W^2(y) a2(y) (1 - D_sky)^2
+      = mean(W^2 a2) (1 - D_sky)^2.
+    - a2 is the same in all cells of each slice (sigma a number or a
+      function of redshift). Then n = a_i e in slice i with a = sqrt(a2)
+      and, since F acts within a slice, d = (W a)(x) sum_y F(x - y) e(y):
+      white noise of power 1 times (1 - D_sky)^2, multiplied by the window
+      W a. So N is (1 - D_sky)^2 convolved with the window W a
+      (convolve_window). Up to simple-jax c48cfd5 and in SIMPLE up to
+      25add5b (the term came with 629ad19) this was the model for every a2.
+
+    Otherwise (a mask and a sigma that both change within a slice) the sum
+    over y would take one 2D FFT of the mesh for each cell of a slice, hours
+    for 311^3 cells with a mask that changes along the line of sight. The
+    code averages over noise maps instead: for each map it draws e in every
+    cell (jax.random.normal), makes d = W (n - T[n]) with n = sqrt(a2) e by
+    2D FFTs of the slices, and takes |d~_i(k_perp)|^2 / N_perp of every
+    slice. The mean over the slices and the maps is an unbiased estimate of
+    N: each slice of each map is one draw whose mean is N_i.
+
+    Random error. |d~_i|^2 of one slice is the squared absolute value of a
+    Gaussian number, so its standard deviation is about its mean, and a mode
+    k_perp has a relative error of about 1 / sqrt(n_maps n_x) (larger if a
+    few slices carry most of the noise). Measured (pure pixel noise; rms over
+    seeds, in per cent of the exact pixel noise P0 of the bin): config 3 with
+    top-hat smoothing (64^3 cells, 512 Mpc/h, its mask and sigma mesh, sky
+    radius 9.96 Mpc/h, 37 bins up to k_N; 32 seeds, against the sum over the
+    cells), bins 1 to 4: P0 0.79, 0.37, 0.38, 0.36 % and P2 1.5, 1.1, 0.8,
+    0.5 % for 100 maps, P0 0.47, 0.24, 0.23, 0.18 % and P2 0.93, 0.61, 0.44,
+    0.30 % for 300 (largest single value for 100 maps: 1.8 % in P0, 2.8 % in
+    P2); P0 on a 311^3 mesh (cells of 4 Mpc/h, a random sky mask with weights,
+    sigma^2 = 1 / N_IFU per sky pixel times a profile, same sky radius and
+    bins; 4 seeds) 0.3 % for 10 maps. Time on 4 CPU cores (Intel Xeon
+    2.3 GHz, JAX 0.12.0.1): 0.7 s for 100 maps of 64^3 cells, 0.56 s for
+    each map of 311^3 cells. The same seed gives the same result."""
+    n_x, n_y, n_z = np.shape(W)
+    shape = (n_x, n_y, n_z // 2 + 1)  # the rfft half grid
+    W, a2 = np.asarray(W), np.broadcast_to(a2, np.shape(W))
+    sky = jnp.asarray(sky, jnp.float32)
+    if np.all(W == W[:, :1, :1]):  # W the same in all cells of each slice
+        return (np.mean(np.asarray(W, np.float64)**2 * a2) * jnp.broadcast_to(sky**2, shape)).astype(jnp.float32)
+    if np.all(a2 == a2[:, :1, :1]):  # the convolution with the window W sqrt(a2) is exact
+        return convolve_window(jnp.broadcast_to(sky**2, shape), W * np.sqrt(a2))
+    W, a = jnp.asarray(W, jnp.float32), jnp.sqrt(jnp.asarray(a2, jnp.float32))
+
+    def add(N, key):  # adds the mean over the slices of |d~_i|^2 of one noise map
+        n = a * jax.random.normal(key, (n_x, n_y, n_z), jnp.float32)
+        d = W * jnp.fft.irfft2(jnp.fft.rfft2(n) * sky[0], s=(n_y, n_z))  # W (n - T[n]), slice by slice
+        return N + jnp.mean(jnp.abs(jnp.fft.rfft2(d))**2, axis=0), None
+
+    keys = jax.random.split(jax.random.key(seed), n_maps)
+    N, _ = jax.lax.scan(add, jnp.zeros((n_y, n_z // 2 + 1), jnp.float32), keys)
+    return jnp.broadcast_to(N / (n_maps * n_y * n_z), shape)
+
+
+def intensity_noise(D, sky, removed, W, P_shot, a2_pixel, n_maps=100, seed=0):
     """The noise of the intensity on the rfft half grid, through the window
     (SIMPLE's get_intensity_noise). W is the mask without I(z) / <I>, P_shot the
     Poisson noise of each slice (intensity_shot_noise_per_slice), a2_pixel
@@ -241,13 +342,14 @@ def intensity_noise(D, sky, removed, W, P_shot, a2_pixel):
     is smoothed (D^2) and convolved with the window W sqrt(P_shot), which
     assumes that P_shot changes little within the LOS smoothing length. The
     pixel noise is not smoothed: white_noise_through_window, or with sky
-    subtraction (1 - D_sky)^2 convolved with W sqrt(a2_pixel)."""
+    subtraction sky_subtracted_white_noise, which averages over n_maps noise
+    maps drawn from seed if both the mask and a2_pixel change within a
+    slice."""
     sky_sq = 1.0 if sky is None else sky**2
     shot = convolve_window(jnp.where(removed, 0.0, D**2 * sky_sq), W * jnp.sqrt(P_shot)[:, None, None])
     if sky is None:
         return shot + white_noise_through_window(W, a2_pixel)
-    a_pixel = jnp.sqrt(jnp.broadcast_to(a2_pixel, jnp.shape(W)))
-    return shot + convolve_window(jnp.where(removed, 0.0, sky_sq), W * a_pixel)
+    return shot + sky_subtracted_white_noise(sky, W, a2_pixel, n_maps, seed)
 
 
 def cross_noise(D, removed, W_g, W, c):
