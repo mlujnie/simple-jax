@@ -67,8 +67,8 @@ the JAX mean differs by up to 1.9e-7 (detected_min_flux_mesh), so it is
 compared to MESH_MEAN_RTOL = 1e-6.
 
 The JAX pipeline as it is, with its own z (largest differences from the stored
-values over the thirteen runs, simple-jax at this change, jax 0.12.1,
-project files pr-checks/simple-jax-pkg3e/injection_diffs_*.log): z and the
+values over the thirteen runs, simple-jax 94e047d, jax 0.12.1,
+project files pr-checks/simple-jax-pr144/author_injection_diffs_*.log): z and the
 RSD redshift 4.5e-6 of the galaxy's value (8.8e-6 absolute, the error of
 SIMPLE's table), flux 1.1e-5, the RSD shift 1.1e-6, compared to JAX_RTOL =
 1e-5, 3e-5 and 5e-6; the intensity meshes 9.3e-6 and their P(k) 8.8e-6 of the

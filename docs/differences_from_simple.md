@@ -811,7 +811,7 @@ re-opened for this page.
   `validation/tests/test_cosmology.py::test_redshift_at_distance`,
   `test_catalog.py::test_redshift_does_not_depend_on_the_cells`,
   `test_injection.py` (the JAX pipeline as it is and with SIMPLE's table
-  put back); project files `pr-checks/simple-jax-pkg3e/`.
+  put back); project files `pr-checks/simple-jax-pr144/`.
 
 ## Not translated yet
 
