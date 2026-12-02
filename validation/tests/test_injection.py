@@ -72,7 +72,7 @@ project files pr-checks/simple-jax-pr144/author_injection_diffs_*.log): z and th
 RSD redshift 4.5e-6 of the galaxy's value (8.8e-6 absolute, the error of
 SIMPLE's table), flux 1.1e-5, the RSD shift 1.1e-6, compared to JAX_RTOL =
 1e-5, 3e-5 and 5e-6; the intensity meshes 9.3e-6 and their P(k) 8.8e-6 of the
-largest |value|, compared to JAX_MESH_RTOL = 3e-5; the mean intensity 7.5e-10,
+largest |value|, compared to JAX_MESH_RTOL = 3e-5; the mean intensity 3.2e-9,
 and with a flux-limit mesh (the measured mean of the mesh) 5.7e-6, compared to
 1e-7 and JAX_MESH_MEAN_RTOL = 2e-5. Detection and cells are compared exactly:
 no galaxy of the catalog is so close to a flux limit that the 1.1e-5 changes

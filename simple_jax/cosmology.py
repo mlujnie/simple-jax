@@ -61,8 +61,8 @@ def from_astropy(astropy_cosmo, z_mid):
     D_spline = CubicSpline(z, D)
     # z at evenly spaced distances D_nodes: a linear first guess between the
     # nodes of D(z) (off by 1e-6 at most), then Newton steps for
-    # D_spline(z) = D_nodes with the spline's own derivative. Two steps reach
-    # rounding error; the third is a safety margin, on a few thousand numbers.
+    # D_spline(z) = D_nodes with the spline's own derivative. Three steps,
+    # on a few thousand numbers: more than rounding error needs.
     D_nodes = np.linspace(D[0], D[-1], len(z))
     z_nodes = np.interp(D_nodes, D, z)
     for _ in range(3):
