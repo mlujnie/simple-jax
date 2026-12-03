@@ -5,20 +5,35 @@
   to the end in a temporary folder and write their plot and their HDF5
   files, which load back with each seed and the same meshes, mean
   intensity and P(k) (check_saved_mocks), and the YAML file
-  gives the same mock as the dictionary: the same settings, and the same
-  expected number of galaxies and mean intensity to 1e-5. The two differ
-  only in the luminosity function, a Python function in one and a
-  1001-row table of it in the other, so their drawn luminosities differ
-  slightly: N_gal is 4.2e-6 lower with the table, the mean intensity
-  5.0e-6. In seed 4 the galaxy count differs (237338 with the table,
-  237340 with the function) and its P0 differ by up to 8.8 % per bin,
-  presumably because the other count changes the later random draws (not
-  checked). So the P0 are
-  compared bin by bin, to rtol 1e-3, on the seeds whose galaxy counts agree,
-  and at least two seeds must agree. Measured on seeds 1-3: at most 1.2e-5
-  (intensity), 3.2e-4 (n_gal) and 3.3e-4 (cross) relative (simple-jax main
-  c1c6930, JAX 0.12.0.1, CPU; project files docs-outputs/pr99-review/
-  per_bin_out.txt). Both scripts take about 25 s together on a 4-core CPU.
+  gives the same mock as the dictionary: the same settings, and, with
+  quickstart.py's luminosity function put into the inputs read from the
+  YAML file, exactly the same results for every seed (every key, bit for
+  bit). The two scripts themselves differ only in the luminosity function,
+  a Python function in one and a 1001-row table of it in the other. The
+  table's integral is 4.2e-6 lower, which takes the expected number of
+  galaxies N_gal, rounded down to an integer, from 236685 to 236684, and
+  the mean intensity down by 5.0e-6: both must agree to 1e-5. The Poisson
+  counts (lognormal_catalog.poisson_inversion) use the same uniform number
+  per cell in both, with means lower by the factor 236684/236685 with the
+  table, so no cell gets more galaxies with the table, and the cells that
+  get fewer are about Poisson distributed with mean 1 (the sum of the
+  cells' means differs by 1): N_galaxies of each seed must be 0 to 10
+  lower with the table (P(more than 10) = 1e-8 for a Poisson mean of 1).
+  Measured on seeds 1-48: 0 to 3 lower, the same in 21 seeds and 0.79
+  lower on average with JAX 0.12.0.1, the same in 16 seeds and 1.00 lower
+  on average with JAX 0.12.1; seeds 1-4: 0, 0, 2, 2 and 1, 1, 3, 1 lower
+  (simple-jax main cc81330, x86-64 CPU; project files
+  pr-checks/simple-jax-quickstart-jax-0.12.1/flips_*.log). The P0 of the
+  two scripts are not compared: in a seed with another count the later
+  galaxies get other random numbers, and the P0 differ by percents per bin
+  (seed 4 at simple-jax c1c6930 with JAX 0.12.0.1: up to 8.8 %; project
+  files docs-outputs/pr99-review/per_bin_out.txt). Before, the test
+  compared the P0 on the seeds with the same count and needed two such
+  seeds of the four, which 15 of the 24 groups of four in the seeds 1-48
+  above have: it failed when
+  JAX 0.12.1 changed the random numbers of every seed (its 64-bit Philox
+  draws, see docs/differences_from_simple.md, section 1). The scripts and
+  the third run take about 35 s together on a 4-core CPU.
 * test_jitted_examples: examples/partial_run.py runs with its
   default inputs (quickstart.yaml) and saves one mesh per seed, and the
   code cells of examples/simple-jax-tutorial.ipynb run in order without
@@ -88,16 +103,21 @@ def test_quickstarts(tmp_path, monkeypatch):
         assert getattr(a["mock"], attr) == getattr(b["mock"], attr), attr
     assert b["mock"].N_gal == pytest.approx(a["mock"].N_gal, rel=1e-5)
     # the results: the same keys and shapes, the mean intensity to 1e-5, and
-    # the P0 per bin to 1e-3 on the seeds with the same galaxy count (see the docstring)
+    # per seed 0 to 10 galaxies fewer with the table (see the docstring)
     ra, rb = a["results"], b["results"]
     assert ra.keys() == rb.keys()
     assert all(ra[key].shape == rb[key].shape for key in ra)
     assert np.asarray(rb["mean_intensity"]) == pytest.approx(np.asarray(ra["mean_intensity"]), rel=1e-5)
-    same = np.asarray(ra["N_galaxies"]) == np.asarray(rb["N_galaxies"])  # seeds with the same galaxies
-    assert same.sum() >= 2
-    for tracer in ["intensity", "n_gal", "cross"]:
-        P_a, P_b = np.asarray(ra[tracer + "_P0"])[same], np.asarray(rb[tracer + "_P0"])[same]  # (seeds, bins)
-        np.testing.assert_allclose(P_b, P_a, rtol=1e-3, err_msg=tracer)
+    fewer = np.asarray(ra["N_galaxies"]) - np.asarray(rb["N_galaxies"])  # per seed
+    assert np.all((0 <= fewer) & (fewer <= 10)), fewer
+    # the YAML file's inputs with the dictionary's luminosity function, the
+    # only input that differs: exactly the dictionary's mock for every seed
+    from simple_jax.mock import IntensityMock
+    inputs = dict(b["inputs"], luminosity_function=a["luminosity_function"])
+    rc = IntensityMock(inputs).run_batch(a["seeds"])
+    assert rc.keys() == ra.keys()
+    for key in ra:
+        np.testing.assert_array_equal(np.asarray(rc[key]), np.asarray(ra[key]), err_msg=key)
 
 
 def test_jitted_examples(tmp_path, monkeypatch):

@@ -56,9 +56,11 @@ MPC_CM = u.Mpc.to(u.cm)  # one Mpc in cm
 # Each random step of a mock takes its own key, stage_key(seed, stage), so
 # that adding a step never changes the numbers of another. Never renumber.
 # All stage numbers are kept here, so that they stay distinct.
-# With philox4x32, fold_in(K, d) equals split(K)[d], and the first 64-bit
-# draw with K equals the key data of fold_in(K, 0): so a key is either drawn
-# with or split/folded, never both.
+# With philox4x32, fold_in(K, d) equals split(K)[d], and the first draw with K
+# is made from the same block of four 32-bit words as the key data of
+# fold_in(K, 0) (with JAX 0.12.0.1 the first 64-bit draw equals that key
+# data; since JAX 0.12.1 it is another combination of the four words): so a
+# key is either drawn with or split/folded, never both.
 LUMINOSITY_STAGE = 1
 GAUSSIAN_MODES_STAGE = 2  # simple_jax.lognormal_field
 NOISE_STAGE = 3  # simple_jax.noise
