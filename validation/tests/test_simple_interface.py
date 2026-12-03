@@ -8,14 +8,17 @@ simple/simple.py).
   for the detections with a detection probability), SIMPLE's steps
   (assign_*, get_galaxy_indices, apply_selection_function, paint_*_mesh,
   Pk_multipoles) give the catalog and meshes of the pure run_from_catalog
-  exactly, and its P(k) to 1e-12 of the largest |P| (the noise mesh is kept
-  in self.unit, so it is divided by I_mean once more: rounding).
+  exactly, and its P(k) to 1e-12 of the largest |P|. The painted intensity
+  mesh is in units of the mean intensity, as SIMPLE's; the noise mesh is
+  set by hand in self.unit and divided by I_mean for the P(k), as the
+  pipeline does with a given noise mesh.
 * test_run: run() of rsd_full from seed_lognormal = 1 (generator, catalog
   steps, drawn noise) makes the catalog of backends.jax_catalog with the
   config's inputs exactly and gives the P(k) of backends.run_jax, which
-  calls the pure steps on that catalog, to 1e-6 of the largest |P| (run()
-  keeps the drawn noise mesh in self.unit, as float32 since step P16, and
-  divides it by I_mean again: 2.8e-7 measured); it writes SIMPLE's files
+  calls the pure steps on that catalog, to 1e-12 of the largest |P|
+  (measured 0 since fix plan PR 7a, which keeps the drawn noise mesh in
+  units of I_mean, as the pipeline; before, run() kept it in self.unit as
+  float32 and divided it by I_mean again, 2.8e-7); it writes SIMPLE's files
   in out_dir's layout, and from_file of them gives the catalog, the meshes
   and the same P(k). (Painting the loaded catalog again is not exact: its
   positions come back 1e-16 off, see simple_jax.files, which moves a galaxy
@@ -98,9 +101,15 @@ def test_steps_as_run_from_catalog(name):
         lim.noise_mesh = noise * I_UNIT
 
     # the catalog and the meshes exactly, as quantities in the units of lim.units()
-    for key, value in lim.numbers(dict(lim.cat, intensity_mesh=lim.intensity_mesh,
-                                       n_gal_mesh=lim.n_gal_mesh)).items():
+    for key, value in lim.numbers(dict(lim.cat, n_gal_mesh=lim.n_gal_mesh)).items():
         np.testing.assert_array_equal(value, np.asarray(expected[key]), err_msg=key)
+    # the intensity mesh in units of the mean intensity, as SIMPLE's: the same
+    # numbers as the pipeline's, with the mean intensity as its unit
+    np.testing.assert_array_equal(lim.intensity_mesh.value, np.asarray(expected["intensity_mesh"]))
+    assert lim.intensity_mesh.unit == u.Unit(lim.mean_intensity)
+    np.testing.assert_allclose(lim.intensity_mesh.to_value(lim.unit),
+                               np.asarray(expected["intensity_mesh"]) * float(expected["mean_intensity"]),
+                               rtol=1e-6)  # float32
     assert sorted(lim.cat) == sorted(set(expected) & set(lim.cat))
     np.testing.assert_allclose(lim.mean_intensity.to_value(lim.unit), expected["mean_intensity"],
                                rtol=1e-15)
@@ -110,8 +119,14 @@ def test_steps_as_run_from_catalog(name):
     z = lim.redshift_mesh_axis
     I_z = lim.mean_intensity_per_redshift(z, lim.galaxy_selection["intensity"]).to_value(lim.unit)
     np.testing.assert_allclose(np.mean(I_z), expected["mean_intensity"], rtol=1e-6)  # float32 meshes
-    n_bar = lim.mean_ngal_per_redshift_mesh.to_value(u.Mpc**-3)[:, 0, 0]
-    np.testing.assert_allclose(n_bar, lim.means(lim.intensity_mesh.value)[1], rtol=1e-12)
+    n_bar = lim.mean_ngal_per_redshift_mesh.to_value(lim.Mpch**-3)[:, 0, 0]  # (h/Mpc)^3, as n_bar()
+    # the galaxy densities are given in (h/Mpc)^3 (not converted from another unit)
+    for density in [lim.n_gal_mesh, lim.n_bar_gal, lim.n_bar_gal_mesh, lim.n_gal_detected,
+                    lim.mean_ngal_per_redshift_mesh,
+                    lim.mean_intensity_per_redshift(z, lim.galaxy_selection["n_gal"], tracer="n_gal")]:
+        assert density.unit == lim.Mpch**-3
+    assert lim.box_volume.unit == lim.Mpch**3
+    np.testing.assert_allclose(n_bar, lim.n_bar(), rtol=1e-12)
     if lim.S_lim_mesh is not None:  # the expected means of a mesh need one redshift per slice
         with pytest.raises(ValueError, match="one per slice"):
             lim.mean_intensity_per_redshift(z[:1], "detected", use_mesh_means=False)
@@ -153,7 +168,7 @@ def test_run(tmp_path):
     np.testing.assert_array_equal(lim.cat["Velocity"].to_value(u.km / u.s), v)
     np.testing.assert_array_equal(P["k"], expected["k"])
     for key in [tracer + P for tracer in lim.tracers for P in ["_P0", "_P2"]]:
-        assert_close(P[key], expected[key], 1e-6, key)  # float32 noise mesh, see the top
+        assert_close(P[key], expected[key], 1e-12, key)  # see the top
 
     # SIMPLE's files in out_dir: lognormal/rsd/<prefix>_lim_instance.h5, the
     # catalog lognormal/<prefix>_lognormal_rlz0.h5 and the P(k) pk/rsd/<prefix>_pk.h5
@@ -254,7 +269,8 @@ def test_simple_names(tmp_path):
     assert lim.footprint_radius is None and lim.dnu is None and lim.limit_ngal_file is None
     assert lim.min_flux_file == config["min_flux"] and lim.obs_mask is lim.mask
     assert lim.run_pk == {t: t == "n_gal" for t in TRACERS} and list(lim.LOS) == [1, 0, 0]
-    assert lim.voxel_volume.to_value(u.Mpc**3) == pytest.approx(lim.V_cell, rel=1e-14)
+    assert lim.voxel_volume.to_value(lim.Mpch**3) == pytest.approx(lim.V_cell, rel=1e-14)  # (Mpc/h)^3
+    assert lim.voxel_volume.to_value(u.Mpc**3) == pytest.approx(lim.V_cell_Mpc3, rel=1e-14)
     # SIMPLE a064a48's values of the names (validation/simple_names.py), with
     # SIMPLE in the Python named by SIMPLE_PYTHON; skipped without it, as in CI
     if "SIMPLE_PYTHON" not in os.environ:
@@ -416,3 +432,35 @@ def test_settings_cannot_change():
     new = copy.deepcopy(lim)
     assert new.mock is not lim.mock and new.box == lim.box and new.seed_lognormal == 2
     np.testing.assert_array_equal(new.S_lim_mesh, lim.S_lim_mesh)
+
+
+def test_empty_intensity_map_is_refused(tmp_path):
+    """An intensity map without galaxies has the mean intensity 0, so it
+    cannot be given in units of it (fix plan PR 7a): paint_intensity_mesh
+    raises a ValueError that says so, where the division would give NaN and
+    astropy's unit of scale 0 a UnitScaleError. The setup of
+    test_flux_limit_range.py with a flux limit above the flux of Lmax
+    (1e-14 erg/s/cm^2; Lmax = 1e44 erg/s has 3.3e-15 at z = 2) and the
+    detected galaxies in the intensity map."""
+    interface = pytest.importorskip("simple_jax.simple_interface")
+    from validation.tests.test_flux_limit_range import FLUX, both, config
+    lim = interface.LognormalIntensityMock(config(
+        Lmax=1e44 * u.erg / u.s, min_flux=1e-14 * FLUX, galaxy_selection=both("detected"),
+        run_pk={"intensity": True}, seed_lognormal=1, out_dir=str(tmp_path)))
+    with pytest.raises(ValueError, match="mean intensity is 0"):
+        lim.run(save_results=False)
+    assert lim.N_gal_detected == 0 and lim.intensity_mesh is None
+
+
+def test_noise_before_the_map_is_refused():
+    """With a min_flux mesh the mean intensity is the mean of the painted
+    intensity mesh, so the noise, which is in units of it, cannot be drawn
+    before the map is painted: get_intensity_noise_cube raises a ValueError
+    that says so (astropy's unit of scale 0 would raise a UnitScaleError).
+    The 16^3 mock with a min_flux mesh and noise of test_batch.py."""
+    from validation.tests.test_batch import small_mock
+    lim = small_mock("probabilistic", simple_interface=True)
+    assert lim.sigma_noise is not None and lim.intensity_mesh is None
+    with pytest.raises(ValueError, match="paint_intensity_mesh first"):
+        lim.get_intensity_noise_cube()
+    assert lim.noise_mesh is None

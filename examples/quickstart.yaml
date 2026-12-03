@@ -7,12 +7,14 @@
 # file explains the ones used here, and says for each whether it is
 # required or what its default is.
 #
-# How values are read (as in SIMPLE): a value written as Python, such as
-# "6 * u.arcsec", is evaluated with numpy as np, astropy.units as u,
-# astropy.constants as const and the cosmology below as cosmo. Quantities
-# need their unit. A file name is relative to the folder Python runs in
-# (quickstart_yaml.py makes it relative to examples/). Unknown or misspelled
-# keys are ignored without a warning.
+# How values are read: a value written as Python, such as "6 * u.arcsec",
+# is an expression of numbers, + - * / **, np.array([...]), np.inf, np.pi,
+# astropy's units (u.) and constants (const.) and cosmo.h, the h of the
+# cosmology below. It is read without Python's eval (SIMPLE uses eval), so
+# anything else in it raises an error. Quantities need their unit. A file name is relative to the folder Python runs in
+# (quickstart_yaml.py makes it relative to examples/). An unknown or
+# misspelled key raises an error (SIMPLE ignores it), and a switch must be
+# True or False, without quotes.
 
 # ---- Cosmology and the input matter power spectrum ----
 
@@ -38,7 +40,8 @@ lnAs: 3.094
 
 # ---- The box ----
 
-# Redshift of the box centre (no unit). Each slice along the line of sight
+# Redshift of the middle of the box in redshift (no unit; this is not the
+# redshift of the box centre in distance, see docs/conventions.md). Each slice along the line of sight
 # (axis 0) gets the redshift of its distance from us, unless
 # single_redshift: True puts the whole box at this redshift. Required.
 redshift: 2.0
@@ -151,8 +154,8 @@ run_pk:
 
 # The k bins, in h/Mpc: nkbin bins of equal width from kmin to kmax. Here
 # about as wide as the fundamental mode 2 pi / 256 = 0.0245 h/Mpc, up to
-# just below k_N. Defaults: kmin 0, kmax k_N, bins as wide as the
-# fundamental mode.
+# just below k_N. Defaults: bins as wide as the fundamental mode, with
+# edges at (i + 1/2) times it, from half of it up to k_N.
 kmin: 0.02
 kmax: 0.78
 nkbin: 31

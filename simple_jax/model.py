@@ -21,6 +21,29 @@ term, S_bar times the box volume) and n_modes.
 With do_model_shot_noise, the Poisson noise is instead that of random
 catalogs painted like the mock (model_shot_noise), as in SIMPLE.
 
+get_noise(tracer) returns the noise of the model: its monopole and
+quadrupole per k bin and the levels P_shot and S_bar. slice_inputs() returns
+what the model uses per slice along the line of sight (I(z) / <I>, the
+Poisson noise of the intensity and of the cross power, n_bar and <I>).
+The attributes im_shot_noise_model, ngal_shot_noise_model and
+cross_shot_noise_model belong to do_model_shot_noise and are None without
+it.
+
+The pixel noise of sky_subtracted_intensity, for a mask and a sigma_noise
+mesh that both change within a slice along the line of sight, is the average
+power of random noise maps through the estimator
+(simple_jax.pk_model.sky_subtracted_white_noise): the attributes noise_maps
+(their number, 100) and noise_maps_seed (0) can be changed before the model
+is computed. The same seed gives the same model.
+
+With RSD the signal is the Kaiser (b + f mu^2 c)^2 P_lin with
+c = sinc(k_par Delta), Delta the cell size along the line of sight, on the
+velocity term (not in SIMPLE): the mocks of the built-in generator have this
+factor, because every galaxy of a cell gets the cell's velocity and is
+painted on the same grid (simple_jax.pk_model.rsd_cell_factor,
+docs/rsd.md). rsd_cell_factor=False gives the Kaiser formula itself, as
+SIMPLE's model, e.g. for a catalog with its own velocities.
+
 With lognormal_P (real space only; not in SIMPLE), the signal uses the power
 spectrum P_LN that the lognormal generator gives on its grid in place of
 b^2 P_lin (simple_jax.pk_model.grid_lognormal_power). P_LN is a little below
@@ -29,6 +52,7 @@ docs/differences_from_simple.md for the differences from SIMPLE's class.
 """
 from functools import partial
 
+import astropy.units as u
 import h5py
 import jax
 import numpy as np
@@ -46,17 +70,21 @@ class Power_Spectrum_Model(LognormalIntensityMock):
     galaxy_mask and intensity_mask multiply obs_mask in the galaxy and the
     intensity map (None: ones). The model of each tracer is written to
     out_filename (None: not written). With lognormal_P the signal uses the
-    grid-lognormal P_LN in place of b^2 P_lin (real space only)."""
+    grid-lognormal P_LN in place of b^2 P_lin (real space only). With RSD
+    and rsd_cell_factor, the velocity term f mu^2 is multiplied by
+    sinc(k_par Delta), as in the mocks of the built-in generator (False:
+    the Kaiser formula itself)."""
 
     def __init__(self, input_dict, do_model_shot_noise=None, out_filename=None,
-                 galaxy_mask=None, intensity_mask=None, lognormal_P=False):
+                 galaxy_mask=None, intensity_mask=None, lognormal_P=False, rsd_cell_factor=True):
         LognormalIntensityMock.__init__(self, input_dict)
-        self.own_init(do_model_shot_noise, out_filename, galaxy_mask, intensity_mask, lognormal_P)
+        self.own_init(do_model_shot_noise, out_filename, galaxy_mask, intensity_mask, lognormal_P,
+                      rsd_cell_factor)
 
     @classmethod
     def from_file(cls, filename, out_filename, catalog_filename=None, only_params=False,
                   only_meshes=("noise_mesh", "obs_mask"), do_model_shot_noise=None,
-                  galaxy_mask=None, intensity_mask=None, lognormal_P=False):
+                  galaxy_mask=None, intensity_mask=None, lognormal_P=False, rsd_cell_factor=True):
         """The model of a mock saved with save_to_file (simple-jax's or
         SIMPLE's). It gets the mock's inputs, including obs_mask (always,
         unlike SIMPLE, which drops the mask if "obs_mask" is not in
@@ -65,7 +93,7 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         (none with only_params). The model itself needs only the inputs."""
         mock = LognormalIntensityMock.from_file(filename, catalog_filename)
         model = cls(mock.input_dict, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask,
-                    lognormal_P)
+                    lognormal_P, rsd_cell_factor)
         model.cat = mock.cat
         for mesh in ["intensity_mesh", "noise_mesh", "n_gal_mesh"]:
             if mesh in only_meshes and not only_params:
@@ -73,12 +101,16 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         return model
 
     def own_init(self, do_model_shot_noise, out_filename, galaxy_mask, intensity_mask,
-                 lognormal_P=False):
+                 lognormal_P=False, rsd_cell_factor=True):
         """Set the model's own inputs: the masks, the input P_lin(k) and, with
         RSD, the growth rate f(k), interpolated linearly in their tables (from
         input_pk_filename and f_growth_filename, or computed from the
-        cosmology as run_lognormal_simulation does if not given), and whether
-        the signal uses P_LN (lognormal_P)."""
+        cosmology as run_lognormal_simulation does if not given), whether
+        the signal uses P_LN (lognormal_P), and whether the velocity term of
+        the RSD signal gets sinc(k_par Delta) (rsd_cell_factor)."""
+        self.rsd_cell_factor = rsd_cell_factor
+        # for the pixel noise of the sky-subtracted intensity (pk_model.sky_subtracted_white_noise)
+        self.noise_maps, self.noise_maps_seed = 100, 0
         if lognormal_P and self.RSD:
             raise ValueError("lognormal_P is the power spectrum of the lognormal field in real space; "
                              "set RSD to False or lognormal_P to False")
@@ -86,7 +118,8 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         # is the mesh (cubic cells, checked by IntensityMock.__init__)
         self.lognormal_P, self.P_LN = lognormal_P, None  # P_LN is computed when first needed
         self.do_model_shot_noise, self.out_filename = do_model_shot_noise, out_filename
-        # the Poisson noise of model_shot_noise, (Mpc/h)^3 on the rfft half grid
+        # the Poisson noise of model_shot_noise, (Mpc/h)^3 on the rfft half grid: set
+        # only with do_model_shot_noise (get_noise gives the model's noise in every case)
         self.im_shot_noise_model = self.ngal_shot_noise_model = self.cross_shot_noise_model = None
         ones = np.ones(self.N_mesh)
         self.galaxy_mask = ones if galaxy_mask is None else np.asarray(galaxy_mask, dtype=float)
@@ -147,26 +180,34 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         * c, the cross noise in (Mpc/h)^3: I(z) / <I> of the galaxies that are
           in both maps, divided by n_bar;
         * n_bar, the expected number density of the galaxy map in (h/Mpc)^3,
-          the one the mock divides the n_gal map by;
+          the one the mock divides the n_gal map by (IntensityMock.n_bar);
         * <I>, the mean over the slices of I(z), in self.unit."""
         z, h, selection = self.slice_redshifts(), self.astropy_cosmo.h, self.galaxy_selection
         I = self.mean_intensity_per_slice(selection["intensity"])
         I_mean = jnp.mean(I)
         rho_L, rho_L2 = [self.luminosity_moment(selection["intensity"], m) for m in (1, 2)]
         P_shot = pk_model.intensity_shot_noise_per_slice(I / I_mean, rho_L, rho_L2) * h**3
-        if self.S_lim_mesh is not None:
-            n_bar = self.mesh_n_bar(z)
-        else:
-            n_bar = mean_intensity.mean_per_redshift(z, "n_gal", selection["n_gal"], self.lf,
-                                                     self.cosmo, self.flux_limit(z))
+        n_bar = self.n_bar()  # (h/Mpc)^3
         both = pk_model.common_selection(selection["intensity"], selection["n_gal"])
-        c = jnp.zeros(len(z)) if both is None else \
-            self.mean_intensity_per_slice(both) / I_mean / n_bar * h**3
-        return I / I_mean, P_shot, c, n_bar / h**3, I_mean
+        c = jnp.zeros(len(z)) if both is None else self.mean_intensity_per_slice(both) / I_mean / n_bar
+        return I / I_mean, P_shot, c, n_bar, I_mean
+
+    def refuse_empty_slices(self, tracer, n_bar):
+        """Raises a ValueError for a tracer with the galaxy map if its
+        selection has no galaxies in some slice (n_bar = 0 there). The galaxy
+        map's model divides by n_bar of each slice (its Poisson noise and the
+        cross noise); the mock sets delta = 0 in a slice without galaxies,
+        which this model does not describe."""
+        empty = int(np.sum(np.asarray(n_bar) == 0))
+        if empty and tracer in ("n_gal", "cross", "sky_subtracted_cross"):
+            raise ValueError(f"galaxy_selection['n_gal'] = '{self.galaxy_selection['n_gal']}' has no galaxies in "
+                             f"{empty} of the {self.N_mesh[0]} slices with this flux limit (n_bar = 0): the model "
+                             "does not describe a galaxy map with empty slices")
 
     def tracer_model(self, tracer, I_over_mean, P_shot_I, c, n_bar, I_mean):
-        """The model of `tracer` on the rfft half grid (signal plus noise, in
-        (Mpc/h)^3), and its P_shot and S_bar as SIMPLE writes them. The other
+        """The model of `tracer` on the rfft half grid, as its signal and its
+        noise (the model is their sum, in (Mpc/h)^3), and its P_shot and
+        S_bar as SIMPLE writes them (get_noise describes them). The other
         arguments are the inputs per slice from slice_inputs."""
         k, mu, _ = power_spectrum.k_grid(self.N_mesh, self.box)
         k_par, k_perp = smoothing.wavevectors(self.N_mesh, self.box)
@@ -175,10 +216,13 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         # signal: P_m times D^2 (intensity), D (cross) or 1 (n_gal), D with the
         # sky subtraction factor for a sky-subtracted tracer, through the windows
         f = None if self.f_growth is None else self.f_growth(k)
+        cell_factor = 1.0  # on the velocity term f mu^2: sinc(k_par Delta), Delta the cell size along the LOS
+        if self.RSD and self.rsd_cell_factor:
+            cell_factor = pk_model.rsd_cell_factor(k_par, self.box[0] / self.N_mesh[0])
         if self.lognormal_P:
             P_m = self.grid_lognormal_power()
         else:
-            P_m = pk_model.matter_power(self.Plin(k), mu, self.bias, f)
+            P_m = pk_model.matter_power(self.Plin(k), mu, self.bias, f, cell_factor)
         D = pk_model.damping(k_par, k_perp, self.s_par, self.s_perp, self.tophat)
         base, sky = tracer.replace("sky_subtracted_", ""), None
         if base != tracer:
@@ -205,7 +249,8 @@ class Power_Spectrum_Model(LognormalIntensityMock):
             damped = {"intensity": D**2 * sky_sq, "cross": T, "n_gal": 1.0}[base] * P_shot
             noise = jnp.where(removed, 0.0, S_bar * sky_sq + damped)
         elif base == "intensity":
-            noise = pk_model.intensity_noise(D, sky, removed, W, P_shot_I, a2_pixel)
+            noise = pk_model.intensity_noise(D, sky, removed, W, P_shot_I, a2_pixel,
+                                             self.noise_maps, self.noise_maps_seed)
             P_shot = jnp.mean(W**2 * P_shot_I[:, None, None])
         elif base == "cross":
             noise = pk_model.cross_noise(T, removed, W_g, W, c)
@@ -213,7 +258,7 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         else:
             noise = pk_model.galaxy_noise(removed, W_g, n_bar)
             P_shot = jnp.mean(W_g**2 / n_bar[:, None, None])
-        return signal + noise, P_shot, S_bar
+        return signal, noise, P_shot, S_bar
 
     def grid_lognormal_power(self):
         """P_LN of the galaxies on the rfft half grid, (Mpc/h)^3, computed
@@ -263,12 +308,12 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         cat = self.catalog(position, self.luminosities(self.seed_lognormal, N), jnp.zeros((N, 3)),
                            self.seed_lognormal)
         cells = self.cells(position)
-        I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell)
+        I = self.intensity(cat["luminosity"], cat["cosmo_redshift"], self.V_cell_Mpc3)
         # divided by I_mean before painting, so that no float32 mesh is in SIMPLE's
         # I_nu unit (about 1e-34, near float32's smallest normal number 1.2e-38;
         # see "Precision" in the docstring of simple_jax.mock)
         I = painting.paint(cells, self.selected(cat, "intensity") * I / I_mean, self.N_mesh)
-        n_gal = self.galaxy_map(cat, cells) / self.astropy_cosmo.h**3  # in (h/Mpc)^3, as n_bar
+        n_gal = self.galaxy_map(cat, cells)  # in (h/Mpc)^3, as n_bar
         W, W_g = self.windows()
         n_slices, n_perp = self.N_mesh[0], self.N_mesh[1] * self.N_mesh[2]
         P = {"intensity": 0.0, "n_gal": 0.0, "cross": 0.0}
@@ -289,22 +334,21 @@ class Power_Spectrum_Model(LognormalIntensityMock):
     def get_model(self, tracer, return_3d=False):
         """The model of `tracer` ('intensity', 'n_gal', 'cross',
         'sky_subtracted_intensity' or 'sky_subtracted_cross'): mean k (h/Mpc),
-        monopole and quadrupole ((Mpc/h)^3), preceded by the model on the rfft
-        half grid if return_3d. Also written to out_filename if it is given."""
+        monopole and quadrupole, preceded by the model on the rfft half grid
+        if return_3d. Also written to out_filename if it is given.
+        P0 and P2 are in (Mpc/h)^3 times <I>^2 (intensity), <I> (cross) or 1
+        (n_gal), as the mock's: the model is of the maps divided by their
+        mean, with <I> = self.mean_intensity. With astropy units:
+            k, P0, P2 = model.get_model("intensity")
+            P0 * model.mean_intensity**2 * model.Mpch**3"""
         if tracer not in ["intensity", "n_gal", "cross", "sky_subtracted_intensity",
                           "sky_subtracted_cross"]:
             raise ValueError("Tracer must be intensity, n_gal, cross, sky_subtracted_intensity "
                              "or sky_subtracted_cross.")
         inputs = self.slice_inputs()
-        # the galaxy map's model divides by n_bar of each slice (its Poisson
-        # noise and the cross noise). The mock sets delta = 0 in a slice
-        # without galaxies, which this model does not describe
-        empty = int(np.sum(np.asarray(inputs[3]) == 0))
-        if empty and tracer in ("n_gal", "cross", "sky_subtracted_cross"):
-            raise ValueError(f"galaxy_selection['n_gal'] = '{self.galaxy_selection['n_gal']}' has no galaxies in "
-                             f"{empty} of the {self.N_mesh[0]} slices with this flux limit (n_bar = 0): the model "
-                             "does not describe a galaxy map with empty slices")
-        model, P_shot, S_bar = self.tracer_model(tracer, *inputs)
+        self.refuse_empty_slices(tracer, inputs[3])
+        signal, noise, P_shot, S_bar = self.tracer_model(tracer, *inputs)
+        model = signal + noise
         k, mu, w = power_spectrum.k_grid(self.N_mesh, self.box)
         mean_k, P0, P2, n_modes = [np.asarray(x) for x in power_spectrum.bin_multipoles(
             model, k, mu, w, self.kmin, self.kmax, self.nkbin)]
@@ -315,6 +359,52 @@ class Power_Spectrum_Model(LognormalIntensityMock):
             return np.asarray(model), mean_k, P0, P2
         return mean_k, P0, P2
 
+    def get_noise(self, tracer):
+        """The noise in the model of `tracer` (as get_model's tracers), as a
+        dictionary:
+        * k: the mean k of each bin (h/Mpc), as get_model's;
+        * P0, P2: the noise part of get_model's monopole and quadrupole in
+          each k bin (get_model's are the signal plus these): the Poisson
+          (shot) noise and, for the intensity, the pixel noise, with the
+          smoothing, the sky subtraction and the masks applied (known to
+          be wrong for sky_subtracted_intensity with a sigma_noise that
+          changes from cell to cell within a slice, and with
+          do_model_shot_noise and a mask: see "The sky-subtracted pixel
+          noise of the model" in docs/differences_from_simple.md);
+        * P_shot: the level of the Poisson noise before the smoothing, the
+          mean over the cells of W^2 P_shot(z) (intensity), W_g W c(z)
+          (cross) or W_g^2 / n_bar(z) (n_gal), with the masks W, W_g and
+          the values per slice of slice_inputs;
+        * S_bar: the level of the pixel noise, the mean over the cells of
+          W^2 (sigma_noise / <I>)^2 V_cell, with V_cell the cell volume in
+          (Mpc/h)^3; 0 for cross and n_gal and without sigma_noise.
+        All are in the units of get_model's P0: (Mpc/h)^3 times <I>^2
+        (intensity), <I> (cross) or 1 (n_gal); multiply by
+        self.mean_intensity**2 or self.mean_intensity for the map unit.
+        P_shot and S_bar are what get_model writes to out_filename. Without
+        smoothing and mask the noise is P_shot + S_bar at every mode that the
+        estimator keeps (see docs/conventions.md, section 3); the modes
+        along the line of sight (k_perp = 0) of the intensity are not kept
+        (the mean of each slice is subtracted), so P0 is below that level
+        and P2 is not 0 (docs/outputs.md, "The noise in the power spectra").
+        With do_model_shot_noise, P_shot is the Poisson noise of the random
+        catalogs on the rfft half grid (an array; model_shot_noise), also
+        kept in im_shot_noise_model, ngal_shot_noise_model and
+        cross_shot_noise_model, which are None otherwise."""
+        if tracer not in ["intensity", "n_gal", "cross", "sky_subtracted_intensity",
+                          "sky_subtracted_cross"]:
+            raise ValueError("Tracer must be intensity, n_gal, cross, sky_subtracted_intensity "
+                             "or sky_subtracted_cross.")
+        inputs = self.slice_inputs()
+        self.refuse_empty_slices(tracer, inputs[3])
+        _, noise, P_shot, S_bar = self.tracer_model(tracer, *inputs)
+        k, mu, w = power_spectrum.k_grid(self.N_mesh, self.box)
+        mean_k, P0, P2, _ = [np.asarray(x) for x in power_spectrum.bin_multipoles(
+            noise, k, mu, w, self.kmin, self.kmax, self.nkbin)]
+        P_shot = np.asarray(P_shot)
+        return {"k": mean_k, "P0": P0, "P2": P2, "S_bar": float(S_bar),
+                "P_shot": float(P_shot) if P_shot.ndim == 0 else P_shot}
+
     def save_model(self, tracer, mean_k, P0, P2, P_shot, S_bar, n_modes, I_mean):
         """Write the model of `tracer` to out_filename, replacing it if it is
         there, as SIMPLE: the group <tracer> with monopole, quadrupole, k_bins,
@@ -322,8 +412,10 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         maps are divided by their mean, so the unit of the intensity is the
         mean intensity <I>, written as a number times self.unit)."""
         I = I_mean.to(I_mean)  # SIMPLE's mean_intensity: 1 in a unit of <I>
-        unit = {"intensity": I**2 * self.Mpch**3, "cross": I * self.Mpch**3,
-                "n_gal": self.Mpch**3}[tracer.replace("sky_subtracted_", "")]
+        # Mpc/h written as a number times Mpc, which astropy reads back (not self.Mpch's name)
+        Mpch = u.Unit(u.Mpc / self.astropy_cosmo.h)
+        unit = {"intensity": I**2 * Mpch**3, "cross": I * Mpch**3,
+                "n_gal": Mpch**3}[tracer.replace("sky_subtracted_", "")]
         with h5py.File(self.out_filename, "a") as f:
             if tracer in f:
                 del f[tracer]
@@ -331,7 +423,7 @@ class Power_Spectrum_Model(LognormalIntensityMock):
                                ("P_shot", P_shot), ("S_bar", S_bar), ("n_modes", n_modes)]:
                 f[f"{tracer}/{key}"] = value
                 if key != "n_modes":
-                    f[f"{tracer}/{key}"].attrs["unit"] = str(1 / self.Mpch if key == "k_bins" else unit)
+                    f[f"{tracer}/{key}"].attrs["unit"] = str(1 / Mpch if key == "k_bins" else unit)
 
     def get_intensity_model(self, sky_subtraction=False, return_3d=False):
         """get_model of the intensity, or with sky_subtraction of the sky-subtracted intensity."""
