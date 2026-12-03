@@ -497,6 +497,19 @@ class IntensityMock:
             if choice == "undetected" and no_limit:
                 raise ValueError(f"galaxy_selection['{tracer}'] = 'undetected' needs a flux limit (min_flux or "
                                  "limit_ngal): without one every galaxy is detected and the map would be empty")
+        # the intensity map is divided by the expected mean intensity of its
+        # galaxies, which is 0 if the flux limit leaves it none in the whole box
+        # (rho_L = 0 in every slice; with a mesh the mean is measured instead).
+        # A NaN, from a flux limit that is NaN, is not "no galaxies"
+        if self.S_lim_mesh is None:
+            z = self.slice_redshifts()
+            rho_L = mean_intensity.luminosity_density(z, self.galaxy_selection["intensity"], self.lf,
+                                                      self.cosmo, self.flux_limit(z))  # erg/s/Mpc^3
+            if np.all(np.asarray(rho_L) == 0):
+                raise ValueError(f"galaxy_selection['intensity'] = '{self.galaxy_selection['intensity']}' has no "
+                                 "galaxies in the whole box with this flux limit, so the intensity map would "
+                                 "be empty: every galaxy is detected if the limit is below the flux of Lmin "
+                                 "in every slice, and none if it is above the flux of Lmax")
 
         # detection probability p(r) of a galaxy with flux r S_lim, used only
         # with a mesh (as in SIMPLE): the CSV table, sorted by r, and its
