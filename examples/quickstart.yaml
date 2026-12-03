@@ -33,8 +33,8 @@ cosmology: Planck18
 # & Hu (A_s at the pivot 0.05/Mpc, see docs/differences_from_simple.md);
 # this is a fitting formula, and we strongly recommend tables from CAMB or
 # CLASS instead. No
-# default: needed unless input_pk_filename and f_growth_filename (tables of
-# P(k) and f(k)) are given.
+# default: needed unless input_pk_filename (a table of P(k)) is given; the
+# computed f(k) does not depend on them.
 n_s: 0.9645
 lnAs: 3.094
 

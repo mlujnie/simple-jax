@@ -117,7 +117,7 @@ are the approximations here, see N_LF and N_Z for their accuracy. A function
 of z is called with one redshift at a time and must return a quantity, as
 SIMPLE's limit_ngal(z). A wrong or missing input raises a ValueError that
 names the key (simple_jax.inputs: required, in_unit, number, three); the
-bias is required, and n_s and lnAs unless both input files are given. A
+bias is required, and n_s and lnAs unless input_pk_filename is given. A
 string is read as an expression or a quantity
 without Python's eval (simple_jax.inputs.evaluate; SIMPLE uses eval). A key
 that is not known raises an error, a switch
@@ -292,12 +292,15 @@ class IntensityMock:
         if self.input_pk_filename is None or self.f_growth_filename is None:
             # an error now, not at the first mock, if they cannot be computed from this cosmology
             linear_power.check_cosmology(astropy_cosmo)
-            for key in ("n_s", "lnAs"):
-                if d.get(key) is None:
-                    raise ValueError(f"the input '{key}' is required to compute the linear P(k) and the growth "
-                                     "rate f(k) from the cosmology; give n_s and lnAs, or both "
-                                     "input_pk_filename and f_growth_filename")
-            self.n_s, self.lnAs = inputs.number("n_s", self.n_s), inputs.number("lnAs", self.lnAs)
+        for key in ("n_s", "lnAs"):
+            # needed for the linear P(k) only: the growth rate f(k), which is computed
+            # if f_growth_filename is not given, does not depend on them
+            # (linear_power.compute_pk_simple)
+            if d.get(key) is None and self.input_pk_filename is None:
+                raise ValueError(f"the input '{key}' is required to compute the linear P(k) from the "
+                                 "cosmology; give n_s and lnAs, or input_pk_filename")
+            if d.get(key) is not None:  # a number, also where it is not used
+                setattr(self, key, inputs.number(key, d[key]))
 
         # the box: z_mid, side lengths in Mpc/h (self.box as numbers, self.box_size as a
         # quantity, as in SIMPLE), cells, mask
@@ -1076,7 +1079,8 @@ class IntensityMock:
         rate table (k, f), aH in km/s/(Mpc/h), and (k, P, f) computed from the
         cosmology if input_pk_filename or f_growth_filename is not given
         (else None; LognormalIntensityMock.run_lognormal_simulation saves
-        them)."""
+        them). With input_pk_filename and without n_s or lnAs, the computed
+        P is NaN: only f(k) is used then, which needs neither."""
         pk_file, f_file = self.input_pk_filename, self.f_growth_filename
         computed = None
         if pk_file is None or f_file is None:

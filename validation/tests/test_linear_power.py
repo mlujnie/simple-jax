@@ -399,6 +399,25 @@ def test_massless_neutrino_limit():
     assert np.allclose(f, f0, rtol=0, atol=1e-9)  # 4.4e-10
 
 
+def test_growth_rate_needs_no_n_s_and_lnAs():
+    """f(k) of compute_pk_simple is the same array for any n_s and lnAs,
+    and for None, where P is returned as NaN: so an input P(k) table needs
+    no n_s and lnAs for the growth rate (IntensityMock asks for them only
+    without input_pk_filename). With and without massive neutrinos, where
+    f depends on k."""
+    for cosmo in (Planck18, Planck18.clone(m_nu=[0.1, 0.1, 0.1] * u.eV)):
+        k, P, f = lp.compute_pk_simple(cosmo, N_S, LN_AS, Z1)
+        k_2, P_2, f_2 = lp.compute_pk_simple(cosmo, 1.0, 3.0, Z1)
+        assert np.max(np.abs(P_2 / P - 1)) > 0.1  # P(k) does depend on them
+        np.testing.assert_array_equal(f_2, f)
+        for n_s, lnAs in [(None, None), (N_S, None), (None, LN_AS)]:
+            k_0, P_0, f_0 = lp.compute_pk_simple(cosmo, n_s, lnAs, Z1)
+            np.testing.assert_array_equal(k_0, k)
+            np.testing.assert_array_equal(f_0, f)
+            assert np.all(np.isnan(P_0))
+    assert np.ptp(f) > 0  # with the massive neutrinos f changes with k
+
+
 def test_save_tables(tmp_path):
     """The HDF5 file has one dataset per quantity with an astropy unit string, as SIMPLE's files
     (h as astropy's littleh, which astropy parses with astropy.cosmology.units enabled)."""
