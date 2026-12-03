@@ -38,11 +38,11 @@ is computed. The same seed gives the same model.
 
 With RSD the signal is the Kaiser (b + f mu^2 c)^2 P_lin with
 c = sinc(k_par Delta), Delta the cell size along the line of sight, on the
-velocity term (not in SIMPLE): the mocks of the built-in generator have this
+velocity term (in SIMPLE since ee72018): the mocks of the built-in generator have this
 factor, because every galaxy of a cell gets the cell's velocity and is
 painted on the same grid (simple_jax.pk_model.rsd_cell_factor,
-docs/rsd.md). rsd_cell_factor=False gives the Kaiser formula itself, as
-SIMPLE's model, e.g. for a catalog with its own velocities.
+docs/rsd.md). rsd_cell_factor=False gives the Kaiser formula itself, e.g.
+for a catalog with its own velocities.
 
 With lognormal_P (real space only; not in SIMPLE), the signal uses the power
 spectrum P_LN that the lognormal generator gives on its grid in place of
