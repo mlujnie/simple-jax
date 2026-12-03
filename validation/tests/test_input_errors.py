@@ -148,11 +148,14 @@ WRONG = [
                                   "do_angular_smooth)"),
     ({"run_pk": {"sky_subtracted_intensity": True}}, "the input 'footprint_radius' is required (the radius of the "
                                                      "footprint, for a sky-subtracted tracer)"),
-    ({"n_s": DROP}, "the input 'n_s' is required to compute the linear P(k) and the growth rate f(k) from the "
-                    "cosmology; give n_s and lnAs, or both input_pk_filename and f_growth_filename"),
+    ({"n_s": DROP}, "the input 'n_s' is required to compute the linear P(k) from the cosmology; give n_s and "
+                    "lnAs, or input_pk_filename"),
     ({"lnAs": DROP, "RSD": True}, "the input 'lnAs' is required to compute"),
-    ({"n_s": DROP, "input_pk_filename": os.path.join(VALIDATION_DIR, "inputs", "example_pk.dat")},
-     "the input 'n_s' is required to compute"),  # the audit's case 14b: f(k) is still computed
+    # without an input P(k), an input f(k) does not replace them
+    ({"lnAs": DROP, "f_growth_filename": os.path.join(VALIDATION_DIR, "inputs", "example_fnu.txt")},
+     "the input 'lnAs' is required to compute"),
+    ({"n_s": "a", "input_pk_filename": os.path.join(VALIDATION_DIR, "inputs", "example_pk.dat")},
+     "n_s = 'a' is neither"),  # checked also where it is not used
 ]
 
 
@@ -330,3 +333,34 @@ def test_accepted():
              "f_growth_filename": os.path.join(VALIDATION_DIR, "inputs", "example_fnu.txt")}
     mock = make(n_s=DROP, lnAs=DROP, **files)  # nothing is computed from the cosmology
     assert mock.n_s is None and mock.lnAs is None
+
+
+def test_input_pk_needs_no_n_s_and_lnAs():
+    """With input_pk_filename, n_s and lnAs are not needed, also when the
+    growth rate f(k) is computed (no f_growth_filename): f(k) does not
+    depend on them. The generator's inputs are then the file's P(k) and the
+    f(k) that the mock with n_s and lnAs computes (the same array), in the
+    mock and in the model with RSD. Before (simple-jax 1148380), the mock
+    raised "the input 'n_s' is required"."""
+    from simple_jax.model import Power_Spectrum_Model
+    pk_file = os.path.join(VALIDATION_DIR, "inputs", "example_pk.dat")
+    for dropped in ({"n_s": DROP, "lnAs": DROP}, {"n_s": DROP}, {"lnAs": DROP}):
+        without = make(input_pk_filename=pk_file, RSD=True, **dropped)
+        assert without.n_s is None or without.lnAs is None
+        with_them = make(input_pk_filename=pk_file, RSD=True)
+        (k, P), (k_f, f), aH, computed = without.generator_inputs()
+        (k_w, P_w), (k_fw, f_w), aH_w, computed_w = with_them.generator_inputs()
+        np.testing.assert_array_equal(P, np.loadtxt(pk_file, unpack=True)[1])  # the file's P(k)
+        np.testing.assert_array_equal(P, P_w)
+        np.testing.assert_array_equal(k_f, k_fw)
+        np.testing.assert_array_equal(f, f_w)  # f(k) is the same without n_s and lnAs
+        assert np.all(np.isfinite(f)) and aH == aH_w
+        # the computed P(k), which nothing uses, is NaN without them (and a table with them)
+        assert np.all(np.isnan(computed[1])) and np.all(np.isfinite(computed_w[1]))
+        np.testing.assert_array_equal(computed[2], f)
+        # the model with RSD, which needs f(k), is made too, with the same f(k)
+        model, model_w = (Power_Spectrum_Model(inputs(input_pk_filename=pk_file, RSD=True, **changes))
+                          for changes in (dropped, {}))
+        k_test = np.array([0.01, 0.1, 1.0])
+        np.testing.assert_array_equal(model.f_growth(k_test), model_w.f_growth(k_test))
+        np.testing.assert_array_equal(model.Plin(k_test), model_w.Plin(k_test))

@@ -809,7 +809,14 @@ is made, where SIMPLE calls them where it needs them:
   negative bias gives the mock of the positive one, which the model with
   RSD does not describe, see [Conventions](conventions.md), section 4;
   SIMPLE accepts both, by reading `simple/simple.py` 25add5b, not run), and `n_s` and `lnAs` are required unless
-  both `input_pk_filename` and `f_growth_filename` are given. Before, the
+  `input_pk_filename` is given: they are needed for the linear P(k) only,
+  not for the growth rate f(k), which is computed from the cosmology when
+  `f_growth_filename` is not given (`linear_power.compute_pk_simple`; up to
+  simple-jax 1148380 they were required unless both files were given).
+  With an input P(k) and a computed f(k),
+  `LognormalIntensityMock.run_lognormal_simulation` saves the computed
+  tables as before; their P is NaN if `n_s` or `lnAs` is not given.
+  Before, the
   mock was made and the first draw failed (a `TypeError`; an `IndexError`
   for `bias: 0`). SIMPLE requires `RSD`, `bias`, `n_s` and `lnAs` always.
 * **`N_mesh`** must be three whole numbers above 0, and `nkbin` a whole

@@ -317,16 +317,27 @@ def compute_pk_simple(cosmo, n_s, lnAs, z, k=K_TABLE):
     and the redshift z (the arguments SIMPLE has, simple.py,
     run_lognormal_simulation). From the cosmology: Om0 plus the massive
     neutrinos, Ode0, Ob0, h, the constant w (check_cosmology), the summed
-    mass and the number of the massive neutrino species, and Tcmb0."""
+    mass and the number of the massive neutrino species, and Tcmb0.
+
+    n_s or lnAs None: only f(k) is wanted (an input P(k) is given as a
+    table, without the growth rate), and P is returned as NaN. f(k) does not
+    need them: compute_pk makes f from the growth (dlng), the neutrino
+    fraction and k, and n_s and A_s enter only its last line, P = A_s ...
+    (k / k0)^(n_s - 1) ...; test_linear_power.py checks that f is the same
+    array for two pairs of n_s and lnAs."""
     check_cosmology(cosmo)
+    only_f = n_s is None or lnAs is None
+    if only_f:
+        n_s, lnAs = 1.0, 0.0  # any numbers: P is not returned
     # the mass of each neutrino species; astropy has m_nu = None for a cosmology
     # without neutrino species (Neff < 1), which has no massive neutrinos
     m_nu = np.zeros(1) if cosmo.m_nu is None else cosmo.m_nu.to_value("eV")
     mnu, n_nu = float(np.sum(m_nu)), int(np.sum(m_nu > 0))
     # astropy's Om0 is the matter without the neutrinos; the formulae want them included
     om0 = cosmo.Om0 + mnu / EV_NU / cosmo.h**2
-    return compute_pk(om0, cosmo.Ode0, cosmo.Ob0, cosmo.h, float(cosmo.w(z)), n_s, np.exp(lnAs) * 1e-10,
-                      mnu, z, k, n_nu=n_nu, T_cmb=cosmo.Tcmb0.to_value("K"))
+    k, P, f = compute_pk(om0, cosmo.Ode0, cosmo.Ob0, cosmo.h, float(cosmo.w(z)), n_s, np.exp(lnAs) * 1e-10,
+                         mnu, z, k, n_nu=n_nu, T_cmb=cosmo.Tcmb0.to_value("K"))
+    return k, (np.full_like(P, np.nan) if only_f else P), f
 
 
 def save_tables(filename, k, P, f, **attrs):
