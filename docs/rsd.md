@@ -11,8 +11,10 @@ depends on the cell size Δ of the mesh along the line of sight:
 `simple_jax.pk_model.rsd_cell_factor`). This page derives the factor, says
 what it leaves out, and shows how far mocks and model agree. The original
 SIMPLE with `lognormal_galaxies` builds its mocks in the same way and has
-the same effect; its model has the Kaiser formula without the factor
-(found by the pre-publication audit of simple-jax c48cfd5, finding W2).
+the same effect (found by the pre-publication audit of simple-jax c48cfd5,
+finding W2); its model had the Kaiser formula without the factor up to
+SIMPLE 25add5b and has the same factor, on by default, since SIMPLE ee72018
+(SIMPLE pull request #28).
 
 Short version for users:
 

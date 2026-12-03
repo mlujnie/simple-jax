@@ -625,8 +625,9 @@ P_LN of the generator in place of b² P_lin, in real space only; see its docstri
 in `simple_jax/model.py`) and `rsd_cell_factor` (default True: with `RSD` the
 velocity term f μ² of the Kaiser formula is multiplied by sinc(k_par Δ), Δ the
 cell size along the line of sight, as in the mocks of the built-in generator;
-False gives the Kaiser formula itself, as SIMPLE's model, e.g. for a catalog
-with its own velocities; see [Redshift space](rsd.md)).
+False gives the Kaiser formula itself, e.g. for a catalog with its own
+velocities; SIMPLE's model has the same argument since SIMPLE ee72018; see
+[Redshift space](rsd.md)).
 
 ## Where simple-jax reads the inputs differently from SIMPLE
 
