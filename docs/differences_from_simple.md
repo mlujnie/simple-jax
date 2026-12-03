@@ -67,8 +67,11 @@ re-opened for this page.
   again: its 64-bit Philox draws are others, so every float64 uniform is
   another number (see "Random number generator" below);
   `jax.random.poisson` keeps other samples for means of 10 or more; and
-  `jax.random.normal` changes in its last bits, by at most 2.1e-5 in a
-  float32 draw of 64³ numbers (JAX's change log, 0.12.1, for the last two;
+  a float32 `jax.random.normal`, the only kind simple-jax draws, changes
+  slightly, by at most 2.1e-5 in a draw of 64³ numbers (a float64 normal
+  with a Philox key is another number altogether)
+  (JAX's change log, 0.12.1, for the Poisson and the float32 normal
+  change; the 64-bit Philox change is not in it;
   all three measured with jax 0.12.0.1 and 0.12.1 on an x86-64 CPU, project
   files `pr-checks/simple-jax-quickstart-jax-0.12.1/`). The fast tests pass
   with both versions).
@@ -90,7 +93,7 @@ re-opened for this page.
   up to jax 0.12.0.1 of the first two, w0 and w1, with the other two
   dropped; since jax 0.12.1 of w0 XOR w1 as its upper and w2 XOR w3 as its
   lower 32 bits; key(seed) is the first two words of the block with key
-  0 at counter (0, 0, seed_hi, seed_lo); fold_in(K, d) is the first two
+  0 at counter (seed_hi, seed_lo, 0, 0); fold_in(K, d) is the first two
   words of the block with key K at counter (0, 0, 0, d). That a fixed
   function of the blocks keeps their quality is an inference. Only the
   statistical tests here and weaker checks of 200 seeds × 7 stages

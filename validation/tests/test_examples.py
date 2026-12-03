@@ -10,9 +10,10 @@
   YAML file, exactly the same results for every seed (every key, bit for
   bit). The two scripts themselves differ only in the luminosity function,
   a Python function in one and a 1001-row table of it in the other. The
-  table's integral is 4.2e-6 lower, which takes the expected number of
-  galaxies N_gal, rounded down to an integer, from 236685 to 236684, and
-  the mean intensity down by 5.0e-6: both must agree to 1e-5. The Poisson
+  table's integral is 1.7e-6 lower, which takes the expected number of
+  galaxies from 236685.126 to 236684.730 and so N_gal, which is rounded
+  down to an integer, from 236685 to 236684 (4.2e-6 lower); the mean
+  intensity is 5.0e-6 lower: both must agree to 1e-5. The Poisson
   counts (lognormal_catalog.poisson_inversion) use the same uniform number
   per cell in both, with means lower by the factor 236684/236685 with the
   table, so no cell gets more galaxies with the table, and the cells that
@@ -29,7 +30,7 @@
   (seed 4 at simple-jax c1c6930 with JAX 0.12.0.1: up to 8.8 %; project
   files docs-outputs/pr99-review/per_bin_out.txt). Before, the test
   compared the P0 on the seeds with the same count and needed two such
-  seeds of the four, which 15 of the 24 groups of four in the seeds 1-48
+  seeds of the four, which 14 of the 24 groups of four in the seeds 1-48
   above have: it failed when
   JAX 0.12.1 changed the random numbers of every seed (its 64-bit Philox
   draws, see docs/differences_from_simple.md, section 1). The scripts and
