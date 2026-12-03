@@ -240,7 +240,10 @@ def table_of_z(filename, column):
     table = Table.read(filename, format="ascii.ecsv")
     order = np.argsort(table["redshift"])
     z_table, values = table["redshift"].data[order], table[column].quantity[order]
+    # each row, also those outside the box's redshifts: the redshifts, and the values
+    # (sigma_noise or limit_ngal), must be 0 or more and finite
     inputs.not_negative(column, filename, z_table, "a table with redshifts")
+    inputs.not_negative(column, filename, values.value, f"a table with values of {column}")
     return lambda z: np.interp(z, z_table, values.value) * values.unit
 
 def read_only(value):
@@ -403,6 +406,8 @@ class IntensityMock:
         # Lmin = 0 has no logarithm, for the table of log L (a negative one gave a table of NaN)
         inputs.above_zero("Lmin", self.Lmin, Lmin, "a luminosity")
         self.Lmin, self.Lmax = u.Quantity(self.Lmin), u.Quantity(self.Lmax)
+        if np.isnan(Lmax):  # the message below would start with Lmin
+            raise ValueError(f"Lmax = {inputs.shown(self.Lmax)} must be a luminosity above Lmin (and not NaN)")
         if not Lmin < Lmax:
             raise ValueError(f"Lmin = {self.Lmin:.6g} must be below Lmax = {self.Lmax:.6g}")
         table = inputs.required(d, "luminosity_function")
@@ -556,8 +561,8 @@ class IntensityMock:
         elif isinstance(sigma, str):
             sigma = table_of_z(sigma, "sigma_noise")
         if callable(sigma):
-            sigma = np.broadcast_to(values_of_z(sigma, self.slice_redshifts(), self.unit, "sigma_noise", infinite=False)[:, None, None],
-                                    self.N_mesh)
+            sigma = values_of_z(sigma, self.slice_redshifts(), self.unit, "sigma_noise", infinite=False)
+            sigma = np.broadcast_to(sigma[:, None, None], self.N_mesh)
         elif sigma is not None:
             given = sigma
             sigma = inputs.in_unit("sigma_noise", sigma, self.unit, "an intensity (the map's dimension)",

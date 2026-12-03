@@ -14,9 +14,11 @@ with 32^3 cells, a Schechter luminosity function. No mock is drawn.
 
 * test_out_of_range: each value raises a ValueError when the mock is made,
   whose message starts as given.
-* test_message: two messages in full (one value; a mesh, which is counted).
-* test_tables: the values in files (ECSV tables of z, the CSV tables of the
-  luminosity function and of the selection function).
+* test_message: three messages (one value and a mesh, which is counted, in
+  full; a function of z by its end and its redshift).
+* test_tables: the values in files (each row of an ECSV table of z, also
+  outside the box's redshifts, and of the CSV tables of the luminosity
+  function and of the selection function).
 * test_model_masks: the masks of Power_Spectrum_Model.
 * test_accepted: the ends of the ranges that have a meaning keep working:
   min_flux 0 (every galaxy is detected) and infinity (none), sigma_noise 0,
@@ -119,7 +121,11 @@ def test_message():
                                 "values are not")
     with pytest.raises(ValueError) as error:  # the function's value and its redshift
         make(min_flux=lambda z: -3e-17 * FLUX)
-    assert str(error.value).endswith(") of 0 or more (and not NaN)") and "it returned this at z = 1.9" in str(error.value)
+    assert str(error.value).endswith(") of 0 or more (and not NaN)")
+    assert "it returned this at z = 1.9" in str(error.value)
+    with pytest.raises(ValueError) as error:  # not the message that Lmin is not below Lmax
+        make(Lmax=nan * u.erg / u.s)
+    assert str(error.value) == "Lmax = <Quantity nan erg / s> must be a luminosity above Lmin (and not NaN)"
 
 
 def test_tables(tmp_path):
@@ -141,11 +147,22 @@ def test_tables(tmp_path):
     name = ecsv("min_flux", [3e-17, 3e-17, 3e-17] * FLUX, z=(1.5, nan, 2.5))
     with pytest.raises(ValueError, match="min_flux = '.*' must be a table with redshifts of 0 or more"):
         make(min_flux=name)
-    for v in (-1.0, nan, inf):  # sigma(z) is the table interpolated to the slices' redshifts
-        name = ecsv("sigma_noise", [v, v, v] * I_LAMBDA)
-        with pytest.raises(ValueError, match="sigma_noise = .* must be a function of z that returns a quantity "
-                                             r"\(it returned this at z = .*\) of 0 or more"):
-            make(sigma_noise=name)
+    # each row of a sigma_noise or limit_ngal table, also where the interpolation to the box's redshifts
+    # (1.9 to 2.1) stays in range: a row at z = 5, and a negative row at z = 2.5 next to 9e-22 at z = 1.5
+    for v in (-1.0, nan, inf):
+        for values, z in [([v, v, v], (1.5, 2.0, 2.5)), ([2e-22, 2e-22, v], (1.5, 2.5, 5.0))]:
+            name = ecsv("sigma_noise", values * I_LAMBDA, z)
+            with pytest.raises(ValueError, match="sigma_noise = '.*' must be a table with values of sigma_noise "
+                                                 r"of 0 or more \(and not NaN or infinite\); . of its 3"):
+                make(sigma_noise=name)
+        name = ecsv("limit_ngal", [1e-4, 1e-4, v] * u.Mpc**-3, (1.5, 2.5, 5.0))
+        with pytest.raises(ValueError, match="limit_ngal = '.*' must be a table with values of limit_ngal of 0"):
+            make(min_flux=DROP, limit_ngal=name)
+    name = ecsv("sigma_noise", [9e-22, 2e-22, -1e-22] * I_LAMBDA)
+    with pytest.raises(ValueError, match="sigma_noise = '.*' must be a table with values of sigma_noise of 0"):
+        make(sigma_noise=name)
+    make(sigma_noise=ecsv("sigma_noise", [9e-22, 0, 1e-22] * I_LAMBDA))  # 0 in a row is allowed
+    make(min_flux=DROP, limit_ngal=ecsv("limit_ngal", [1e-4, 1e-4, 0] * u.Mpc**-3))
     name = ecsv("sigma_noise", [2e-22, 2e-22, 2e-22] * I_LAMBDA, z=(1.5, -2.0, 2.5))
     with pytest.raises(ValueError, match="sigma_noise = '.*' must be a table with redshifts of 0 or more"):
         make(sigma_noise=name)
@@ -194,3 +211,5 @@ def test_accepted():
     from simple_jax.mock import IntensityMock
     with pytest.warns(FutureWarning, match="dk is deprecated"):  # make() turns a warning into an error
         assert IntensityMock(inputs(nkbin=DROP, dk=0.2)).nkbin == 2  # floor(0.7 / 0.2) - 1
+    with pytest.warns(FutureWarning, match="dk is deprecated"):
+        assert IntensityMock(inputs(nkbin=DROP, dk=0.35)).nkbin == 1  # one bin is enough
