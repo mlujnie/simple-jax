@@ -216,7 +216,9 @@ class LognormalIntensityMock:
         Without input_pk_filename or f_growth_filename, P(k) and f(k) are
         computed from the cosmology with n_s and lnAs (simple_jax.linear_power;
         A_s at 0.05/Mpc, not SIMPLE's 0.002/Mpc) and saved to
-        out_dir/inputs/<outfile_prefix>_pk.h5.
+        out_dir/inputs/<outfile_prefix>_pk.h5. With input_pk_filename, only
+        the computed f(k) is used, and the saved P is NaN if n_s or lnAs is
+        not given.
 
         As lognormal_galaxies does for SIMPLE, it writes the generator's tables
         to out_dir/inputs/ (<outfile_prefix>_Rh_xi.h5, _pkG.h5 and _mpkG.h5;
