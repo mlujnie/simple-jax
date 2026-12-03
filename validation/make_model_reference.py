@@ -24,12 +24,17 @@ multipoles, since SIMPLE's window convolution is float32
 The model is linear in the input P(k), Pm_kspec = b^2 P_lin(k), or with RSD
 (setup rsd_full) the Kaiser (b + f(k) mu^2)^2 P_lin(k), so the noise is the
 model with Pm_kspec = 0, and the signal is the full model minus the noise.
+SIMPLE from ee72018 on multiplies f mu^2 by sinc(k_par Delta) by default
+(rsd_cell_factor); it is switched off here, so that the reference is the
+Kaiser formula itself for every SIMPLE (the JAX tests compare with
+rsd_cell_factor=False; tests/test_rsd_model.py tests the factor).
 
 References are only remade on purpose: an existing file is kept unless
 --overwrite is given, and each remake gets a line in references/CHANGELOG.md.
 """
 import argparse
 import datetime
+import inspect
 import os
 import tempfile
 
@@ -91,8 +96,13 @@ def get_models(config, tmp_dir, noise_only=False):
         f_file = os.path.join(tmp_dir, "fnu.txt")
         np.savetxt(f_file, [[1e-5, 1.0], [10.0, 1.0]])
     out_filename = os.path.join(tmp_dir, f"model_{noise_only}.h5")
+    # the Kaiser formula itself: SIMPLE from ee72018 on has rsd_cell_factor
+    # (default True), older ones do not know the argument
+    kwargs = {}
+    if "rsd_cell_factor" in inspect.signature(Power_Spectrum_Model.__init__).parameters:
+        kwargs["rsd_cell_factor"] = False
     model = Power_Spectrum_Model(dict(config, out_dir=tmp_dir + "/", f_growth_filename=f_file),
-                                 do_model_shot_noise=False, out_filename=out_filename)
+                                 do_model_shot_noise=False, out_filename=out_filename, **kwargs)
     model.get_kspec()
     if model.sigma_noise is None:
         model.sigma_noise = 0 * model.mean_intensity  # no pixel noise; None is not accepted

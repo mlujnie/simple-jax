@@ -1354,8 +1354,10 @@ these ways:
   (`test_signal_matches_jax_model`, `test_noise_matches_jax_model`).
 * **`rsd_cell_factor`.** A new constructor argument (default True). With
   RSD the signal is (b + f μ² sinc(k_par Δ))² P_lin, Δ the cell size along
-  the line of sight; SIMPLE's model has the Kaiser formula
-  (b + f μ²)² P_lin, which `rsd_cell_factor=False` gives. The mocks of both
+  the line of sight. SIMPLE has the same argument with the same default
+  since its pull request #28 (SIMPLE ee72018); before it, and so at the
+  a064a48 that this page compares with, SIMPLE's model had the Kaiser formula
+  (b + f μ²)² P_lin, which `rsd_cell_factor=False` gives in both codes. The mocks of both
   codes have the factor in the part that is linear in the galaxies' shifts, because
   every galaxy of a cell gets the cell's velocity and is painted in the
   nearest cell of the same grid (found by the pre-publication audit of
@@ -1367,9 +1369,8 @@ these ways:
   mocks to 10 % above k ≈ 0.18 h/Mpc. The derivation, what the factor
   leaves out, and mocks against both forms for cells of 8, 4 and 2 Mpc/h:
   [Redshift space](rsd.md). The stored model reference of the RSD setup
-  (`pk_model_rsd_full.h5`, SIMPLE's model) is compared with
-  `rsd_cell_factor=False`. The same change is proposed for SIMPLE's model
-  (SIMPLE pull request, link in simple-jax's pull request of this change).
+  (`pk_model_rsd_full.h5`, the model of SIMPLE a064a48) is compared with
+  `rsd_cell_factor=False`.
 * **`lognormal_P`.** A new constructor argument (default False, SIMPLE's
   model). With `lognormal_P=True` the signal uses P_LN, the power spectrum
   that the lognormal generator gives on its grid, in place of b² P_lin

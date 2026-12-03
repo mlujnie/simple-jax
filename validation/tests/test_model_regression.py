@@ -10,8 +10,9 @@ config 3 with top-hat spectral smoothing, the sky-subtracted intensity and
 cross, and all galaxies in the galaxy map but detected ones in the intensity,
 realspace_probabilistic (min_flux a 3D mesh, with a detection probability)
 and rsd_full (config 3 with RSD: the Kaiser P_m with the config's f(k)).
-SIMPLE's RSD signal is the Kaiser formula itself, so the JAX model is
-compared with the reference rsd_full with rsd_cell_factor=False, without
+The RSD signal of SIMPLE a064a48, which made the reference rsd_full, is the
+Kaiser formula itself (SIMPLE has the factor since ee72018), so the JAX model
+is compared with the reference rsd_full with rsd_cell_factor=False, without
 the factor sinc(k_par Delta) that it puts on the velocity term by default
 (tests/test_rsd_model.py tests that factor against mocks).
 Nothing is random but one noise term of sky_subtracted_tophat (see below),
@@ -345,8 +346,8 @@ def test_model_class_matches_reference(setup, tmp_path):
 
     stored, _ = load_model_reference(setup)
     out_filename = str(tmp_path / "model.h5")
-    # rsd_cell_factor=False: the stored models are SIMPLE's, whose RSD signal
-    # (setup rsd_full) is the Kaiser formula without sinc(k_par Delta)
+    # rsd_cell_factor=False: the stored model of the RSD setup (rsd_full) is that of
+    # SIMPLE a064a48, whose RSD signal is the Kaiser formula without sinc(k_par Delta)
     Power_Spectrum_Model(model_config(setup), out_filename=out_filename,
                          rsd_cell_factor=False).get_models()
     with h5py.File(out_filename, "r") as f:
