@@ -78,7 +78,7 @@ def luminosity_density(selection, **change):
     """rho_L (erg/s/Mpc^3) of `selection` in each slice, which the expected
     mean intensity is proportional to, from the settings of the mock of
     config(**change): simple_jax.mean_intensity.luminosity_density as
-    IntensityMock.means calls it."""
+    IntensityMock.I_mean calls it."""
     from simple_jax import mean_intensity
     mock = make_mock(**change)
     z = mock.slice_redshifts()
