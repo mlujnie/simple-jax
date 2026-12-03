@@ -433,3 +433,21 @@ def above_zero(key, value, numbers, what):
     (a division by the box size, a unit of scale 0, a number of cells)."""
     if not np.all(np.isfinite(numbers) & (np.asarray(numbers) > 0)):
         raise ValueError(f"{key} = {shown(value)} must be {what} above 0 (and not NaN or infinite)")
+
+
+def not_negative(key, value, numbers, what, infinite=False):
+    """Raise a ValueError that names the key unless all `numbers` (the
+    value in its unit) are 0 or more and not NaN, and finite unless
+    `infinite` (a flux limit of infinity is a limit above every galaxy).
+    For the keys whose negative value or NaN gave a mock without an error
+    (a negative noise sigma or smoothing length acted as the positive one,
+    a NaN went into the maps). For an array (a mesh, a table) the message
+    counts the values that are not."""
+    numbers = np.asarray(numbers, dtype=float)
+    good = numbers >= 0  # False for NaN
+    if not infinite:
+        good = good & np.isfinite(numbers)
+    if not np.all(good):
+        count = f"; {np.sum(~good)} of its {numbers.size} values are not" if numbers.size > 1 else ""
+        limits = "not NaN" if infinite else "not NaN or infinite"
+        raise ValueError(f"{key} = {shown(value)} must be {what} of 0 or more (and {limits}){count}")

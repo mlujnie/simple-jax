@@ -826,6 +826,25 @@ is made, where SIMPLE calls them where it needs them:
   without the line `KeyError: 'nu_restframe'`, and `N_mesh` with two
   entries a `TypeError` about shapes (audit of c48cfd5, finding M13).
   What SIMPLE raises in these cases was not run.
+* **Values out of range raise.** A negative, NaN or infinite
+  `lambda_restframe`, `nu_restframe`, `sigma_noise`, `dlambda`, `dnu`,
+  `sigma_beam` or `footprint_radius`, a negative or NaN `min_flux`, an
+  `Lmin` that is not above 0, a NaN, infinite or negative entry of
+  `obs_mask`, a luminosity function with a negative, NaN or infinite dn/dL
+  or an L that is not above 0, a `selection_function` with a probability
+  outside 0 to 1, a negative `kmin`, an infinite `kmax` and a `dk` that is
+  not above 0 or leaves no bin raise a `ValueError` that names the key
+  when the mock is made (`simple_jax.inputs`: `above_zero`,
+  `not_negative`; the full list of ranges is in [Inputs](inputs.md),
+  "Ranges"). The same holds for each entry of a mesh, each row of a table
+  and each value a function of z returns. Before (up to simple-jax
+  1148380), the mock was made: a negative noise sigma or smoothing length
+  acted as the positive one, a NaN went into the maps, and the rows of a
+  luminosity function with a negative or NaN dn/dL were left out without
+  a word. The values at the ends that have a meaning are kept: 0 for
+  `min_flux`, `sigma_noise`, the smoothing lengths, `kmin` and mask
+  entries, and infinity for `min_flux`. SIMPLE 25add5b has no such checks
+  (by reading `simple/simple.py`; not run).
 * **`bias`, `n_s` and `lnAs`** are checked when the mock is made: `bias`
   is required and must be above 0 (0 gives no clustering to draw; a
   negative bias gives the mock of the positive one, which the model with
