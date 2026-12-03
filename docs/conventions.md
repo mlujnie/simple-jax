@@ -52,8 +52,9 @@ from 0.04 to 1.0 h/Mpc. No theory P(k) enters: the numbers are differences
 between mocks. Below k = 0.4 h/Mpc the two options change the mean P0 of
 the galaxies by at most 0.12 %, of the cross power by 0.34 % and of the
 intensity by 0.44 %, and the mean P2 by at most 0.44 %, 1.2 % and 2.1 %.
-The first option lowers them and the second raises them. In every bin and
-tracer the change is at most 0.19 of the scatter of one mock.
+There the first option lowers them and the second raises them. In every bin
+of the three (galaxies, cross power, intensity) the change of P0 and of P2
+is at most 0.19 of the scatter of one mock.
 (The script and its output are not in the repository; they are with the
 report of fix plan PR 5c.)
 
