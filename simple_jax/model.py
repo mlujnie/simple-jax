@@ -192,6 +192,18 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         c = jnp.zeros(len(z)) if both is None else self.mean_intensity_per_slice(both) / I_mean / n_bar
         return I / I_mean, P_shot, c, n_bar, I_mean
 
+    def refuse_empty_slices(self, tracer, n_bar):
+        """Raises a ValueError for a tracer with the galaxy map if its
+        selection has no galaxies in some slice (n_bar = 0 there). The galaxy
+        map's model divides by n_bar of each slice (its Poisson noise and the
+        cross noise); the mock sets delta = 0 in a slice without galaxies,
+        which this model does not describe."""
+        empty = int(np.sum(np.asarray(n_bar) == 0))
+        if empty and tracer in ("n_gal", "cross", "sky_subtracted_cross"):
+            raise ValueError(f"galaxy_selection['n_gal'] = '{self.galaxy_selection['n_gal']}' has no galaxies in "
+                             f"{empty} of the {self.N_mesh[0]} slices with this flux limit (n_bar = 0): the model "
+                             "does not describe a galaxy map with empty slices")
+
     def tracer_model(self, tracer, I_over_mean, P_shot_I, c, n_bar, I_mean):
         """The model of `tracer` on the rfft half grid, as its signal and its
         noise (the model is their sum, in (Mpc/h)^3), and its P_shot and
@@ -334,6 +346,7 @@ class Power_Spectrum_Model(LognormalIntensityMock):
             raise ValueError("Tracer must be intensity, n_gal, cross, sky_subtracted_intensity "
                              "or sky_subtracted_cross.")
         inputs = self.slice_inputs()
+        self.refuse_empty_slices(tracer, inputs[3])
         signal, noise, P_shot, S_bar = self.tracer_model(tracer, *inputs)
         model = signal + noise
         k, mu, w = power_spectrum.k_grid(self.N_mesh, self.box)
@@ -382,7 +395,9 @@ class Power_Spectrum_Model(LognormalIntensityMock):
                           "sky_subtracted_cross"]:
             raise ValueError("Tracer must be intensity, n_gal, cross, sky_subtracted_intensity "
                              "or sky_subtracted_cross.")
-        _, noise, P_shot, S_bar = self.tracer_model(tracer, *self.slice_inputs())
+        inputs = self.slice_inputs()
+        self.refuse_empty_slices(tracer, inputs[3])
+        _, noise, P_shot, S_bar = self.tracer_model(tracer, *inputs)
         k, mu, w = power_spectrum.k_grid(self.N_mesh, self.box)
         mean_k, P0, P2, _ = [np.asarray(x) for x in power_spectrum.bin_multipoles(
             noise, k, mu, w, self.kmin, self.kmax, self.nkbin)]

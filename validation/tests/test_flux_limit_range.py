@@ -67,6 +67,24 @@ def expected_means(**change):
     return float(I_mean), np.asarray(n_bar)
 
 
+def expected_n_bar(selection, **change):
+    """expected_means' n_bar for the galaxy map of `selection`, with all
+    galaxies in the intensity map (a mock whose intensity map has no
+    galaxies is refused, see test_galaxy_selection_input.py)."""
+    return expected_means(galaxy_selection={"intensity": "all", "n_gal": selection}, **change)[1]
+
+
+def luminosity_density(selection, **change):
+    """rho_L (erg/s/Mpc^3) of `selection` in each slice, which the expected
+    mean intensity is proportional to, from the settings of the mock of
+    config(**change): simple_jax.mean_intensity.luminosity_density as
+    IntensityMock.I_mean calls it."""
+    from simple_jax import mean_intensity
+    mock = make_mock(**change)
+    z = mock.slice_redshifts()
+    return np.asarray(mean_intensity.luminosity_density(z, selection, mock.lf, mock.cosmo, mock.flux_limit(z)))
+
+
 @pytest.mark.parametrize("min_flux", [1e-18, 1e-19])
 def test_limit_below_Lmin_detects_all(min_flux):
     """A flux limit below the flux of Lmin (6.59e-18 erg/s/cm^2): the expected
@@ -83,9 +101,10 @@ def test_limit_below_Lmin_detects_all(min_flux):
     I_det, n_det = expected_means(min_flux=min_flux * FLUX, galaxy_selection=both("detected"))
     np.testing.assert_allclose(n_det, n_all, rtol=1e-5)
     np.testing.assert_allclose(I_det, I_all, rtol=1e-12)
-    # undetected: none
-    I_undet, n_undet = expected_means(min_flux=min_flux * FLUX, galaxy_selection=both("undetected"))
-    assert I_undet == 0 and np.all(n_undet == 0)
+    # undetected: none, so n_bar and the luminosity density are exactly 0 (the
+    # mock with the undetected galaxies in the intensity map is refused)
+    assert np.all(expected_n_bar("undetected", min_flux=min_flux * FLUX) == 0)
+    assert np.all(luminosity_density("undetected", min_flux=min_flux * FLUX) == 0)
 
 
 def test_limit_above_Lmax_detects_none():
@@ -95,8 +114,8 @@ def test_limit_above_Lmax_detects_none():
     negative (-4.7e-33 erg/s/cm^2/Angstrom/arcsec^2 and -1.7e-15 Mpc^-3)."""
     Lmax, limit = 1e44 * u.erg / u.s, 1e-14 * FLUX
     I_all, n_all = expected_means(Lmax=Lmax, galaxy_selection=both("all"))
-    I_det, n_det = expected_means(Lmax=Lmax, min_flux=limit, galaxy_selection=both("detected"))
-    assert I_det == 0 and np.all(n_det == 0)
+    assert np.all(expected_n_bar("detected", Lmax=Lmax, min_flux=limit) == 0)
+    assert np.all(luminosity_density("detected", Lmax=Lmax, min_flux=limit) == 0)
     I_undet, n_undet = expected_means(Lmax=Lmax, min_flux=limit, galaxy_selection=both("undetected"))
     np.testing.assert_allclose(n_undet, n_all, rtol=1e-5)  # 10^4 against 10^5 luminosities: 1.8e-7 here
     np.testing.assert_allclose(I_undet, I_all, rtol=1e-12)
@@ -113,7 +132,8 @@ def test_number_and_mesh_agree(min_flux, selection):
     Before the fix only the mesh clipped L_lim, and for the limit below the
     flux of Lmin the two differed by 37 times n_bar of all galaxies; the
     other two limits passed before the fix too."""
-    change = {"Lmax": 1e44 * u.erg / u.s, "galaxy_selection": both(selection)}
+    # all galaxies in the intensity map: one without galaxies is refused
+    change = {"Lmax": 1e44 * u.erg / u.s, "galaxy_selection": {"intensity": "all", "n_gal": selection}}
     n_all = expected_means(Lmax=change["Lmax"], galaxy_selection=both("all"))[1]
     n_number = expected_means(min_flux=min_flux * FLUX, **change)[1]
     mesh_mock = make_mock(min_flux=np.full((32, 32, 32), min_flux) * FLUX, **change)

@@ -366,11 +366,13 @@ every galaxy is detected.
   raises a `ValueError`: anything but a dictionary (such as the text
   `all`; the same holds for `run_pk`); a value other than `all`, `detected` or
   `undetected` (such as `detect`); a missing `intensity` or `n_gal` entry;
-  and `undetected` for either map without a flux limit (neither `min_flux`
-  nor `limit_ngal`), since every galaxy is then detected and the map would
-  be empty. An input without `galaxy_selection` at all raises a
-  `ValueError` that says it is required. SIMPLE raises for an unknown value when it paints
-  the map, and makes the empty map without an error.
+  `undetected` for either map without a flux limit (neither `min_flux` nor
+  `limit_ngal`), since every galaxy is then detected and the map would be
+  empty; and a flux limit that leaves the intensity map with exactly no
+  galaxies in the whole box (next but one item). An input without
+  `galaxy_selection` at all raises a `ValueError` that says it is
+  required. SIMPLE raises for an unknown value when it paints the map, and
+  makes the empty maps without an error.
 * **`min_flux` as a flux** (e.g. `3e-17 * u.erg / u.s / u.cm**2`) is one
   S_lim for the whole box.
 * **A flux limit beyond the mock's luminosities.** The galaxies have
@@ -383,13 +385,23 @@ every galaxy is detected.
   function of z, see [Differences from SIMPLE](differences_from_simple.md),
   entry 11). If the intensity map's selection then has no galaxies in the
   whole box (e.g. `undetected` with S_lim below the flux of `Lmin`
-  everywhere), `mean_intensity` is 0 and the map (which is divided by
-  it) and its power spectra are NaN (0/0); `LognormalIntensityMock`'s
-  `paint_intensity_mesh` raises a ValueError instead. In the galaxy map of the mock, a slice with n̄ = 0 is set to
-  δ = 0, as in SIMPLE (`simple/simple.py`, `Pk_multipoles`), so its power
-  spectra stay finite. The model (`Power_Spectrum_Model`) does not describe
-  such a map: it divides by n̄ of each slice, and returns `inf` for the
-  n_gal power spectrum and NaN for the cross power spectrum.
+  everywhere), the mean intensity that the map is divided by would be 0,
+  and making the mock raises a `ValueError`. The check catches a selection
+  that is exactly empty in every slice (S_lim beyond the flux of `Lmin` or
+  `Lmax` everywhere), not one that is nearly empty. It is not made for a
+  `min_flux` mesh, where the mean is measured from the map: there
+  `mean_intensity` is 0 and the intensity power spectra of the mock and of
+  the model are NaN (0/0); `LognormalIntensityMock`'s
+  `paint_intensity_mesh` raises a ValueError instead. The galaxy map is
+  not checked when the mock is made. In the galaxy map of the mock, a
+  slice with n̄ = 0 is set to δ = 0, as in SIMPLE (`simple/simple.py`,
+  `Pk_multipoles`), so its power spectra stay finite; a galaxy map without galaxies in the whole box is δ = 0
+  everywhere, and the mock returns an n_gal and a cross power spectrum of
+  0 without an error. The model (`Power_Spectrum_Model`) does not describe
+  a galaxy map with empty slices, since it divides by n̄ of each slice:
+  `get_model` and `get_noise` raise a `ValueError` that says so for the
+  n_gal, cross and sky-subtracted cross power spectra (the intensity
+  models are not affected).
 * **A velocity-integrated flux limit** (Jy km/s, as radio line surveys
   give it) is not a flux, and astropy refuses to convert it
   (`UnitConversionError`: 'Jy km / s' and 'erg / (s cm2)' are not
@@ -616,8 +628,10 @@ All of these are listed above. In short:
   into a table once, when the mock is made. A function of z is called with
   one redshift at a time.
 * A `limit_ngal` below 0 raises an error.
-* `galaxy_selection` is checked when the mock is made: an unknown value
-  and `undetected` without a flux limit raise an error.
+* `galaxy_selection` is checked when the mock is made: an unknown value,
+  `undetected` without a flux limit, and a flux limit (not a mesh) that
+  leaves the intensity map with exactly no galaxies raise an error. An
+  empty galaxy map does not: its power spectra are 0.
 * A string is read as an expression of numbers, arithmetic, `np.array`,
   `np.inf`, `np.pi`, units, constants and `cosmo.h`, without `eval`;
   anything else in it raises an error. `cosmo.h` can be used in any key,
