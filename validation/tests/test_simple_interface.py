@@ -436,17 +436,24 @@ def test_settings_cannot_change():
 
 def test_empty_intensity_map_is_refused(tmp_path):
     """An intensity map without galaxies has the mean intensity 0, so it
-    cannot be given in units of it (fix plan PR 7a): paint_intensity_mesh
-    raises a ValueError that says so, where the division would give NaN and
-    astropy's unit of scale 0 a UnitScaleError. The setup of
-    test_flux_limit_range.py with a flux limit above the flux of Lmax
-    (1e-14 erg/s/cm^2; Lmax = 1e44 erg/s has 3.3e-15 at z = 2) and the
-    detected galaxies in the intensity map."""
+    cannot be given in units of it. The setup of test_flux_limit_range.py
+    with a flux limit above the flux of Lmax (1e-14 erg/s/cm^2; Lmax = 1e44
+    erg/s has 3.3e-15 at z = 2) and the detected galaxies in the intensity
+    map.
+    * The limit as a number: the mock is refused when it is made, with a
+      ValueError that says that the selection has no galaxies.
+    * The limit as a mesh with that value in every cell, for which the mean
+      intensity is measured from the map and the mock is made:
+      paint_intensity_mesh raises a ValueError that says so (fix plan PR
+      7a), where the division would give NaN and astropy's unit of scale 0
+      a UnitScaleError."""
     interface = pytest.importorskip("simple_jax.simple_interface")
     from validation.tests.test_flux_limit_range import FLUX, both, config
-    lim = interface.LognormalIntensityMock(config(
-        Lmax=1e44 * u.erg / u.s, min_flux=1e-14 * FLUX, galaxy_selection=both("detected"),
-        run_pk={"intensity": True}, seed_lognormal=1, out_dir=str(tmp_path)))
+    change = dict(Lmax=1e44 * u.erg / u.s, galaxy_selection=both("detected"),
+                  run_pk={"intensity": True}, seed_lognormal=1, out_dir=str(tmp_path))
+    with pytest.raises(ValueError, match="no galaxies in the whole box"):
+        interface.LognormalIntensityMock(config(min_flux=1e-14 * FLUX, **change))
+    lim = interface.LognormalIntensityMock(config(min_flux=np.full((32, 32, 32), 1e-14) * FLUX, **change))
     with pytest.raises(ValueError, match="mean intensity is 0"):
         lim.run(save_results=False)
     assert lim.N_gal_detected == 0 and lim.intensity_mesh is None

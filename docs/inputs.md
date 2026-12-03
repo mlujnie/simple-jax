@@ -392,10 +392,10 @@ every galaxy is detected.
   `min_flux` mesh, where the mean is measured from the map: there
   `mean_intensity` is 0 and the intensity power spectra of the mock and of
   the model are NaN (0/0); `LognormalIntensityMock`'s
-  `paint_intensity_mesh` raises a ValueError instead. The galaxy map is not checked when the mock is
-  made. In the galaxy map of the mock, a slice with n̄ = 0 is set to δ = 0,
-  as in SIMPLE (`simple/simple.py`, `Pk_multipoles`), so its power spectra
-  stay finite; a galaxy map without galaxies in the whole box is δ = 0
+  `paint_intensity_mesh` raises a ValueError instead. The galaxy map is
+  not checked when the mock is made. In the galaxy map of the mock, a
+  slice with n̄ = 0 is set to δ = 0, as in SIMPLE (`simple/simple.py`,
+  `Pk_multipoles`), so its power spectra stay finite; a galaxy map without galaxies in the whole box is δ = 0
   everywhere, and the mock returns an n_gal and a cross power spectrum of
   0 without an error. The model (`Power_Spectrum_Model`) does not describe
   a galaxy map with empty slices, since it divides by n̄ of each slice:
