@@ -36,8 +36,26 @@ The way back from the velocity to the RSD shift is not at z_mid: each
 galaxy is moved by v_x (1 + z)/H(z) with its own redshift z
 (`simple_jax.catalog.rsd`), so the shift is the generator's displacement
 times aH(z_mid)/aH(z), which is 1 only at z_mid (or everywhere with
-`single_redshift`). Whether this stays so is an open decision (fix plan
-PR 5c, decision D9), and this paragraph will follow it.
+`single_redshift`). This is decided (decision D9 of the fix plan, Maja,
+2026-12-03): the shift stays v_x / aH(z) at the galaxy's own redshift, with
+aH(z) = H(z)/(1 + z), as in SIMPLE.
+
+The two other options were measured against it before the decision: the
+shift v_x / aH(z_mid), and that one times f(z) D(z) / (f(z_mid) D(z_mid)),
+the velocity rescaled to the galaxy's redshift by linear growth. Setup:
+`validation/configs/realspace_paper_all.yaml` with `RSD: True` (box
+622 Mpc/h, 311³ cells, z_mid = 2.2245, bias 1.5, all galaxies in the
+intensity map and the detected ones in the galaxy map, mask, flux limits,
+smoothing and noise as in that file), 100 mocks, seeds 1 to 100, each run
+with the three shifts from the same catalog, simple-jax 002969d; 24 k bins
+from 0.04 to 1.0 h/Mpc. No theory P(k) enters: the numbers are differences
+between mocks. Below k = 0.4 h/Mpc the two options change the mean P0 of
+the galaxies by at most 0.12 %, of the cross power by 0.34 % and of the
+intensity by 0.44 %, and the mean P2 by at most 0.44 %, 1.2 % and 2.1 %.
+The first option lowers them and the second raises them. In every bin and
+tracer the change is at most 0.19 of the scatter of one mock.
+(The script and its output are not in the repository; they are with the
+report of fix plan PR 5c.)
 
 ## 2. `mean_intensity` is the average over the slices
 
