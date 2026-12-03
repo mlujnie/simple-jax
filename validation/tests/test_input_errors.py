@@ -154,8 +154,11 @@ WRONG = [
     # without an input P(k), an input f(k) does not replace them
     ({"lnAs": DROP, "f_growth_filename": os.path.join(VALIDATION_DIR, "inputs", "example_fnu.txt")},
      "the input 'lnAs' is required to compute"),
-    ({"n_s": "a", "input_pk_filename": os.path.join(VALIDATION_DIR, "inputs", "example_pk.dat")},
-     "n_s = 'a' is neither"),  # checked also where it is not used
+    # checked also where it is not used (the text 'a' is refused before, where strings are read)
+    ({"n_s": [1, 2], "input_pk_filename": os.path.join(VALIDATION_DIR, "inputs", "example_pk.dat")},
+     "n_s = [1, 2] must be a number"),
+    ({"lnAs": np.nan, "input_pk_filename": os.path.join(VALIDATION_DIR, "inputs", "example_pk.dat")},
+     "lnAs = nan must be a number"),
 ]
 
 
