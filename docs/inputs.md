@@ -68,6 +68,26 @@ The rules, the same as in SIMPLE except where a rule says otherwise:
   unit of the right dimension is accepted and converted, so Mpc and Mpc/h
   both work for `box_size`. The exceptions are `kmin`, `kmax` and `dk`, where
   a plain number is in h/Mpc.
+* **Ranges.** A value of the right kind that is out of its range raises a
+  `ValueError` that names the key, when the mock is made (not in SIMPLE
+  25add5b, by reading `simple/simple.py`; not run). No value may be NaN.
+  Above 0 and finite: `redshift`, `bias`, `box_size`, `voxel_length`,
+  `luminosity_unit`, `Lmin`, `lambda_restframe`, `nu_restframe`,
+  `footprint_radius`, `kmax`, `dk` and the L of a luminosity function. 0 or
+  more and finite, where 0 has a meaning: `sigma_noise` (0: no noise, also
+  in single cells of a mesh), `dlambda`, `dnu` and `sigma_beam` (0: no
+  smoothing), `kmin` (0: the first bin holds the k = 0 mode), the entries of
+  `obs_mask` (0: the cell is masked; weights above 1 are accepted), the
+  dn/dL of a luminosity function (0: a cut), the redshifts of an ECSV table
+  and the flux ratios of a `selection_function`, whose probabilities p are
+  from 0 to 1. 0 or more, and infinity is allowed: `min_flux` (0: every
+  galaxy is detected; infinity: none is) and `Lmax`, which must be above
+  `Lmin`. This holds for each form of the input: a value, each entry of a
+  mesh, each row of a table, and each value a function of z returns at the
+  redshifts where it is called (the message gives the value and the
+  redshift). For a mesh or a table the message counts the entries that are
+  out of range. `limit_ngal` must be within 0 to n(>Lmin), see "Detection".
+  `n_s` and `lnAs` have no range: any finite number is accepted.
 * **Strings are expressions, read without `eval`** (not as in SIMPLE). A
   string value is an expression written as Python, such as
   `'1215.67 * u.angstrom'` or
@@ -309,8 +329,8 @@ What is taken from the cosmology:
 
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
-| `lambda_restframe` | length | one of the two is required | the line's rest-frame wavelength; the map is I_λ |
-| `nu_restframe` | frequency | | used only without `lambda_restframe`: the line's rest-frame frequency; the map is I_ν |
+| `lambda_restframe` | length above 0 | one of the two is required | the line's rest-frame wavelength; the map is I_λ |
+| `nu_restframe` | frequency above 0 | | used only without `lambda_restframe`: the line's rest-frame frequency; the map is I_ν |
 | `brightness_temperature` | bool | False | make a brightness temperature map T_b instead |
 
 The map is in erg/s/cm²/arcsec²/Å for I_λ, Jy/sr for I_ν (SIMPLE:
@@ -325,8 +345,8 @@ Without either key, simple-jax raises a `ValueError` that names both
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
 | `luminosity_unit` | luminosity (quantity, e.g. `1e42 * u.erg / u.s`), or a unit (`u.Lsun` is `1 * u.Lsun`; not in SIMPLE) | required | the unit of L in the luminosity function |
-| `luminosity_function` | CSV file name; a table or dict; a Python function | required | dn/dL, the number density of galaxies per unit luminosity |
-| `Lmin` | luminosity | required | the faintest galaxy that is drawn; must be below `Lmax` |
+| `luminosity_function` | CSV file name; a table or dict; a Python function | required | dn/dL, the number density of galaxies per unit luminosity: 0 or more and finite, at luminosities above 0 |
+| `Lmin` | luminosity above 0 | required | the faintest galaxy that is drawn; must be below `Lmax` |
 | `Lmax` | luminosity | infinity | the brightest galaxy that is drawn (infinity means 10¹⁰ Lmin, as in SIMPLE) |
 
 * **The table** (CSV file, astropy table or dict) has a column `L`, in
@@ -358,9 +378,9 @@ every galaxy is detected.
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
 | `galaxy_selection` | dict with keys `intensity` and `n_gal`, values `all`, `detected` or `undetected` | required | which galaxies are painted into the intensity map and into the galaxy map |
-| `min_flux` | flux; flux mesh; ECSV file of z; HDF5 file of a mesh; function of z | none | the flux limit S_lim |
+| `min_flux` | flux; flux mesh; ECSV file of z; HDF5 file of a mesh; function of z | none | the flux limit S_lim, 0 or more (infinity is allowed: no galaxy is detected) |
 | `limit_ngal` | number density; ECSV file of z; function of z | none | a target number density of detected galaxies, from which S_lim is derived |
-| `selection_function` | CSV file name | none | a detection probability, used only when `min_flux` is a mesh |
+| `selection_function` | CSV file name | none | a detection probability (0 to 1, at flux ratios of 0 or more), used only when `min_flux` is a mesh |
 
 * **`galaxy_selection`** is checked when the mock is made. Each of these
   raises a `ValueError`: anything but a dictionary (such as the text
@@ -446,11 +466,11 @@ lengths are computed at z_mid and used for the whole box.
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
 | `do_spectral_smooth` | bool | False | smooth along the LOS |
-| `dlambda` | wavelength | none | the observed-frame width of the spectral smoothing, for a line given by `lambda_restframe` |
-| `dnu` | frequency | none | the same, for a line given by `nu_restframe` |
+| `dlambda` | wavelength, 0 or more | none | the observed-frame width of the spectral smoothing, for a line given by `lambda_restframe` |
+| `dnu` | frequency, 0 or more | none | the same, for a line given by `nu_restframe` |
 | `do_spectral_tophat_smooth` | bool | False | use a top-hat of full width `dlambda` (or `dnu`) along the LOS instead of a Gaussian with that σ |
 | `do_angular_smooth` | bool | False | smooth across the LOS with a Gaussian beam |
-| `sigma_beam` | angle | none | the Gaussian σ of the beam |
+| `sigma_beam` | angle, 0 or more | none | the Gaussian σ of the beam |
 
 * The comoving smoothing lengths are s_∥ = c Δλ / (λ_rest H(z_mid)), or
   c Δν (1 + z_mid)² / (ν_rest H(z_mid)) for a frequency width, and
@@ -467,7 +487,7 @@ lengths are computed at z_mid and used for the whole box.
 
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
-| `sigma_noise` | intensity; intensity mesh; ECSV file of z; HDF5 file of a mesh; function of z | none (no noise) | the standard deviation σ of the Gaussian pixel noise |
+| `sigma_noise` | intensity; intensity mesh; ECSV file of z; HDF5 file of a mesh; function of z | none (no noise) | the standard deviation σ of the Gaussian pixel noise, 0 or more |
 
 * The noise is drawn independently in every cell, as a Gaussian with
   standard deviation σ, from the seed. It is returned as its own mesh,
@@ -487,8 +507,8 @@ lengths are computed at z_mid and used for the whole box.
 
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
-| `obs_mask` | array of shape `N_mesh`; HDF5 file with the dataset `mask` | none (all 1) | the survey mask, or weights per cell |
-| `footprint_radius` | angle | none | the radius of the circular footprint used for the sky subtraction |
+| `obs_mask` | array of shape `N_mesh`; HDF5 file with the dataset `mask` | none (all 1) | the survey mask, or weights per cell: 0 or more and finite |
+| `footprint_radius` | angle above 0 | none | the radius of the circular footprint used for the sky subtraction |
 
 * The mask multiplies the prepared intensity and galaxy maps before their
   power spectra. The meshes that are returned are not masked. A different
@@ -517,10 +537,10 @@ lengths are computed at z_mid and used for the whole box.
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
 | `run_pk` | dict of tracer: bool | none | which power spectra to compute |
-| `kmin` | number in h/Mpc, or 1/length | w / 2 (w: below) | the lower edge of the first k bin |
-| `kmax` | number in h/Mpc, or 1/length | kmin + n w, the largest that is not above k_N | the upper edge of the last k bin |
+| `kmin` | number in h/Mpc, or 1/length, 0 or more | w / 2 (w: below) | the lower edge of the first k bin |
+| `kmax` | number in h/Mpc, or 1/length, finite | kmin + n w, the largest that is not above k_N | the upper edge of the last k bin |
 | `nkbin` | whole number above 0 | (kmax − kmin) / w, rounded | the number of k bins, linear in k |
-| `dk` | number in h/Mpc, or 1/length | none | deprecated: used only without `nkbin`, as nkbin = floor((kmax − kmin) / dk) − 1, with a `FutureWarning` |
+| `dk` | number in h/Mpc, or 1/length | none | deprecated: used only without `nkbin`, as nkbin = floor((kmax − kmin) / dk) − 1, with a `FutureWarning`; above 0, and small enough to leave one bin |
 
 * The tracers in `run_pk` are `intensity`, `n_gal`, `cross` (intensity ×
   galaxies), `sky_subtracted_intensity` and `sky_subtracted_cross`. For

@@ -116,7 +116,9 @@ SIMPLE evaluates a function where it needs it; the two tables of functions
 are the approximations here, see N_LF and N_Z for their accuracy. A function
 of z is called with one redshift at a time and must return a quantity, as
 SIMPLE's limit_ngal(z). A wrong or missing input raises a ValueError that
-names the key (simple_jax.inputs: required, in_unit, number, three); the
+names the key (simple_jax.inputs: required, in_unit, number, three), and so
+does a value out of its range (above_zero, not_negative; docs/inputs.md,
+"Ranges"); the
 bias is required, and n_s and lnAs unless both input files are given. A
 string is read as an expression or a quantity
 without Python's eval (simple_jax.inputs.evaluate; SIMPLE uses eval). A key
@@ -192,17 +194,42 @@ N_LF = 100000
 N_Z = 1000
 
 
-def values_of_z(function, z, unit, key):
+def values_of_z(function, z, unit, key, infinite=None):
     """The numbers in `unit` of a function of the redshift that returns
     quantities, at the redshifts z, calling it once per redshift. `key` is
     the input the function was given for: a value that is not one quantity
-    of the unit's dimension raises a ValueError that names it."""
+    of the unit's dimension raises a ValueError that names it. infinite:
+    None for no check of the range; False or True: a value that is negative
+    or NaN raises too, and with False an infinite one (inputs.not_negative)."""
     values = []
     for z_i in np.asarray(z):
         value = function(float(z_i))
-        values.append(inputs.in_unit(key, value, unit, f"a function of z that returns a quantity (it returned "
-                                                         f"this at z = {float(z_i):g})"))
+        returned = f"(it returned this at z = {float(z_i):g})"
+        values.append(inputs.in_unit(key, value, unit, f"a function of z that returns a quantity {returned}"))
+        if infinite is not None:
+            inputs.not_negative(key, value, values[-1], f"a function of z that returns a quantity {returned}",
+                                infinite)
     return np.array(values)
+
+
+def check_luminosity_function(table, of):
+    """Raise a ValueError unless the luminosity function's L are above 0 and
+    its dn/dL are 0 or more (0: a cut), all finite. `of` says where they
+    are from ("the table", "the function"), for the message, which gives the
+    first L that is refused. Before, the rows with a negative dn/dL or a
+    NaN were left out without a word (mean_intensity.luminosity_function_table
+    keeps dn/dL > 0), and an L that is not above 0 gave NaN in the
+    interpolation in log L."""
+    L, phi = np.asarray(table["L"], dtype=float), np.asarray(table["dn/dL"], dtype=float)
+    bad_L = ~(np.isfinite(L) & (L > 0))
+    if np.any(bad_L):
+        raise ValueError(f"luminosity_function: the L of {of} must be above 0 (and not NaN or infinite); "
+                         f"{np.sum(bad_L)} of {L.size} are not, the first is L = {L[bad_L][0]:g}")
+    bad = ~(np.isfinite(phi) & (phi >= 0))
+    if np.any(bad):
+        raise ValueError(f"luminosity_function: the dn/dL of {of} must be 0 or more (and not NaN or infinite); "
+                         f"{np.sum(bad)} of {phi.size} are not, the first is dn/dL = {phi[bad][0]:g} at "
+                         f"L = {L[bad][0]:g} (in units of luminosity_unit)")
 
 
 def table_of_z(filename, column):
@@ -213,6 +240,7 @@ def table_of_z(filename, column):
     table = Table.read(filename, format="ascii.ecsv")
     order = np.argsort(table["redshift"])
     z_table, values = table["redshift"].data[order], table[column].quantity[order]
+    inputs.not_negative(column, filename, z_table, "a table with redshifts")
     return lambda z: np.interp(z, z_table, values.value) * values.unit
 
 def read_only(value):
@@ -355,6 +383,8 @@ class IntensityMock:
         if self.mask is not None:
             if np.shape(self.mask) != self.N_mesh:  # as SIMPLE asserts
                 raise ValueError(f"obs_mask has shape {np.shape(self.mask)}, not N_mesh = {self.N_mesh}")
+            # weights of 0 or more: a NaN went into every power spectrum
+            inputs.not_negative("obs_mask", self.mask, self.mask, "a mask (0 or 1) or weights")
 
         # luminosity function: table of L (in luminosity_unit) and dn/dL in Mpc^-3 per unit,
         # from a CSV file, as an astropy Table, or a function of L tabulated (N_LF)
@@ -370,6 +400,8 @@ class IntensityMock:
         self.Lmax = d["Lmax"] if d.get("Lmax") is not None else np.inf * L_unit
         Lmin = inputs.in_unit("Lmin", self.Lmin, L_unit, "a luminosity", "erg / s")
         Lmax = inputs.in_unit("Lmax", self.Lmax, L_unit, "a luminosity", "erg / s")
+        # Lmin = 0 has no logarithm, for the table of log L (a negative one gave a table of NaN)
+        inputs.above_zero("Lmin", self.Lmin, Lmin, "a luminosity")
         self.Lmin, self.Lmax = u.Quantity(self.Lmin), u.Quantity(self.Lmax)
         if not Lmin < Lmax:
             raise ValueError(f"Lmin = {self.Lmin:.6g} must be below Lmax = {self.Lmax:.6g}")
@@ -384,7 +416,11 @@ class IntensityMock:
             # zeros (a cut, or an underflow) become the smallest float, so that the
             # table falls to ~0 there: luminosity_function_table drops zero rows,
             # and the log-log interpolation would carry the last slope past them
-            table = {"L": L, "dn/dL": np.maximum(np.asarray(table(L), dtype=float), np.finfo(float).tiny)}
+            table = {"L": L, "dn/dL": np.asarray(table(L), dtype=float)}
+            check_luminosity_function(table, "the function")
+            table["dn/dL"] = np.maximum(table["dn/dL"], np.finfo(float).tiny)
+        else:
+            check_luminosity_function(table, "the table")
         self.lf = mean_intensity.luminosity_function_table(
             table["L"], table["dn/dL"], Lmin, Lmax, L_unit.to_value(u.erg / u.s))
 
@@ -403,6 +439,8 @@ class IntensityMock:
                 min_flux = f["min_flux"][:] * u.Unit(f["min_flux"].attrs["unit"])
         if np.prod(inputs.shape_of(min_flux)) > 1:  # more than one value: a mesh
             self.S_lim_mesh = inputs.in_unit("min_flux", min_flux, FLUX_UNIT, "a flux", shape=None)
+            # 0 (every galaxy is detected) to infinity (none is), in each cell
+            inputs.not_negative("min_flux", min_flux, self.S_lim_mesh, "a mesh of fluxes", infinite=True)
             if self.S_lim_mesh.shape != self.N_mesh:  # as SIMPLE asserts
                 raise ValueError(f"min_flux has shape {self.S_lim_mesh.shape}, not N_mesh = {self.N_mesh}")
         elif isinstance(min_flux, str):
@@ -410,11 +448,14 @@ class IntensityMock:
             order = np.argsort(table["redshift"])
             self.S_lim_table = (table["redshift"].data[order],
                                 table["min_flux"].quantity[order].to_value(FLUX_UNIT))
+            inputs.not_negative("min_flux", min_flux, self.S_lim_table[0], "a table with redshifts")
+            inputs.not_negative("min_flux", min_flux, self.S_lim_table[1], "a table of fluxes", infinite=True)
         elif callable(min_flux):  # on the redshifts of SIMPLE's limit_ngal table, but N_Z of them
             z = np.linspace(self.z_mid - self.delta_redshift - 0.01, self.z_mid + self.delta_redshift + 0.1, N_Z)
-            self.S_lim_table = (z, values_of_z(min_flux, z, FLUX_UNIT, "min_flux"))
+            self.S_lim_table = (z, values_of_z(min_flux, z, FLUX_UNIT, "min_flux", infinite=True))
         elif min_flux is not None:
             self.S_lim = float(inputs.in_unit("min_flux", min_flux, FLUX_UNIT, "a flux"))
+            inputs.not_negative("min_flux", min_flux, self.S_lim, "a flux", infinite=True)
         elif isinstance(d.get("limit_ngal"), str) or callable(d.get("limit_ngal")):
             # a target density of z: SIMPLE's table of S_lim(z) (SIMPLE uses min_flux if both are given)
             n_lim = d["limit_ngal"]
@@ -457,6 +498,12 @@ class IntensityMock:
             table = Table.read(d["selection_function"], format="csv")
             order = np.argsort(table["flux_ratio"])
             self.p_table = (table["flux_ratio"].data[order], table["p"].data[order])
+            name = d["selection_function"]
+            inputs.not_negative("selection_function", name, self.p_table[0], "a table of flux ratios")
+            inputs.not_negative("selection_function", name, self.p_table[1], "a table of probabilities p")
+            if np.max(self.p_table[1]) > 1:
+                raise ValueError(f"selection_function = {name!r} must be a table of probabilities p of at most "
+                                 f"1; its largest is {np.max(self.p_table[1]):g}")
             self.thresholds = mean_intensity.detection_thresholds(*self.p_table)
 
         # the line, by its rest wavelength lambda_0 (AA) or, if that is not
@@ -465,9 +512,11 @@ class IntensityMock:
         self.lambda_0, self.nu_0 = None, None
         if d.get("lambda_restframe") is not None:
             self.lambda_0 = inputs.in_unit("lambda_restframe", d["lambda_restframe"], u.AA, "a wavelength")
+            inputs.above_zero("lambda_restframe", d["lambda_restframe"], self.lambda_0, "a wavelength")
             nu_0 = (const.c / u.Quantity(d["lambda_restframe"])).to_value(u.Hz)
         elif d.get("nu_restframe") is not None:
             self.nu_0 = nu_0 = inputs.in_unit("nu_restframe", d["nu_restframe"], u.Hz, "a frequency")
+            inputs.above_zero("nu_restframe", d["nu_restframe"], nu_0, "a frequency")
         else:
             raise ValueError("the line is not given: give lambda_restframe (its rest wavelength) or "
                              "nu_restframe (its rest frequency)")
@@ -483,13 +532,16 @@ class IntensityMock:
         self.s_par, self.s_perp = 0.0, 0.0
         if d.get("do_spectral_smooth") and self.lambda_0 is not None:
             dlambda = inputs.in_unit("dlambda", inputs.required(d, "dlambda"), u.AA, "a wavelength")
+            inputs.not_negative("dlambda", d["dlambda"], dlambda, "a wavelength")  # 0: no smoothing
             self.s_par = float(smoothing.sigma_par_wavelength(dlambda, self.lambda_0, H_z))
         elif d.get("do_spectral_smooth"):
             dnu = inputs.in_unit("dnu", inputs.required(d, "dnu"), u.Hz, "a frequency")
+            inputs.not_negative("dnu", d["dnu"], dnu, "a frequency")  # 0: no smoothing
             self.s_par = float(smoothing.sigma_par_frequency(dnu, nu_0, self.z_mid, H_z))
         if d.get("do_angular_smooth"):
             D_A = astropy_cosmo.angular_diameter_distance(self.z_mid).to_value(Mpch)  # Mpc/h
             sigma_beam = inputs.in_unit("sigma_beam", inputs.required(d, "sigma_beam"), u.rad, "an angle")
+            inputs.not_negative("sigma_beam", d["sigma_beam"], sigma_beam, "an angle")  # 0: no smoothing
             self.s_perp = float(smoothing.sigma_perp(sigma_beam, self.z_mid, D_A))
         self.tophat = bool(d.get("do_spectral_tophat_smooth"))
 
@@ -504,7 +556,7 @@ class IntensityMock:
         elif isinstance(sigma, str):
             sigma = table_of_z(sigma, "sigma_noise")
         if callable(sigma):
-            sigma = np.broadcast_to(values_of_z(sigma, self.slice_redshifts(), self.unit, "sigma_noise")[:, None, None],
+            sigma = np.broadcast_to(values_of_z(sigma, self.slice_redshifts(), self.unit, "sigma_noise", infinite=False)[:, None, None],
                                     self.N_mesh)
         elif sigma is not None:
             given = sigma
@@ -513,6 +565,8 @@ class IntensityMock:
             if np.shape(sigma) not in [(), self.N_mesh]:  # before, the first simulate failed
                 raise ValueError(f"sigma_noise = {inputs.shown(given)} must be one value or a mesh of shape "
                                  f"N_mesh = {self.N_mesh}")
+            # 0: no noise (in that cell). A negative sigma gave the noise of the positive one
+            inputs.not_negative("sigma_noise", given, sigma, "an intensity")
         self.sigma_noise = sigma
 
         # power spectra: tracers and nkbin k bins from kmin to kmax (h/Mpc;
@@ -525,6 +579,7 @@ class IntensityMock:
         sky = any(t.startswith("sky_subtracted") for t in self.tracers)
         if sky or d.get("footprint_radius") is not None:
             radius = inputs.in_unit("footprint_radius", inputs.required(d, "footprint_radius"), u.rad, "an angle")
+            inputs.above_zero("footprint_radius", d["footprint_radius"], radius, "an angle")
             self.sky_R = float(prepare.sky_radius(self.z_mid, radius, self.cosmo))
         # the Nyquist frequency pi / (cell size); the cells are cubic
         k_N = np.pi * self.N_mesh[0] / self.box[0]
@@ -537,10 +592,14 @@ class IntensityMock:
         wavenumber = "a wavenumber (a number without a unit is in h/Mpc)"
         kmin = inputs.in_unit("kmin", d["kmin"] if d.get("kmin") is not None else w / 2, 1 / Mpch,
                               wavenumber, "1 / Mpc", plain_number=True)
+        if d.get("kmin") is not None:  # kmin = 0 is allowed: the first bin then holds the k = 0 mode
+            inputs.not_negative("kmin", d["kmin"], kmin, "a wavenumber")
         kmax = kmin + np.floor((k_N - kmin) / w + 1e-9) * w
         self.kmin = kmin
         self.kmax = inputs.in_unit("kmax", d["kmax"] if d.get("kmax") is not None else kmax, 1 / Mpch,
                                    wavenumber, "1 / Mpc", plain_number=True)
+        if d.get("kmax") is not None:  # infinity gave bins of infinite width
+            inputs.above_zero("kmax", d["kmax"], self.kmax, "a wavenumber")
         if d.get("kmax") is None and not self.kmin < self.kmax:  # n = 0 or below
             raise ValueError(
                 f"kmin = {self.kmin:.6g} h/Mpc leaves no room for a default k bin of width "
@@ -557,7 +616,11 @@ class IntensityMock:
             self.nkbin = inputs.whole("nkbin", d["nkbin"])
         elif d.get("dk") is not None:  # deprecated, as SIMPLE: the old number of bins
             dk = inputs.in_unit("dk", d["dk"], 1 / Mpch, wavenumber, "1 / Mpc", plain_number=True)
+            inputs.above_zero("dk", d["dk"], dk, "a wavenumber")  # 0 and NaN failed in int() below
             self.nkbin = int(np.floor((self.kmax - self.kmin) / dk)) - 1
+            if self.nkbin < 1:  # before: a mock with 0 or -1 bins, which failed at its first power spectrum
+                raise ValueError(f"dk = {inputs.shown(d['dk'])} leaves no k bin: floor((kmax - kmin) / dk) - 1 = "
+                                 f"{self.nkbin} with kmin = {self.kmin:.6g} and kmax = {self.kmax:.6g} h/Mpc")
             warnings.warn(f"dk is deprecated, use nkbin. Using nkbin = floor((kmax - kmin) / dk) - 1 "
                           f"= {self.nkbin}.", FutureWarning)
         else:  # bins of the default width w (exactly, if kmax is the default too)

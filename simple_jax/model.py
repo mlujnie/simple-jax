@@ -57,7 +57,7 @@ import h5py
 import jax
 import numpy as np
 
-from simple_jax import (catalog, gaussian_power, linear_power, lognormal_field, mean_intensity,
+from simple_jax import (catalog, gaussian_power, inputs, linear_power, lognormal_field, mean_intensity,
                         painting, pk_model, power_spectrum, smoothing)
 from simple_jax.simple_interface import LognormalIntensityMock
 
@@ -124,6 +124,10 @@ class Power_Spectrum_Model(LognormalIntensityMock):
         ones = np.ones(self.N_mesh)
         self.galaxy_mask = ones if galaxy_mask is None else np.asarray(galaxy_mask, dtype=float)
         self.intensity_mask = ones if intensity_mask is None else np.asarray(intensity_mask, dtype=float)
+        # weights of 0 or more, as obs_mask
+        inputs.not_negative("galaxy_mask", self.galaxy_mask, self.galaxy_mask, "a mask (0 or 1) or weights")
+        inputs.not_negative("intensity_mask", self.intensity_mask, self.intensity_mask,
+                            "a mask (0 or 1) or weights")
         pk_file, f_file = self.input_pk_filename, self.f_growth_filename
         if pk_file is None or (self.RSD and f_file is None):
             k, P, f = linear_power.compute_pk_simple(self.astropy_cosmo, self.n_s, self.lnAs, self.z_mid)
