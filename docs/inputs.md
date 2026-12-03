@@ -182,7 +182,7 @@ These keys must always be given:
 | `galaxy_selection` | which galaxies go into the intensity map and the galaxy map |
 | `lambda_restframe` or `nu_restframe` | the line |
 | `bias` | the linear galaxy bias, above 0 |
-| `n_s` and `lnAs` | the primordial power spectrum, unless both `input_pk_filename` and `f_growth_filename` are given |
+| `n_s` and `lnAs` | the primordial power spectrum, unless `input_pk_filename` is given |
 
 A missing one raises a `ValueError` that names it when the mock is made
 (`bias`, `n_s` and `lnAs` too: up to simple-jax 2fbc1e5 the mock was made
@@ -194,7 +194,7 @@ power spectrum is computed.
 | Key | Accepted forms | Default | Meaning |
 | --- | --- | --- | --- |
 | `cosmology` | an astropy cosmology; the name of one in `astropy.cosmology` (e.g. `Planck18`); the name of an ECSV file written by astropy; a dict of `FlatwCDM`'s arguments | required | the background cosmology: distances, H(z), and the input P(k) and f(k) if they are not given as files |
-| `n_s` | number | none | the spectral index of the primordial power spectrum |
+| `n_s` | number | none | the spectral index of the primordial power spectrum; required unless `input_pk_filename` is given (the computed growth rate f(k) does not depend on `n_s` or `lnAs`) |
 | `lnAs` | number | none | ln(10¹⁰ A_s), with A_s at the pivot 0.05/Mpc (**not as in SIMPLE**, see below) |
 | `bias` | number above 0 | required | the linear galaxy bias b, constant in k and z. Only b² enters the mock, so the mock of −b would be the mock of b, while the model with RSD has b to the first power; 0 and negative values are refused ([Conventions](conventions.md)) |
 | `input_pk_filename` | text file | computed | the linear matter P(k) |
@@ -622,7 +622,7 @@ All of these are listed above. In short:
 
 * `lnAs` is taken at the pivot 0.05/Mpc, not 0.002/Mpc.
 * `RSD` is not required (default False); SIMPLE requires it. `bias` is
-  required, and `n_s` and `lnAs` unless both input files are given; SIMPLE
+  required, and `n_s` and `lnAs` unless `input_pk_filename` is given; SIMPLE
   requires all three always.
 * A wrong or missing input raises a `ValueError` that names the key.
   `N_mesh` must be three whole numbers above 0 (a number that is not whole

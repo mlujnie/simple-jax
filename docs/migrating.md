@@ -185,7 +185,7 @@ mock of a seed but not its statistics
 
 ### The amplitude `lnAs`
 
-Without `input_pk_filename` and `f_growth_filename`, the input P(k) is
+Without `input_pk_filename`, the input P(k) is
 computed from the cosmology, `n_s` and `lnAs` = ln(10¹⁰ A_s). simple-jax
 takes A_s at the pivot k₀ = 0.05/Mpc, as Planck quotes it; SIMPLE takes it
 at 0.002/Mpc. The primordial spectrum is A_s (k/k₀)^(n_s − 1), so the same

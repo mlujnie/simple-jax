@@ -380,7 +380,7 @@ tracer. The files are HDF5, in SIMPLE's layout under `out_dir`, named with
 | `pk/<space>/<prefix>_pk.h5` | `run()` (`save_results=True`), `Pk_multipoles(save=True)` | per tracer a group with `mean_k`, `monopole`, `quadrupole` |
 | `lognormal/<space>/<prefix>_lim_instance.h5` | `run(save_meshes=True)`, `save_to_file` | the inputs and the meshes |
 | `lognormal/<prefix>_lognormal_rlz0.h5` | `run(save_meshes=True)` | the catalog |
-| `inputs/<prefix>_pk.h5` | `run_lognormal_simulation()` | the P(k) and f(k) computed from the cosmology (only if `input_pk_filename` or `f_growth_filename` is not given) |
+| `inputs/<prefix>_pk.h5` | `run_lognormal_simulation()` | the P(k) and f(k) computed from the cosmology (only if `input_pk_filename` or `f_growth_filename` is not given; with `input_pk_filename` and without `n_s` or `lnAs`, P is NaN: only the computed f(k) is used then) |
 | `inputs/<prefix>_Rh_xi.h5`, `_pkG.h5`, `_mpkG.h5` | `run_lognormal_simulation()` | the generator's tables: ξ(r) and the Gaussian P_G(k) of the galaxies and of the matter |
 | `lognormal/<prefix>_density_lognormal_rlz0.h5` | `run_lognormal_simulation(output_matter=True)` | `L_box` and `matter_mesh` |
 | `lognormal/<prefix>_velocity_lognormal_rlz0.h5` | `run_lognormal_simulation(output_velocity=True)` | `L_box` and `velocity_mesh` (km/s) |
