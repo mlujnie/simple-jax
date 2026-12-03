@@ -233,8 +233,9 @@ with, and why.
   W sigma). Was SIMPLE 19f81ce. Only the noise of sky_subtracted_intensity
   changes: its noise P0 (Poisson plus pixel) is 1.55, 1.33 and 1.02 times
   the old one at k = 0.016, 0.108 and 0.385 h/Mpc, a change of up to 21 % of
-  |signal P0| + |noise P0| per bin (P2: up to 1.5 % of it). Its signal P0
-  and P2 move by at most 2.5e-8 of that scale (tolerance of the tests
+  the old file's |signal P0| + |noise P0| per bin (17 % of the new file's;
+  P2: up to 1.5 % and 1.4 %). Its signal P0
+  and P2 move by at most 2.5e-8 of the old scale (tolerance of the tests
   1e-5); every other dataset is identical. With it the JAX tests no longer
   add "exact sum minus SIMPLE's term" to the stored noise
   (sky_pixel_noise_change of tests/test_model_regression.py, removed). The

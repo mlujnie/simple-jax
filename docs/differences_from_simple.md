@@ -1246,8 +1246,9 @@ these ways:
   For the same a² in all cells, N(k) = a² times (1 − D_sky)² convolved with
   the window W, the power of W times a field of power a² (1 − D_sky)².
 
-  *What SIMPLE computes.* (1 − D_sky)² convolved with the window W a (SIMPLE
-  commit 629ad19; simple-jax up to c48cfd5). That is the power of
+  *What SIMPLE computed before its fix.* (1 − D_sky)² convolved with the
+  window W a (SIMPLE commit 629ad19 and every SIMPLE before f346248;
+  simple-jax up to c48cfd5), called "SIMPLE's old term" below. That is the power of
   W a (e − T[e]): σ is applied after the sky average instead of before it.
   The two agree only if σ is the same in all cells of a slice (then
   T[σ e] = σ T[e], since T averages within a slice).
@@ -1259,14 +1260,14 @@ these ways:
   the same in every slice, its σ mesh with rms / mean 0.71, sky radius
   9.96 Mpc/h; SIMPLE's model before its fix, as stored from SIMPLE 19f81ce in this
   setup's reference until 2026-12-03, the exact sum
-  from `validation/expectation.py` at this PR): the exact pixel noise P0 is
-  2.05, 1.69 and 1.03 times SIMPLE's term at k = 0.016, 0.098 and
+  from `validation/expectation.py` at simple-jax #123): the exact pixel noise P0 is
+  2.05, 1.69 and 1.03 times SIMPLE's old term at k = 0.016, 0.098 and
   0.385 h/Mpc; the whole noise model of the tracer (Poisson plus pixel)
   rises by 56, 37 and 2 %, and signal plus noise (signal b² P_lin from the
   config's input P(k) table) by 21, 12 and 1.4 %. (ii) The audit's pure-noise
   case (`validation/tests/test_sky_pixel_noise.py`: 32³ cells, 256 Mpc/h,
   sky radius 20.9 Mpc/h, σ ∝ 1/√N_IFU with N_IFU = 1 to 4 per sky pixel,
-  eight bins from k = 0 to 0.39 h/Mpc): without a mask SIMPLE's term is 30,
+  eight bins from k = 0 to 0.39 h/Mpc): without a mask SIMPLE's old term is 30,
   2.2, 1.2 and 1.05 times the exact sum in the first four bins; with a mask
   of 35 % of the sky pixels it is 14, 12, 7 and 2.5 % too high.
 
