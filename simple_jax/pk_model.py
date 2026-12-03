@@ -39,9 +39,10 @@ uses the standard deviation of the drawn noise mesh in every cell; here the
 caller passes sigma per cell.
 
 The pixel noise of the sky-subtracted intensity is
-sky_subtracted_white_noise, which SIMPLE 25add5b does not have: its
-get_intensity_noise convolves (1 - D_sky)^2 with the window W sigma, which is
-right only for a sigma that is the same in all cells of a slice. For a mask
+sky_subtracted_white_noise, which SIMPLE has since f346248 (with numpy
+random numbers); before, its get_intensity_noise convolved (1 - D_sky)^2
+with the window W sigma, which is right only for a sigma that is the same in
+all cells of a slice. For a mask
 and a sigma that both change within a slice, sky_subtracted_white_noise
 averages the power of random noise maps through the estimator, so the model
 then has a random error: for the default 100 maps of 64 slices an rms of

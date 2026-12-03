@@ -14,7 +14,8 @@ SIMPLE's RSD signal is the Kaiser formula itself, so the JAX model is
 compared with the reference rsd_full with rsd_cell_factor=False, without
 the factor sinc(k_par Delta) that it puts on the velocity term by default
 (tests/test_rsd_model.py tests that factor against mocks).
-Nothing is random, so the model must reproduce them to rounding error.
+Nothing is random but one noise term of sky_subtracted_tophat (see below),
+so the model must reproduce them to rounding error.
 
 The window convolution (convolve_window) runs in float32, since make_map
 makes float32 pmesh fields, so every multipole carries about 1e-7 of float32
@@ -42,27 +43,26 @@ SIMPLE's class on top of it (simple_jax.model.Power_Spectrum_Model) is
 compared to the same references with the same tolerances, from what its
 get_models() writes to its output file.
 
-One part of the JAX model differs from the stored SIMPLE model on purpose:
-the pixel noise of the sky-subtracted intensity, for a sigma that changes
-within a slice (setup sky_subtracted_tophat, with config 3's sigma mesh).
-SIMPLE a064a48, which made the references, convolves (1 - D_sky)^2 with the
-window W sigma; simple_jax.pk_model averages the power of 100 random noise
-maps through the estimator (sky_subtracted_white_noise; tested in
-test_sky_pixel_noise.py), an unbiased estimate of the exact sum over the
-cells. For this tracer the JAX tests compare with the stored noise plus the
-difference "exact sum minus SIMPLE's term" (sky_pixel_noise_change), both
-computed here with numpy from validation/expectation.py, to
-RANDOM_RTOL = 3e-2 of the scale instead of MULTIPOLE_RTOL, because the
-average has a random error: over 16 seeds its rms is at most 3.7e-3 of the
-scale in P0 and 6.2e-3 in P2 (both in the first bin), and the largest
-difference 7.4e-3 and 1.2e-2 (simple-jax at this PR, JAX 0.12.0.1; seed 0,
-which the tests use: 2.6e-3 and 1.2e-2). The change itself is much larger:
-in this setup the exact pixel noise P0 is 2.05 times SIMPLE's term in the
-first bin (k = 0.016 h/Mpc), 1.69 times at k = 0.098 h/Mpc and 1.03 times in
-the last bin (k = 0.385 h/Mpc). That the average has no bias is tested in
-test_sky_pixel_noise.py, to its much smaller standard error over 32 seeds.
+One part of the model is an average over random numbers: the pixel noise of
+the sky-subtracted intensity for a sigma that changes within a slice (setup
+sky_subtracted_tophat, with config 3's sigma mesh). SIMPLE since f346248
+(mlujnie/simple#27) and simple_jax.pk_model both average the power of 100
+random noise maps through the estimator (sky_subtracted_white_noise; tested
+in test_sky_pixel_noise.py), an unbiased estimate of the exact sum over the
+cells. This setup's reference is stored from SIMPLE f346248. SIMPLE draws
+its maps with numpy's default_rng(0), so SIMPLE's own test reproduces the
+stored numbers to MULTIPOLE_RTOL. JAX draws other random numbers, so for
+this tracer the JAX tests compare with the stored noise to RANDOM_RTOL =
+3e-2 of the scale, the tolerance for the random error of the two averages:
+with seed 0, which the tests use, the JAX noise differs from the stored one
+by at most 1.6e-3 of the scale in P0 (third bin) and 9.9e-3 in P2 (first
+bin) (simple-jax 3bba9c4, JAX 0.12.0.1, against SIMPLE f346248 with numpy
+1.24.4). The random error of one average of 100 maps, over 16 seeds of the
+JAX model, has an rms of at most 3.7e-3 of the scale in P0 and 6.2e-3 in P2
+(both in the first bin; simple-jax 9014b3b, mlujnie/simple-jax#123). That
+the average has no bias is tested in test_sky_pixel_noise.py, to its much
+smaller standard error over 32 seeds.
 """
-import functools
 
 import astropy.units as u
 import h5py
@@ -71,7 +71,6 @@ import pytest
 from astropy.cosmology import Cosmology
 from astropy.table import Table
 
-from validation import expectation
 from validation.configs import load_config
 from validation.backends import I_UNIT
 from validation.intensity import evaluate, min_flux_is_mesh
@@ -205,39 +204,17 @@ def jax_inputs(config):
                 P_shot_I=P_shot_I, c=c, n_bar=n_bar / h**3, a2_pixel=a2_pixel, box_size=box_size)
 
 
-# the (setup, tracer) whose JAX noise differs from the stored SIMPLE model on
-# purpose (see the module docstring)
-SKY_PIXEL_NOISE_CHANGED = [("sky_subtracted_tophat", "sky_subtracted_intensity")]
+# the (setup, tracer) whose noise is an average over random noise maps, with
+# other random numbers in JAX than in the stored SIMPLE model (see the module
+# docstring)
+RANDOM_NOISE = [("sky_subtracted_tophat", "sky_subtracted_intensity")]
 RANDOM_RTOL = 3e-2
 
 
 def multipole_rtol(setup, tracer):
     """The tolerance of the JAX multipoles, relative to the scale: for the
-    noise of SKY_PIXEL_NOISE_CHANGED that of an average over noise maps."""
-    return RANDOM_RTOL if (setup, tracer) in SKY_PIXEL_NOISE_CHANGED else MULTIPOLE_RTOL
-
-
-@functools.lru_cache(maxsize=None)
-def sky_pixel_noise_change(setup, tracer):
-    """{"P0", "P2"}: the monopole and quadrupole of the exact pixel noise of
-    the sky-subtracted intensity minus SIMPLE a064a48's term for it,
-    (1 - D_sky)^2 without the k_perp = 0 modes convolved with the window
-    W a, a^2 = (sigma / <I>)^2 V_cell, in the setup's bins; zeros for every
-    other (setup, tracer). Computed with numpy (validation/expectation.py)
-    from the mask, a^2 and sky radius of jax_inputs; 9 s, so kept for the
-    second test that needs it."""
-    config = model_config(setup)
-    if (setup, tracer) not in SKY_PIXEL_NOISE_CHANGED:
-        return {"P0": np.zeros(config["nkbin"]), "P2": np.zeros(config["nkbin"])}
-    i = jax_inputs(config)
-    n, box = config["N_mesh"][0], float(i["box_size"][0])  # a cubic mesh
-    W, a2 = np.asarray(i["mask"], dtype=float), np.asarray(i["a2_pixel"], dtype=float)
-    D_sky = expectation.sky_tophat(box, n, float(i["s_perp_sky"]))
-    k, mu, k_perp = expectation.k_grid(box, n)
-    exact = expectation.sky_subtracted_white_noise(W, a2, D_sky)
-    simple = expectation.convolve_window(np.where(k_perp == 0, 0.0, (1 - D_sky)**2), W * np.sqrt(a2), W * np.sqrt(a2))
-    _, P0, P2 = expectation.bin_multipoles(exact - simple, k, mu, config["kmin"], config["kmax"], config["nkbin"])
-    return {"P0": P0, "P2": P2}
+    noise of RANDOM_NOISE that of two averages over noise maps."""
+    return RANDOM_RTOL if (setup, tracer) in RANDOM_NOISE else MULTIPOLE_RTOL
 
 
 def jax_signal(config, inputs):
@@ -352,9 +329,8 @@ def test_jax_noise_matches_reference(setup):
         for key in ["P_shot", "S_bar"]:
             np.testing.assert_allclose(results[tracer][key], expected[key], rtol=JAX_RTOL, atol=0,
                                        err_msg=f"{tracer} {key}")
-        change = sky_pixel_noise_change(setup, tracer)
         for key in ["noise_P0", "noise_P2"]:
-            assert np.all(np.abs(results[tracer][key] - expected[key] - change[key[-2:]])
+            assert np.all(np.abs(results[tracer][key] - expected[key])
                           <= multipole_rtol(setup, tracer) * scale), f"{tracer} {key}"
 
 
@@ -393,7 +369,7 @@ def test_model_class_matches_reference(setup, tmp_path):
             np.testing.assert_allclose(result[key], expected[key], rtol=JAX_RTOL, atol=0,
                                        err_msg=f"{tracer} {key}")
         for written_key, ell in [("monopole", "P0"), ("quadrupole", "P2")]:
-            total = expected["signal_" + ell] + expected["noise_" + ell] + sky_pixel_noise_change(setup, tracer)[ell]
+            total = expected["signal_" + ell] + expected["noise_" + ell]
             assert np.all(np.abs(result[written_key] - total) <= multipole_rtol(setup, tracer) * scale), \
                 f"{tracer} {written_key}"
 
@@ -418,9 +394,8 @@ def test_model_class_noise(setup):
         for key in ["P_shot", "S_bar"]:
             assert isinstance(noise[key], float)
             np.testing.assert_allclose(noise[key], expected[key], rtol=JAX_RTOL, atol=0, err_msg=f"{tracer} {key}")
-        change = sky_pixel_noise_change(setup, tracer)
         for ell in ["P0", "P2"]:
-            assert np.all(np.abs(noise[ell] - expected["noise_" + ell] - change[ell])
+            assert np.all(np.abs(noise[ell] - expected["noise_" + ell])
                           <= multipole_rtol(setup, tracer) * scale), f"{tracer} {ell}"
         k, P0, P2 = model.get_model(tracer)
         assert np.all(np.abs(P0 - noise["P0"] - expected["signal_P0"]) <= MULTIPOLE_RTOL * scale), tracer
