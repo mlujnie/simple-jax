@@ -63,7 +63,18 @@ re-opened for this page.
   check, but compiled this is not guaranteed, see "Many mocks in one call"
   below); across JAX versions only the
   distribution is kept (jax 0.5.0 changed the values, see JAX's "API
-  compatibility" page, "Numerics and randomness").
+  compatibility" page, "Numerics and randomness"; jax 0.12.1 changed them
+  again: its 64-bit Philox draws are others, so every float64 uniform is
+  another number (see "Random number generator" below);
+  `jax.random.poisson` keeps other samples for means of 10 or more; and
+  a float32 `jax.random.normal`, the only kind simple-jax draws, changes
+  slightly, by at most 2.1e-5 in a draw of 64³ numbers (a float64 normal
+  with a Philox key is another number altogether)
+  (JAX's change log, 0.12.1, for the Poisson and the float32 normal
+  change; the 64-bit Philox change is not in it;
+  all three measured with jax 0.12.0.1 and 0.12.1 on an x86-64 CPU, project
+  files `pr-checks/simple-jax-quickstart-jax-0.12.1/`). The fast tests pass
+  with both versions).
 * **Random number generator.** philox4x32 is Philox4x32-10 of Salmon et
   al. (2011, "Parallel random numbers: as easy as 1, 2, 3", Proc. SC11,
   doi:10.1145/2063384.2063405). Their generators all pass TestU01's
@@ -78,15 +89,25 @@ re-opened for this page.
   32-bit words of each block in counter order. JAX makes its numbers from
   the blocks in another way (jax 0.12, `jax/_src/random/philox4x32.py`): a
   32-bit draw is the XOR of the four words of one block; a 64-bit draw
-  (every float64 uniform) is the block's first two words, and the other
-  two are dropped; key(seed) is the first two words of the block with key
-  0 at counter (0, 0, seed_hi, seed_lo); fold_in(K, d) is the first two
+  (every float64 uniform) is made of the four words w0 to w3 of one block:
+  up to jax 0.12.0.1 of the first two, w0 and w1, with the other two
+  dropped; since jax 0.12.1 of w0 XOR w1 as its upper and w2 XOR w3 as its
+  lower 32 bits; key(seed) is the first two words of the block with key
+  0 at counter (seed_hi, seed_lo, 0, 0); fold_in(K, d) is the first two
   words of the block with key K at counter (0, 0, 0, d). That a fixed
   function of the blocks keeps their quality is an inference. Only the
   statistical tests here and weaker checks of 200 seeds × 7 stages
   (uniformity, correlations between neighbouring seeds and stages, bit
-  frequencies; project files `philox/review/streams.py`, all pass)
-  support it. (threefry2x32 also made a 32-bit draw as the XOR of its
+  frequencies; project files `philox/review/streams.py`, all pass; made
+  before jax 0.12.1) support it. For the 64-bit draws of jax 0.12.1, checks
+  of the same kind on 40 seeds × 7 stages with 2¹⁷ draws each (χ² of the
+  float64 uniforms in 64 bins, lag-1 correlation, frequency of each bit,
+  correlation between neighbouring seeds and stages) show nothing that
+  stays with more draws: the lowest of the 280 χ² p-values is 2.0e-5
+  (seed 11, stage 6; 0.41 with 2²² draws of that key), the largest of the
+  240 correlations between stages has |z| = 3.88 (seed 30, stages 3 and 4;
+  1.45 with 2²² draws), and seeds 41-80 give 2.6e-3 and 3.10 (x86-64 CPU;
+  project files `pr-checks/simple-jax-quickstart-jax-0.12.1/streams64*`). (threefry2x32 also made a 32-bit draw as the XOR of its
   words.)
   Philox4x32 has a 64-bit key, as threefry2x32. On a CPU it made
   `jax.jit(simulate)` 27-31 % faster per mock, while `run_batch` stayed
