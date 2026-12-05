@@ -444,10 +444,13 @@ re-opened for this page.
 * **What.** The generator turns its displacements (Mpc/h) into velocities
   (km/s) with the factor aH f(k). simple-jax gives it
   aH = H(z_mid) / h / (1 + z_mid) of the mock's astropy cosmology, in km/s
-  per Mpc/h (`simple_jax/mock.py`, `generator_inputs`). SIMPLE 25add5b gives
-  lognormal_galaxies 100 √(Om0 (1+z)³ + Ode0)/(1+z) (`simple/simple.py`,
-  `run_lognormal_simulation_cpp`), which is a H(z) / h only for flat ΛCDM
-  without radiation and massive neutrinos.
+  per Mpc/h (`simple_jax/mock.py`, `generator_inputs`). SIMPLE up to
+  25add5b gives lognormal_galaxies 100 √(Om0 (1+z)³ + Ode0)/(1+z)
+  (`simple/simple.py`, `run_lognormal_simulation_cpp`), which is a H(z) / h
+  only for flat ΛCDM without radiation and massive neutrinos. Since
+  mlujnie/simple#24 (merged on 2026-12-03, in SIMPLE f346248) SIMPLE gives
+  the same aH as simple-jax, so this is no longer a difference from the
+  current SIMPLE.
 * **Why.** Both codes then move each galaxy along the line of sight by
   v_x (1 + z) / H(z) with astropy's H(z). With SIMPLE's aH the displacement
   is the generator's times aH(SIMPLE) / aH(cosmology), so the redshift-space
@@ -469,18 +472,20 @@ re-opened for this page.
   changes the galaxy P0 ∝ 1 + 2β/3 + β²/5 by +0.10 % and P2 ∝ 4β/3 + 4β²/7
   by +0.31 %. The
   stored reference ensembles `validation/references/rsd_full.h5` and
-  `generator_only.h5` were made with SIMPLE and so with SIMPLE's aH
-  (0.25 % smaller); they are to be remade once SIMPLE has the fix
-  (`validation/references/CHANGELOG.md`). The
-  statistical test that compares with the first
-  (`validation/tests/test_rsd.py`) detects a displacement scaled by 1.05
-  only in part (see its docstring). The two mixed combinations of the
-  validation also carry both values until then: with `--pipeline reference
-  --generator jax` the JAX generator gets the cosmology's aH inside SIMPLE,
-  and with `--pipeline jax --generator cpp` the JAX pipeline gets
-  velocities made with SIMPLE's aH (`validation/backends.py`).
+  `generator_only.h5` were first made with SIMPLE's old aH (0.25 % smaller)
+  and were remade with SIMPLE f346248 (`validation/references/CHANGELOG.md`,
+  2026-12-04). Measured there, on the same 50 seeds: the mean P0 of n_gal,
+  intensity and cross rose by 0.06 to 0.09 % and the mean P2 by 0.37 to
+  0.40 % (medians over the bins), close to this estimate. The statistical
+  test that compares with the first (`validation/tests/test_rsd.py`)
+  detects a displacement scaled by 1.05 only in part (see its docstring).
+  With a SIMPLE older than f346248, the two mixed combinations of the
+  validation carry both values: with `--pipeline reference --generator jax`
+  the JAX generator gets the cosmology's aH inside SIMPLE, and with
+  `--pipeline jax --generator cpp` the JAX pipeline gets velocities made
+  with SIMPLE's aH (`validation/backends.py`).
 * **Source.** `validation/tests/test_cosmology.py::test_aH`; the same fix
-  is proposed for SIMPLE in mlujnie/simple #24.
+  in SIMPLE is mlujnie/simple #24.
 
 ### 13. The mesh must have cubic cells, and the generator works on it
 

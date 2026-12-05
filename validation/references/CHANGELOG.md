@@ -241,3 +241,24 @@ with, and why.
   (sky_pixel_noise_change of tests/test_model_regression.py, removed). The
   other pk_model references are not remade. simple-jax 3bba9c4. Python
   3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-12-04 rsd_full and generator_only: remade with SIMPLE f346248 (main
+  after mlujnie/simple#24, which gives lognormal_galaxies aH = H(z) / h /
+  (1 + z) of the astropy cosmology, 103.448 km/s/(Mpc/h) here, in place of
+  100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z) = 103.187), so that the stored
+  C++ ensembles now have the aH that simple-jax gives its generator (see
+  the line of 2026-11-16). Was SIMPLE fb42ed3 (rsd_full) and 5b792a5
+  (generator_only). Same 50 seeds (101 to 150). Identical: N_gal, N_exp,
+  box_size, k, k_G and mean_intensity; P_G differs by at most 3.1e-9
+  relative (a different machine and compiler, not the change). The
+  redshift-space multipoles, mean over the 50 seeds, move as the linear
+  Kaiser estimate of docs/differences_from_simple.md, entry 12 (P0 +0.10 %,
+  P2 +0.31 %) says: rsd_full P0 of n_gal, intensity and cross by +0.06 to
+  +0.09 % (median over the 37 bins), P2 by +0.37 to +0.40 %; generator_only
+  n_gal P0 and P2 by at most 9.6e-4 and 3.6e-3 of the largest |mean|. Every
+  change of a mean is at most 0.28 of the 50-seed error of that bin. The
+  galaxy and intensity means per slice move by at most 1.2e-4 relative
+  (galaxies moved across slice edges), intensity_mean by 2.4e-7.
+  lognormal_galaxies bb7334c with local changes not recorded in the file
+  ("-dirty"; built on macOS). simple-jax 3bba9c4 (validation code
+  unchanged since). Python 3.8.18, numpy 1.24.3, scipy 1.10.1, astropy
+  5.2.2, on Maja's MacBook Pro (M1 Pro, osx-64 conda environment).
