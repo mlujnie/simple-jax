@@ -252,13 +252,14 @@ with, and why.
   relative (a different machine and compiler, not the change). The
   redshift-space multipoles, mean over the 50 seeds, move as the linear
   Kaiser estimate of docs/differences_from_simple.md, entry 12 (P0 +0.10 %,
-  P2 +0.31 %) says: rsd_full P0 of n_gal, intensity and cross by +0.06 to
-  +0.09 % (median over the 37 bins), P2 by +0.37 to +0.40 %; generator_only
+  P2 +0.31 %) says: rsd_full P0 of n_gal, intensity and cross by +0.08 to
+  +0.09 %, P2 by +0.33 to +0.38 % (median of the signed relative change
+  over the 18 bins below k_N/2, where test_rsd.py compares); generator_only
   n_gal P0 and P2 by at most 9.6e-4 and 3.6e-3 of the largest |mean|. Every
   change of a mean is at most 0.28 of the 50-seed error of that bin. The
-  galaxy and intensity means per slice move by at most 1.2e-4 relative
-  (galaxies moved across slice edges), intensity_mean by 2.4e-7.
+  galaxy and intensity means per slice move by at most 1.65e-4 and
+  1.85e-4 of their own value (galaxies moved across slice edges), intensity_mean by 2.4e-7.
   lognormal_galaxies bb7334c with local changes not recorded in the file
   ("-dirty"; built on macOS). simple-jax 3bba9c4 (validation code
   unchanged since). Python 3.8.18, numpy 1.24.3, scipy 1.10.1, astropy
-  5.2.2, on Maja's MacBook Pro (M1 Pro, osx-64 conda environment).
+  5.2.2, on a MacBook Pro (M1 Pro, osx-64 conda environment).

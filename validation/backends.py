@@ -172,10 +172,10 @@ def run_reference_jax_generator(config, seed):
     the Python SIMPLE_JAX_PYTHON, with the inputs SIMPLE would give the C++
     code, except aH: the JAX generator gets a H(z) of the cosmology, as in
     the JAX pipeline (simple_jax.mock.IntensityMock.generator_inputs), while
-    SIMPLE up to 25add5b gives the C++ code 100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z),
+    SIMPLE before b73e7d5 gives the C++ code 100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z),
     which is 0.25 % smaller for the validation cosmology at z = 2.2245 (see
     docs/differences_from_simple.md, "aH given to the generator"); SIMPLE
-    f346248 and later give it the same aH as here (mlujnie/simple#24). The JAX
+    b73e7d5 (mlujnie/simple#24) and later give it the same aH as here. The JAX
     generator writes the catalog and its P_G table where the C++ code would,
     and SIMPLE goes on as usual."""
     from simple.simple import LognormalIntensityMock
@@ -216,8 +216,8 @@ def run_jax(config, seed, generator):
     luminosities and the noise drawn with jax.random from `seed`. Returns
     what run() returns. Needs JAX, so a recent Python. With generator "cpp"
     the velocities are made with SIMPLE's aH (cpp_catalog), which for SIMPLE
-    up to 25add5b is 0.25 % smaller than the aH of generator "jax" for the
-    validation cosmology and since SIMPLE f346248 equal to it
+    before b73e7d5 is 0.25 % smaller than the aH of generator "jax" for the
+    validation cosmology and since b73e7d5 (mlujnie/simple#24) equal to it
     (docs/differences_from_simple.md, "aH given to the generator"); the
     compiled pipelines only have generator "jax"."""
     import jax
