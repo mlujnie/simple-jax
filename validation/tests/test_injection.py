@@ -33,9 +33,19 @@ At 1e-10, z and flux match only if a port copies SIMPLE's interpolations:
 z(D) linear between N_mesh[0] redshifts (assign_redshift_along_axis) and
 D_L(z) linear between 1000 redshifts spanning the catalog (assign_flux). Their
 errors against astropy are at most 8.7e-6 in z and 4.9e-9 in flux (measured
-for test_catalog.py on config 1's grid, which config 3 shares). This
-is intended: the JAX port copies them, so that the detected flags agree galaxy
-by galaxy (Maja's answer 2 in the catalog-stage plan, 2026-10-29).
+for test_catalog.py on config 1's grid, which config 3 shares). The JAX port
+copies the D_L table but not the z(D) table: it takes each galaxy's redshift
+from the inverse of D(z) (simple_jax.cosmology.redshift_at_distance; Maja's
+decision of 2026-12-02, which replaces her answer 2 in the catalog-stage plan
+of 2026-10-29). So the JAX pipeline runs twice here:
+
+* "jax", as it is: its z differs from the stored one by the error of SIMPLE's
+  table, and the flux, the intensity meshes and their P(k) follow. See the
+  tolerances of JAX_RTOL and JAX_MESH_RTOL below.
+* "jax with SIMPLE's z(D) table": the same pipeline with
+  catalog.redshift_along_los replaced by a copy of SIMPLE's table
+  (simple_table_redshifts below), which tests every later step as sharply as
+  before the decision (JAX_TABLE_RTOL, MESH_RTOL).
 
 A port matches the stored z and flux to 1e-10 only if it also computes the
 distance D_min + x in float32, as SIMPLE does: the stored positions are
@@ -43,18 +53,30 @@ float32 (as lognormal_galaxies writes them), and numpy 1.x adds the float64
 minimum_distance to them in float32. SIMPLE (5b792a5, numpy 1.24) with the
 positions cast to float64 differs from the stored z by 5.6e-7 (2.3e-7 of the
 largest z), and the JAX pipeline, which sums in float64, agrees with that
-SIMPLE run to 8e-15 in z. The JAX z, RSD redshift and flux are therefore
+SIMPLE run to 8e-15 in z (with SIMPLE's z(D) table, simple-jax up to
+19eba7b). With SIMPLE's z(D) table, the JAX z, RSD redshift and flux are therefore
 compared galaxy by galaxy to 2e-6, about 4 times their largest difference (z 2.3e-7, flux
-5.5e-7 of the galaxy's value); the copy of the interpolations is tested to
-1e-12 in test_catalog.py. The JAX mean
+5.5e-7 of the galaxy's value). The JAX mean
 intensity is compared to 1e-7, as in test_mask_mesh.py: SIMPLE finds the
 slice redshifts with astropy's z_at_value (to about 1e-8 in z), the JAX code
 by interpolation (noise.slice_redshifts), and the two differ by up to 3.2e-9.
-These tolerances are in JAX_RTOL, and are relative to each value (all three
+These tolerances are in JAX_TABLE_RTOL, and are relative to each value (all three
 are positive). With a flux-limit mesh the mean intensity is instead the
 measured mean of the intensity mesh, as in SIMPLE, which is float32 there:
 the JAX mean differs by up to 1.9e-7 (detected_min_flux_mesh), so it is
 compared to MESH_MEAN_RTOL = 1e-6.
+
+The JAX pipeline as it is, with its own z (largest differences from the stored
+values over the thirteen runs, simple-jax 94e047d, jax 0.12.1,
+project files pr-checks/simple-jax-pr144/author_injection_diffs_*.log): z and the
+RSD redshift 4.5e-6 of the galaxy's value (8.8e-6 absolute, the error of
+SIMPLE's table), flux 1.1e-5, the RSD shift 1.1e-6, compared to JAX_RTOL =
+1e-5, 3e-5 and 5e-6; the intensity meshes 9.3e-6 and their P(k) 8.8e-6 of the
+largest |value|, compared to JAX_MESH_RTOL = 3e-5; the mean intensity 3.2e-9,
+and with a flux-limit mesh (the measured mean of the mesh) 5.7e-6, compared to
+1e-7 and JAX_MESH_MEAN_RTOL = 2e-5. Detection and cells are compared exactly:
+no galaxy of the catalog is so close to a flux limit that the 1.1e-5 changes
+its detection, and the n_gal meshes are equal.
 """
 import h5py
 import numpy as np
@@ -74,9 +96,15 @@ pytestmark = pytest.mark.fast
 
 MESH_RTOL = 1e-5
 FLOAT64_RTOL = 1e-10
-JAX_RTOL = {"cosmo_redshift": 2e-6, "RSD_redshift": 2e-6, "flux": 2e-6,
-            "mean_intensity": 1e-7, "RSD_Position_shift": 2e-6}  # see above
-MESH_MEAN_RTOL = 1e-6  # the measured mean intensity with a flux-limit mesh, see above
+# the JAX pipeline with SIMPLE's z(D) table, and as it is (see above)
+JAX_TABLE = "jax with SIMPLE's z(D) table"
+JAX_TABLE_RTOL = {"cosmo_redshift": 2e-6, "RSD_redshift": 2e-6, "flux": 2e-6,
+                  "mean_intensity": 1e-7, "RSD_Position_shift": 2e-6}
+JAX_RTOL = {"cosmo_redshift": 1e-5, "RSD_redshift": 1e-5, "flux": 3e-5,
+            "mean_intensity": 1e-7, "RSD_Position_shift": 5e-6}
+JAX_MESH_RTOL = 3e-5
+# the measured mean intensity with a flux-limit mesh, see above
+MESH_MEAN_RTOL, JAX_MESH_MEAN_RTOL = 1e-6, 2e-5
 FLOAT32_KEYS = ["intensity_mesh", "n_gal_mesh"] + [
     tracer + "_P" + ell for tracer in backends.TRACERS + backends.SKY_TRACERS for ell in "02"]
 
@@ -100,13 +128,35 @@ def assert_close(actual, expected, rtol, key=""):
                                    atol=rtol * np.max(np.abs(expected)), err_msg=key)
 
 
-@pytest.mark.parametrize("pipeline", ["reference", "jax"])
+def simple_table_redshifts(n_x):
+    """A replacement of simple_jax.catalog.redshift_along_los that copies
+    SIMPLE's assign_redshift_along_axis: z(D) interpolated linearly between
+    n_x redshifts spaced evenly from z_mid - dz - 0.1 to z_mid + dz + 0.1
+    (simple-jax's own code up to 19eba7b). dz is not changed."""
+    import jax.numpy as jnp
+    from simple_jax import catalog, cosmology
+    exact = catalog.redshift_along_los
+
+    def redshift_along_los(x, z_mid, L_x, cosmo):
+        _, dz = exact(x, z_mid, L_x, cosmo)
+        zs = jnp.linspace(z_mid - dz - 0.1, z_mid + dz + 0.1, n_x)
+        D_min = cosmology.comoving_distance(z_mid - dz, cosmo)  # Mpc
+        h = cosmo["H0"] / 100
+        return jnp.interp(D_min + x / h, cosmology.comoving_distance(zs, cosmo), zs), dz
+    return redshift_along_los
+
+
+@pytest.mark.parametrize("pipeline", ["reference", "jax", JAX_TABLE])
 @pytest.mark.parametrize("config_name", INJECTION_CONFIGS + list(INJECTION_BRANCHES))
-def test_pipeline_matches_reference(pipeline, config_name):
+def test_pipeline_matches_reference(pipeline, config_name, monkeypatch):
     # skips the test if the pipeline's code (SIMPLE, or JAX) is not installed
-    pytest.importorskip({"reference": "simple.simple", "jax": "simple_jax.mock"}[pipeline])
+    pytest.importorskip("simple.simple" if pipeline == "reference" else "simple_jax.mock")
     catalog, stored = load_injection()
-    results = backends.run_injected(injection_config(config_name), catalog, pipeline)
+    config = injection_config(config_name)
+    if pipeline == JAX_TABLE:
+        from simple_jax import catalog as jax_catalog
+        monkeypatch.setattr(jax_catalog, "redshift_along_los", simple_table_redshifts(config["N_mesh"][0]))
+    results = backends.run_injected(config, catalog, "reference" if pipeline == "reference" else "jax")
     assert_matches_reference(results, stored[config_name], catalog, config_name, pipeline)
 
 
@@ -114,16 +164,21 @@ def assert_matches_reference(results, stored, catalog, config_name, pipeline):
     """The results of a pipeline on the injected catalog equal the stored
     ones of config_name, to the tolerances of the module docstring."""
     assert sorted(results) == sorted(stored)
+    jax = pipeline != "reference"
+    # per galaxy, the measured mean of a mesh, and the float32 meshes and P(k)
+    rtol, mean_rtol, mesh_rtol = {"reference": (None, None, MESH_RTOL),
+                                  JAX_TABLE: (JAX_TABLE_RTOL, MESH_MEAN_RTOL, MESH_RTOL),
+                                  "jax": (JAX_RTOL, JAX_MESH_MEAN_RTOL, JAX_MESH_RTOL)}[pipeline]
     for key, expected in stored.items():
-        if pipeline == "jax" and key == "mean_intensity" and "min_flux_mesh" in config_name:
-            np.testing.assert_allclose(results[key], expected, rtol=MESH_MEAN_RTOL, err_msg=key)
-        elif pipeline == "jax" and key in JAX_RTOL:  # value by value
-            np.testing.assert_allclose(results[key], expected, rtol=JAX_RTOL[key], err_msg=key)
-        elif pipeline == "jax" and key == "RSD_Position":  # the RSD shift, galaxy by galaxy
+        if jax and key == "mean_intensity" and "min_flux_mesh" in config_name:
+            np.testing.assert_allclose(results[key], expected, rtol=mean_rtol, err_msg=key)
+        elif jax and key in rtol:  # value by value
+            np.testing.assert_allclose(results[key], expected, rtol=rtol[key], err_msg=key)
+        elif jax and key == "RSD_Position":  # the RSD shift, galaxy by galaxy
             np.testing.assert_allclose(results[key] - catalog["Position"],
-                                       expected - catalog["Position"], rtol=JAX_RTOL[key + "_shift"])
+                                       expected - catalog["Position"], rtol=rtol[key + "_shift"])
         else:
-            assert_close(results[key], expected, MESH_RTOL if key in FLOAT32_KEYS else FLOAT64_RTOL, key)
+            assert_close(results[key], expected, mesh_rtol if key in FLOAT32_KEYS else FLOAT64_RTOL, key)
 
 
 def test_reference_is_consistent():

@@ -273,6 +273,15 @@ arrays, and `np.asarray` turns one into a numpy array. A JAX array cannot
 be changed in place (`P0[0] = 1` raises a `TypeError`), so convert it
 first if you need to.
 
+### Galaxy redshifts and fluxes differ slightly
+
+SIMPLE reads each galaxy's redshift from a table of z(D) with N_mesh[0]
+entries; simple-jax computes the redshift at the galaxy's distance. For 64
+cells over 512 Mpc/h at z = 2.2245 the redshifts differ by up to 8.7e-6 and
+the fluxes by 1.1e-5, and by less on finer meshes. This matters only when
+you compare the two codes galaxy by galaxy
+([Differences from SIMPLE](differences_from_simple.md), entry 19).
+
 ### float32 and float64
 
 As in SIMPLE, the meshes and their Fourier transforms are float32. The k

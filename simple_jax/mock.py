@@ -702,8 +702,8 @@ class IntensityMock:
         D(z_mid + dz) - D(z_mid - dz) = L_x (catalog.redshift_along_los). The
         left side grows with dz, so the near end is at z > 0 (dz < z_mid) only
         if L_x < D(2 z_mid) - D(0) = D(2 z_mid). The distance tables end at
-        2 z_mid + 0.1, and catalog.redshift_along_los clamps beyond them
-        without an error."""
+        2 z_mid + 0.1, and catalog.redshift_along_los clamps dz to z_mid for
+        a longer box, without an error."""
         if self.box[0] >= self.box_limit:
             raise ValueError(
                 f"the box is {self.box[0]:.6g} Mpc/h long along the line of sight (the first axis), "
@@ -722,8 +722,7 @@ class IntensityMock:
             z = jnp.full(len(position), self.z_mid)
         else:
             self.check_box_length()  # a mock made with single_redshift can have a longer box
-            z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box[0],
-                                              self.N_mesh[0], self.cosmo)
+            z, _ = catalog.redshift_along_los(position[:, 0], self.z_mid, self.box[0], self.cosmo)
         results = {"cosmo_redshift": z}
         if velocity is not None:  # move each galaxy along x by its velocity; z and flux stay
             x_RSD, z_RSD = catalog.rsd(position[:, 0], jnp.asarray(velocity, dtype=float)[:, 0],
@@ -1153,7 +1152,7 @@ class IntensityMock:
         is the box length along the line of sight. For a mock with
         single_redshift whose box is not shorter than D(2 z_mid)
         (check_box_length), it is z_mid, the largest value of the table."""
-        return float(catalog.redshift_along_los(0.0, self.z_mid, self.box[0], self.N_mesh[0], self.cosmo)[1])
+        return float(catalog.redshift_along_los(0.0, self.z_mid, self.box[0], self.cosmo)[1])
 
     def generator_inputs(self):
         """The generator's inputs: the input P(k) table (k, P), the growth
