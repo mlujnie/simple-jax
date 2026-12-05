@@ -259,7 +259,9 @@ with, and why.
   change of a mean is at most 0.28 of the 50-seed error of that bin. The
   galaxy and intensity means per slice move by at most 1.65e-4 and
   1.85e-4 of their own value (galaxies moved across slice edges), intensity_mean by 2.4e-7.
-  lognormal_galaxies bb7334c with local changes not recorded in the file
-  ("-dirty"; built on macOS). simple-jax 3bba9c4 (validation code
+  lognormal_galaxies bb7334c with local changes ("-dirty"): build settings
+  for macOS only (the include and library paths of libomp and rpath flags
+  in the Makefiles) and a rebuilt binary of calc_cpk_const_los_v2, which
+  the references do not use; no source file changed. simple-jax 3bba9c4 (validation code
   unchanged since). Python 3.8.18, numpy 1.24.3, scipy 1.10.1, astropy
   5.2.2, on a MacBook Pro (M1 Pro, osx-64 conda environment).
