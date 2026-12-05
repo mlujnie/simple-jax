@@ -6,23 +6,31 @@ script, and says in words what happens in a mock.
 
 ## Install
 
-simple-jax is not on PyPI yet. Install it from GitHub, in Python 3.12 or
-later (tested in 3.12 and 3.13):
+simple-jax needs Python 3.12 or later (tested in 3.12 and 3.13) and JAX 0.12
+or later (tested with JAX 0.12.0.1 and 0.12.1). It is not on PyPI yet, so
+install it from GitHub, in a fresh environment:
 
+    python3.12 -m venv simple-jax-env
+    source simple-jax-env/bin/activate
     pip install git+https://github.com/mlujnie/simple-jax
 
 This installs `simple_jax` with numpy, scipy, astropy, h5py, pyyaml and JAX
-for CPUs. The quickstart's plot also needs `pip install matplotlib`. To edit
-the code, clone the repository and install it editable:
+for CPUs. In a Python older than 3.12 the install finishes without an error
+but without JAX, and `import simple_jax.mock` then stops with
+`No module named 'jax'`. The examples are not part of this install. To get
+them, or to edit the code, clone the repository and install the clone
+instead (editable):
 
     git clone https://github.com/mlujnie/simple-jax.git
     cd simple-jax
     pip install -e .
+    pip install matplotlib    # for the plots of the examples
 
 For an NVIDIA GPU (Linux only), add JAX's CUDA build, as in
 [JAX's installation guide](https://docs.jax.dev/en/latest/installation.html):
-`pip install -U "jax[cuda13]"`, or `"jax[cuda12]"` if the driver is too old
-for CUDA 13. JAX then reserves 75 % of the GPU memory when it starts
+`pip install -U "jax[cuda13]"` (NVIDIA driver 580 or later), or
+`"jax[cuda12]"` for a driver from 525 on. `python -c "import jax; print(jax.devices())"`
+should then list a GPU device, not only `CpuDevice(id=0)`. JAX then reserves 75 % of the GPU memory when it starts
 ([GPU memory allocation](https://docs.jax.dev/en/latest/gpu_memory_allocation.html)).
 To reserve less, or to take memory only as needed, set one of these before
 starting Python:
@@ -39,8 +47,9 @@ has the inputs as a Python dictionary, and
 reads them from
 [examples/quickstart.yaml](https://github.com/mlujnie/simple-jax/blob/main/examples/quickstart.yaml),
 which explains every input with its unit and default. From a clone, run
-`python examples/quickstart.py`. It takes about 15 s on a 4-core laptop
-CPU, most of it compiling.
+`python examples/quickstart.py`. It takes 10 to 15 s on a 4-core CPU, most
+of it compiling. Both scripts write the same file names into the current
+folder.
 
 **1. The inputs.** A mock is described by one dictionary, SIMPLE's input
 dictionary, or the YAML file of it. The quickstart's inputs are in groups:

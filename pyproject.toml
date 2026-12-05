@@ -21,10 +21,15 @@ readme = "README.md"
 # So Python 3.8 is allowed, and jax is a dependency only from Python 3.12 on
 # (the version CI tests; current jax needs it too): in Python 3.8 this
 # installs the validation's dependencies without jax.
+# jax>=0.12: the tests ran with jax 0.12.0.1 and 0.12.1 (docs/classes.md).
+# pip keeps a jax that is already installed if it satisfies the dependency,
+# and jax 0.9.2 and older stop with 'unrecognized PRNG implementation
+# "philox4x32"'. The README's quickstart also ran with jax 0.10.2 and 0.11.0
+# (Python 3.12, 2026-12-05), but no test has run with them.
 requires-python = ">=3.8"
 dependencies = [
     "numpy", "scipy", "astropy", "h5py", "pyyaml",
-    "jax; python_version >= '3.12'",
+    "jax>=0.12; python_version >= '3.12'",
 ]
 
 # The validation adds pytest, and matplotlib for the plots of its HTML report

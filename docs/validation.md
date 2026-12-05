@@ -31,7 +31,7 @@ The tests come in three tiers, chosen with pytest markers:
 
 | Marker | Contents | Runs on |
 | --- | --- | --- |
-| `fast` | deterministic tests on stored inputs, no lognormal_galaxies; with JAX also the statistical tests of `test_realspace.py` on 50 mocks made by the compiled `run_batch` (`test_jitted.py`), since the other statistical tests run the mock op by op | laptop: about 11 minutes with JAX on a 4-core CPU, plus 1 minute for `test_jitted.py`; under a minute in Python 3.8 without JAX, where the JAX tests are skipped |
+| `fast` | deterministic tests on stored inputs, no lognormal_galaxies; with JAX also the statistical tests of `test_realspace.py` on 50 mocks made by the compiled `run_batch` (`test_jitted.py`), since the other statistical tests run the mock op by op | laptop: about 11 minutes with JAX on a 4-core CPU, plus 1 minute for `test_jitted.py` (22 to 30 minutes in all on 4-core cloud machines, December 2026); under a minute in Python 3.8 without JAX, where the JAX tests are skipped |
 | `statistical` | seed ensembles of small configs | laptop or cluster, minutes |
 | `full` | the paper configuration with 100 seeds (`test_paper.py`; first `python -m validation.paper`) | cluster, or with `--pipeline jax --generator jax` about 3 hours on a 4-core CPU with 16 GB, no GPU (7.2 GB per realization, JAX 0.12) |
 
