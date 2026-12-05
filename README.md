@@ -270,8 +270,9 @@ quick tests:
 
 They take 11 to 30 minutes on a 4-core CPU, depending on the machine (4-core
 cloud machines took 22 to 30 minutes in December 2026), and end with a line
-like `1161 passed, 267 skipped`. The skipped tests are expected: they need
-SIMPLE itself, which is not installed here.
+like `1161 passed, 267 skipped`. The skipped tests are expected: 260 of
+them need SIMPLE itself, which is not installed here, and 7 need camb, dask
+or the large input files made by `python -m validation.paper`.
 [Validation](docs/validation.md) explains the tests and how to run them,
 and [Developer notes](docs/developer.md) the layout of the repository.
 
