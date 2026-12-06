@@ -49,7 +49,8 @@ scipy, astropy, h5py, pyyaml and JAX for CPUs. To check the install:
 
     python -c "import jax, simple_jax.mock; print(simple_jax.__version__, jax.__version__, jax.devices())"
 
-prints the two versions and `[CpuDevice(id=0)]`.
+prints the two versions and `[CpuDevice(id=0)]`. The second number, the JAX
+version, must be 0.12 or later.
 
 The examples and notebooks are not part of this install. To get them, or
 to edit the code, clone the repository and install the clone instead
@@ -60,14 +61,17 @@ to edit the code, clone the repository and install the clone instead
     pip install -e .
     pip install matplotlib    # for the plots of the examples
 
-If the check fails:
+If something goes wrong:
 
-* `ModuleNotFoundError: No module named 'jax'`: the Python is older than
-  3.12. There the install finishes without an error but without JAX
-  (Python 3.8 is allowed only for the validation next to SIMPLE). Make an
-  environment with Python 3.12 or later and install again.
-* `ValueError: unrecognized PRNG implementation "philox4x32"`: the JAX is
-  too old (seen with JAX 0.9.2). `pip install -U jax` gets the current one.
+* The check stops with `ModuleNotFoundError: No module named 'jax'`: the
+  Python is older than 3.12. There the install finishes without an error
+  but without JAX (Python 3.8 is allowed only for the validation next to
+  SIMPLE). Make an environment with Python 3.12 or later and install again.
+* The check prints a JAX version below 0.12, or making a mock stops with
+  `ValueError: unrecognized PRNG implementation "philox4x32"` (seen with
+  JAX 0.6.2 to 0.10.1) or `jax.errors.UnexpectedTracerError` (JAX 0.4.38
+  and 0.5.3): the JAX is too old. The check itself does not notice this.
+  `pip install -U jax` gets the current JAX.
 
 JAX has CPU builds for Linux, macOS (Apple silicon) and, as experimental,
 Windows ([JAX's installation guide](https://docs.jax.dev/en/latest/installation.html));
@@ -268,8 +272,8 @@ quick tests:
     pip install -e ".[validation]"
     pytest -m fast
 
-They take 11 to 30 minutes on a 4-core CPU, depending on the machine (4-core
-cloud machines took 22 to 30 minutes in December 2026), and end with a line
+They take 11 to 32 minutes on a 4-core CPU, depending on the machine (4-core
+cloud machines took 22 to 32 minutes in December 2026), and end with a line
 like `1161 passed, 267 skipped`. The skipped tests are expected: 260 of
 them need SIMPLE itself, which is not installed here, and 7 need camb, dask
 or the large input files made by `python -m validation.paper`.
