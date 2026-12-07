@@ -78,16 +78,14 @@ Each was decided by the maintainer, on the date given.
   2-5 % less peak memory. Why run_batch gains nothing was not
   investigated (unexplained).
 
-* `catalog`: the redshift table error of 8.7e-6 is for config 1.
+* `catalog`: the error of SIMPLE's redshift table, 8.7e-6, is for config 1;
+  simple-jax does not copy that table (differences_from_simple.md, entry 19).
 * `files`: SIMPLE a064a48 loses the selection_function in from_file, so the
   expected n_gal per slice of a loaded mock is 0.960-0.963 of its value
   (SIMPLE a064a48 on the injected catalog of `validation/tests/test_files.py`,
   with realspace_probabilistic's min_flux mesh and selection_function). The
   1e-6 position error of SIMPLE's own files is checked in
   `validation/tests/test_save_load.py`.
-* `linear_power`: the three neutrino simplifications move P by 1-2 % for
-  config 1 (Planck18 with m_nu = [0, 0, 0.06] eV, z = 2.2245). These numbers
-  come from the reviewer of simple-jax #66 and are unconfirmed.
 * `lognormal_catalog`: the timings of the two Poisson samplers (where
   jax.random.poisson becomes faster) and the 3.3e-15 accuracy of the float64
   inversion were measured in simple-jax #77 (CPU, 4 cores, float64). The

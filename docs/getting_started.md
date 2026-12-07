@@ -45,7 +45,8 @@ CPU, most of it compiling.
 **1. The inputs.** A mock is described by one dictionary, SIMPLE's input
 dictionary, or the YAML file of it. The quickstart's inputs are in groups:
 
-* the cosmology (`Planck18` here; any astropy cosmology works) and the
+* the cosmology (`Planck18` here; any astropy cosmology, but one whose dark-energy w
+  changes with redshift needs P(k) and f(k) tables, see [Inputs](inputs.md)) and the
   primordial power spectrum
   (`n_s`, `lnAs`), from which simple-jax computes the linear matter P(k)
   and growth rate f(k);
@@ -79,7 +80,10 @@ inputs. `run_batch` computes the input P(k) on its first call, compiles the
 whole mock once, and runs it for all seeds together. A seed fixes every random number
 of a mock: the same seed gives the same mock with the same function.
 (`run_batch` and `jax.jit(simulate)` are compiled; they gave the same mock
-as `run()` in every check, but this is not guaranteed on every platform; see [Classes](classes.md).)
+as `run()` in every check, but this is not guaranteed on every platform; see [Classes](classes.md).
+If you compile `jax.jit(mock.simulate)` yourself, a mock with more galaxies
+than its catalog has rows comes back as NaN; do not leave such mocks out of
+an average, see "A catalog that did not fit" in [Outputs](outputs.md).)
 
 **3. The results.** `results` is a dictionary of JAX arrays, each with one
 row per seed: `k`, the power spectra `intensity_P0`, `intensity_P2`,
@@ -144,8 +148,8 @@ step](classes.md) names the function of each.
    lognormal_galaxies, which draws other random numbers than the C++ code
    SIMPLE calls.
 1. **Redshifts, luminosities and fluxes.** Each galaxy's redshift follows
-   from its distance along the line of sight, with the box centred at the
-   input redshift. With RSD, its position is moved by its velocity along the
+   from its distance along the line of sight; the input redshift is the
+   middle of the box in redshift ([Conventions](conventions.md)). With RSD, its position is moved by its velocity along the
    line of sight. Its luminosity is drawn from the luminosity function, and
    its line flux follows from the luminosity distance.
 2. **Selection.** A galaxy whose flux is above the flux limit is detected.
@@ -160,10 +164,11 @@ step](classes.md) names the function of each.
 4. **The means.** The mean intensity Ī (one number, averaged over the
    slices along the line of sight) and the mean galaxy density n̄(z) of
    each slice are computed from the luminosity function and the selection
-   (with a flux limit per cell, Ī is the measured mean of the map).
+   (with a flux limit per cell, Ī is the measured mean of the map). The
+   intensity map is returned divided by Ī.
 5. **Noise.** Gaussian pixel noise is drawn in every cell, kept as its own
-   map.
-6. **Power spectra.** The maps are divided by their means. From the
+   map, also in units of Ī.
+6. **Power spectra.** The galaxy map is divided by n̄(z). From the
    intensity map, the sky is subtracted if asked, the noise is added, and
    the mean of each slice along the line of sight is subtracted. The mask
    is applied to both maps, and the monopole and quadrupole of the power

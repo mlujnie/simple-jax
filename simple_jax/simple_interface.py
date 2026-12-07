@@ -13,7 +13,13 @@ adds only what SIMPLE's class has on top of the pipeline:
 * the results of a mock, kept on the instance in CPU memory (numpy arrays and
   astropy quantities), as SIMPLE's attributes: self.cat (a dictionary of the
   catalog columns), self.intensity_mesh, self.noise_mesh, self.n_gal_mesh and,
-  on request, self.matter_mesh and self.velocity_mesh;
+  on request, self.matter_mesh and self.velocity_mesh. As in SIMPLE, the
+  intensity and noise meshes are quantities in units of the mean intensity:
+  their values are of order one and their unit is mean_intensity (e.g.
+  3.7e-23 erg/s/cm^2/arcsec^2/AA), so mesh.value is the map divided by the
+  mean intensity and mesh.to(lim.unit) the map in the map unit (float32, as
+  the mesh: mesh.astype(np.float64).to(lim.unit) before squaring an I_lambda
+  map, whose squares are below the float32 range);
 * SIMPLE's step methods (run_lognormal_simulation, assign_*,
   get_galaxy_indices, apply_selection_function, paint_*_mesh,
   get_intensity_noise_cube, Pk_multipoles, run): each calls the pure steps of
@@ -42,7 +48,8 @@ import h5py
 import numpy as np
 
 from simple_jax import catalog, gaussian_power, linear_power, lognormal_catalog, mean_intensity, tools
-from simple_jax.mock import FLUX_UNIT, GALAXY_TRACERS, TRACERS, IntensityMock, evaluate
+from simple_jax import inputs
+from simple_jax.mock import FLUX_UNIT, GALAXY_TRACERS, TRACERS, IntensityMock
 
 import jax.numpy as jnp  # noqa: E402 (after simple_jax, which sets float64)
 
@@ -76,6 +83,12 @@ class LognormalIntensityMock:
         self.out_dir = input_dict.get("out_dir", "./data")
         self.outfile_prefix = input_dict.get("outfile_prefix", "example")
         self.seed_lognormal = input_dict.get("seed_lognormal")
+        if isinstance(self.seed_lognormal, str):  # a YAML string: 'None' (as in SIMPLE's test file) or '7'
+            seed = inputs.evaluate("seed_lognormal", self.seed_lognormal)
+            if seed is not None and (isinstance(seed, bool) or not np.isscalar(seed) or not np.isfinite(seed)
+                                     or seed != int(seed)):
+                raise ValueError(f"seed_lognormal = {self.seed_lognormal!r} must be a whole number or None")
+            self.seed_lognormal = None if seed is None else int(seed)
         if self.seed_lognormal is None:
             self.seed_lognormal = np.random.randint(2**32 - 1)
         self.mock = IntensityMock(dict(input_dict, seed_lognormal=self.seed_lognormal,
@@ -84,6 +97,9 @@ class LognormalIntensityMock:
 
         # the results of SIMPLE's step methods, kept on the instance (see the module docstring)
         self.cat, self.intensity_mesh, self.noise_mesh, self.n_gal_mesh = {}, None, None, None
+        # the intensity mesh that paint_intensity_mesh or from_file made, and its
+        # mean intensity as a number in self.mock.unit (see mean_intensity)
+        self._painted = (None, None)
         self.matter_mesh, self.velocity_mesh = None, None  # the generator's grids, on request
 
     @property
@@ -129,19 +145,41 @@ class LognormalIntensityMock:
         N = len(self.cat["Position"])
         return self.quantities({key: np.asarray(value)[:N] for key, value in results.items()})
 
+    def in_mean_intensity(self, mesh):
+        """The intensity or noise mesh `mesh` (a quantity) as numbers in units
+        of mean_intensity; None stays None. A mesh that is in that unit (as
+        paint_intensity_mesh and get_intensity_noise_cube make it) keeps its
+        values; one set by hand in another unit is converted to
+        self.mock.unit and divided by the mean intensity in float32, as
+        IntensityMock.padded_run does with a given noise mesh."""
+        if mesh is None:
+            return None
+        I_mean = self.mean_intensity
+        if not I_mean.value > 0:  # no unit can be made of it
+            raise ValueError(f"the mean intensity is {I_mean}, so a mesh cannot be given in units of it: "
+                             "with a min_flux mesh it is the mean of intensity_mesh, which must be painted "
+                             "and not empty")
+        if mesh.unit == u.Unit(I_mean):
+            return mesh.value
+        # the same JAX division as padded_run's, so that both give the same float32 numbers
+        return np.asarray(jnp.asarray(mesh.to_value(self.mock.unit), jnp.float32)
+                          / jnp.asarray(I_mean.value).astype(jnp.float32))
+
     def meshes(self, tracers):
-        """The intensity, n_gal and noise meshes as numbers, for the P(k) of
-        `tracers`: zeros for a mesh that none of them needs (and for no noise);
-        an error if one of them needs a mesh that was not painted."""
-        for mesh, needed, paint in [(self.intensity_mesh, any(t != "n_gal" for t in tracers),
-                                     "paint_intensity_mesh"),
+        """The intensity, n_gal and noise meshes as numbers (the intensity and
+        the noise in units of mean_intensity), for the P(k) of `tracers`:
+        zeros for a mesh that none of them needs (and for no noise); an error
+        if one of them needs a mesh that was not painted."""
+        needs_I = any(t != "n_gal" for t in tracers)  # the tracers with the intensity map
+        for mesh, needed, paint in [(self.intensity_mesh, needs_I, "paint_intensity_mesh"),
                                     (self.n_gal_mesh, any(t in GALAXY_TRACERS for t in tracers),
                                      "paint_galaxy_mesh")]:
             if needed and mesh is None:
                 raise ValueError(f"the P(k) of {', '.join(tracers)} need {paint}() first")
-        return [np.zeros(self.mock.N_mesh) if mesh is None else mesh.to_value(unit) for mesh, unit in
-                [(self.intensity_mesh, self.mock.unit), (self.n_gal_mesh, u.Mpc**-3),
-                 (self.noise_mesh, self.mock.unit)]]
+        I, noise = [self.in_mean_intensity(mesh) if needs_I else None
+                    for mesh in (self.intensity_mesh, self.noise_mesh)]
+        n_gal = None if self.n_gal_mesh is None else self.n_gal_mesh.to_value(self.mock.Mpch**-3)
+        return [np.zeros(self.mock.N_mesh) if mesh is None else mesh for mesh in [I, n_gal, noise]]
 
     @property
     def N_gal_detected(self):
@@ -150,9 +188,23 @@ class LognormalIntensityMock:
 
     @property
     def mean_intensity(self):
-        """The mean intensity I_mean of the maps (step 4), a quantity in self.mock.unit."""
-        I = 0.0 if self.intensity_mesh is None else self.intensity_mesh.to_value(self.mock.unit)
-        return float(self.mock.means(jnp.asarray(I, jnp.float32))[0]) * self.mock.unit
+        """The mean intensity I_mean (step 4, IntensityMock.I_mean), a quantity
+        in self.mock.unit: the expected one, or, with a min_flux mesh, the
+        measured mean of the intensity mesh on the instance (0 without one).
+        For the mesh that paint_intensity_mesh or from_file made, that is the
+        mean it was divided by, which is kept, since the mean of the divided
+        mesh is 1 only to float32 rounding. It is kept as long as
+        self.intensity_mesh is that array: after a change of the array in
+        place (lim.intensity_mesh[:8] = 0) this is still the painted mean,
+        not the mean of the changed mesh; assign a new array
+        (lim.intensity_mesh = ...) to have its mean measured."""
+        if self.mock.S_lim_mesh is None:
+            return float(self.mock.I_mean()) * self.mock.unit
+        if self.intensity_mesh is None:
+            return 0.0 * self.mock.unit
+        if self.intensity_mesh is self._painted[0]:
+            return self._painted[1] * self.mock.unit
+        return float(np.mean(self.intensity_mesh.to_value(self.mock.unit), dtype=np.float64)) * self.mock.unit
 
     def run_lognormal_simulation(self, output_velocity=False, output_matter=False):
         """Make the lognormal catalog with the JAX generator for seed_lognormal,
@@ -164,13 +216,14 @@ class LognormalIntensityMock:
         Without input_pk_filename or f_growth_filename, P(k) and f(k) are
         computed from the cosmology with n_s and lnAs (simple_jax.linear_power;
         A_s at 0.05/Mpc, not SIMPLE's 0.002/Mpc) and saved to
-        out_dir/inputs/<outfile_prefix>_pk.h5.
+        out_dir/inputs/<outfile_prefix>_pk.h5. With input_pk_filename, only
+        the computed f(k) is used, and the saved P is NaN if n_s or lnAs is
+        not given.
 
         As lognormal_galaxies does for SIMPLE, it writes the generator's tables
         to out_dir/inputs/ (<outfile_prefix>_Rh_xi.h5, _pkG.h5 and _mpkG.h5;
         the galaxies' P_G is also kept in self.pkG). On request it also keeps
-        and writes two fields on the generator's grid (cubic cells, max(N_mesh)
-        along the longest side):
+        and writes two fields on the mesh (the generator's grid):
         * output_matter: the lognormal matter density delta_m, in
           self.matter_mesh and in
           out_dir/lognormal/<outfile_prefix>_density_lognormal_rlz0.h5;
@@ -192,10 +245,9 @@ class LognormalIntensityMock:
             files.save_datasets(self.output_filename("inputs", ending),
                                 {"k": (k_G, "littleh / Mpc"), "P_G": (P_G, "Mpc3 / littleh3")})
         # the catalog, and the matter density and velocity grids only on request
-        # (each grid is as large as one or three meshes). L_box in their files is
-        # the generator's box D n_i, which can be larger than box_size (see
-        # simple_jax.lognormal_field.grid); lognormal_galaxies writes the input lengths
-        box, x, v, grids = lognormal_catalog.from_tables(tables, list(self.mock.box), max(self.mock.N_mesh),
+        # (each grid is as large as one or three meshes), on the mesh itself:
+        # N_mesh cells in box_size, which is L_box in their files
+        box, x, v, grids = lognormal_catalog.from_tables(tables, self.mock.N_mesh, self.mock.box,
                                                          self.mock.N_gal, self.seed_lognormal, f_table, aH)
         self.cat = self.quantities({"Position": x, "Velocity": v})
         self.matter_mesh, self.velocity_mesh = None, None
@@ -256,11 +308,17 @@ class LognormalIntensityMock:
     def paint_intensity_mesh(self, position=None):
         """Paint the smoothed intensity mesh of the galaxies at
         self.cat[position] (by default RSD_Position with RSD, else Position)
-        into self.intensity_mesh, and return it."""
+        into self.intensity_mesh, and return it: a quantity in units of the
+        mean intensity, as in SIMPLE (see the module docstring)."""
         position = position or ("RSD_Position" if self.mock.RSD else "Position")
         cat = self.mock.padded(self.cat, [position, "luminosity", "cosmo_redshift", "detected"])
-        I = self.mock.intensity_map(cat, self.mock.cells(cat[position]))
-        self.intensity_mesh = np.asarray(I) * self.mock.unit
+        I, I_mean = self.mock.intensity_map(cat, self.mock.cells(cat[position]))
+        if not float(I_mean) > 0:  # the mesh would be 0 / 0, and no unit can be made of 0
+            raise ValueError(f"the mean intensity is {float(I_mean)} {self.mock.unit}, so the intensity mesh "
+                             "cannot be given in units of it: no galaxy is in the intensity map "
+                             "(see galaxy_selection and the flux limit)")
+        self.intensity_mesh = np.asarray(I) * u.Unit(float(I_mean) * self.mock.unit)
+        self._painted = (self.intensity_mesh, float(I_mean))
         return self.intensity_mesh
 
     def paint_galaxy_mesh(self, position=None):
@@ -269,16 +327,21 @@ class LognormalIntensityMock:
         and return it."""
         position = position or ("RSD_Position" if self.mock.RSD else "Position")
         cat = self.mock.padded(self.cat, [position, "detected"])
-        self.n_gal_mesh = np.asarray(self.mock.galaxy_map(cat, self.mock.cells(cat[position]))) * u.Mpc**-3
+        self.n_gal_mesh = np.asarray(self.mock.galaxy_map(cat, self.mock.cells(cat[position]))) * self.mock.Mpch**-3
         return self.n_gal_mesh
 
     def get_intensity_noise_cube(self):
-        """Draw the pixel noise with seed_lognormal into self.noise_mesh
+        """Draw the pixel noise with seed_lognormal into self.noise_mesh, a
+        quantity in units of the mean intensity, as the intensity mesh
         (nothing is done without sigma_noise)."""
         if self.mock.sigma_noise is not None:
-            I_mean = float(self.mean_intensity.to_value(self.mock.unit))  # float keeps the noise float32
-            noise_I = self.mock.noise_cube(self.seed_lognormal, I_mean)  # in units of I_mean
-            self.noise_mesh = np.asarray(noise_I) * I_mean * self.mock.unit
+            I_mean = self.mean_intensity
+            if not I_mean.value > 0:  # no unit can be made of it
+                raise ValueError(f"the mean intensity is {I_mean}, so the noise cannot be given in units of it: "
+                                 "with a min_flux mesh it is the mean of intensity_mesh, so call "
+                                 "paint_intensity_mesh first")
+            noise_I = self.mock.noise_cube(self.seed_lognormal, I_mean.value)  # in units of I_mean
+            self.noise_mesh = np.asarray(noise_I) * u.Unit(I_mean)
 
     def Pk_multipoles(self, tracer="intensity", save=False):
         """k (h/Mpc), P0 and P2 ((Mpc/h)^3 times u_I^2, u_I or 1 for intensity,
@@ -303,21 +366,29 @@ class LognormalIntensityMock:
         catalog to catalog_filename if given (see simple_jax.files)."""
         from simple_jax import files
 
-        results = dict(self.cat, intensity_mesh=self.intensity_mesh, noise_mesh=self.noise_mesh,
-                       n_gal_mesh=self.n_gal_mesh, mean_intensity=self.mean_intensity)
-        files.save_to_file(self, self.mock.numbers(results), filename, catalog_filename)
+        results = self.mock.numbers(dict(self.cat, n_gal_mesh=self.n_gal_mesh, mean_intensity=self.mean_intensity))
+        results.update(intensity_mesh=self.in_mean_intensity(self.intensity_mesh),
+                       noise_mesh=self.in_mean_intensity(self.noise_mesh))
+        files.save_to_file(self, results, filename, catalog_filename)
 
     @classmethod
     def from_file(cls, filename, catalog_filename=None):
         """The mock of a file of save_to_file or of SIMPLE's save_to_file, with
-        its meshes, and its catalog from catalog_filename if given. Only load
-        files you trust: text attributes are evaluated with eval, as in SIMPLE."""
+        its meshes, and its catalog from catalog_filename if given. Text
+        attributes are read as numbers, quantities or file names, never as
+        Python expressions (SIMPLE reads them with eval)."""
         from simple_jax import files
 
         lim, results = files.from_file(filename, catalog_filename)
         results = lim.quantities(results)
-        results.pop("mean_intensity", None)  # computed from the inputs, see mean_intensity
+        # the file's mean intensity is the unit of its intensity and noise meshes
+        I_mean = results.pop("mean_intensity", None)
         lim.intensity_mesh, lim.noise_mesh, lim.n_gal_mesh = [results.pop(key, None) for key in files.MESHES]
+        if lim.intensity_mesh is not None:
+            lim.intensity_mesh = lim.intensity_mesh * u.Unit(I_mean)
+            lim._painted = (lim.intensity_mesh, I_mean.to_value(lim.mock.unit))
+        if lim.noise_mesh is not None:
+            lim.noise_mesh = lim.noise_mesh * u.Unit(I_mean)
         lim.cat = results
         return lim
 
@@ -457,7 +528,7 @@ class LognormalIntensityMock:
 
     def _convert_input_dictionary(self, data):
         """The string values of `data` evaluated, as in __init__ (in place, and returned)."""
-        data.update({key: evaluate(value, self.mock.astropy_cosmo) for key, value in data.items()})
+        data.update({key: inputs.evaluate(key, value, self.mock.astropy_cosmo) for key, value in data.items()})
         return data
 
     # the box
@@ -468,7 +539,7 @@ class LognormalIntensityMock:
 
     @property
     def voxel_volume(self):
-        """The volume of a cell, in (Mpc/h)^3 (V_cell is the same in Mpc^3)."""
+        """The volume of a cell, in (Mpc/h)^3 (the mock's V_cell with its unit)."""
         L = self.voxel_length
         return L[0] * L[1] * L[2]
 
@@ -526,13 +597,13 @@ class LognormalIntensityMock:
     # the means
     @property
     def n_bar_gal_mesh(self):
-        """The mean of the n_gal mesh in 1/Mpc^3 (None without it)."""
-        return None if self.n_gal_mesh is None else np.mean(self.n_gal_mesh).to(u.Mpc**-3)
+        """The mean of the n_gal mesh in (h/Mpc)^3 (None without it)."""
+        return None if self.n_gal_mesh is None else np.mean(self.n_gal_mesh).to(self.mock.Mpch**-3)
 
     @property
     def n_gal_detected(self):
-        """The number density of the detected galaxies in the catalog, in 1/Mpc^3."""
-        return (self.N_gal_detected / self.mock.box_volume).to(u.Mpc**-3)
+        """The number density of the detected galaxies in the catalog, in (h/Mpc)^3."""
+        return (self.N_gal_detected / self.mock.box_volume).to(self.mock.Mpch**-3)
 
     def intensity_per_luminosity_density(self, redshifts):
         """The map (self.mock.unit) that a luminosity density of 1 erg/s/Mpc^3 gives at redshifts z."""
@@ -551,14 +622,16 @@ class LognormalIntensityMock:
     def mean_intensity_per_redshift(self, redshifts, galaxy_selection="all", tracer="intensity",
                                     use_mesh_means=True):
         """The expected mean intensity I(z) (tracer 'intensity', in self.mock.unit) or
-        n_bar(z) ('n_gal', in 1/Mpc^3) of the selection at `redshifts`. With a
+        n_bar(z) ('n_gal', in (h/Mpc)^3) of the selection at `redshifts`. With a
         min_flux mesh it is the measured mean of each slice of the painted mesh
         if use_mesh_means, else the expected one from the mesh and p(r) (as
         step 4), and `redshifts` must be the slice redshifts."""
         if tracer not in ("intensity", "n_gal"):
             raise ValueError("tracer must be 'intensity' or 'n_gal'")
         if self.mock.S_lim_mesh is not None and use_mesh_means:
-            return np.mean(self.intensity_mesh if tracer == "intensity" else self.n_gal_mesh, axis=(1, 2))
+            if tracer == "intensity":  # the mesh is in units of the mean intensity
+                return np.mean(self.intensity_mesh.to(self.mock.unit), axis=(1, 2))
+            return np.mean(self.n_gal_mesh, axis=(1, 2))
         z = jnp.asarray(redshifts, dtype=float)
         if self.mock.S_lim_mesh is not None and galaxy_selection != "all":
             if z.shape != (self.mock.N_mesh[0],):  # as SIMPLE asserts
@@ -572,12 +645,13 @@ class LognormalIntensityMock:
             rho_L = mean * self.mock.lf["unit"]  # erg/s/Mpc^3 (for the intensity)
         elif tracer == "n_gal":
             mean = mean_intensity.mean_per_redshift(z, "n_gal", galaxy_selection, self.mock.lf, self.mock.cosmo,
-                                                    self.mock.flux_limit(z))
+                                                    self.mock.flux_limit(z))  # 1/Mpc^3
         else:
             rho_L = mean_intensity.luminosity_density(z, galaxy_selection, self.mock.lf, self.mock.cosmo,
                                                       self.mock.flux_limit(z))
         if tracer == "n_gal":
-            return np.asarray(mean) * u.Mpc**-3
+            # the luminosity function gives it in 1/Mpc^3; n in (h/Mpc)^3 = n in 1/Mpc^3 / h^3
+            return np.asarray(mean) / self.mock.astropy_cosmo.h**3 * self.mock.Mpch**-3
         return np.asarray(self.mock.intensity(rho_L, z, 1.0)) * self.mock.unit  # the intensity of rho_L in 1 Mpc^3
 
     @property

@@ -50,6 +50,30 @@ def k_grid(N_mesh, box_size):
     return k, mu, jnp.broadcast_to(w, k.shape)
 
 
+def default_bin_width(N_mesh, box_size):
+    """The width w of the default k bins, whose edges are (i + 1/2) w, for a
+    mesh with cubic cells of side D, chosen so that no mode lies on an edge.
+
+    Along axis i the modes are k_i = 2 pi n_i / (N_i D) with whole n_i. With
+    M the least common multiple of the N_i and k_0 = 2 pi / (D M), this is
+    k_i = k_0 n_i M / N_i, a whole multiple of k_0, so every mode has
+    |k|^2 = k_0^2 K with K a whole number. For w = m k_0 with whole m, a mode
+    on the edge (i + 1/2) w would need K = (2 i + 1)^2 m^2 / 4. (2 i + 1)^2 is
+    odd, so for odd m the right side is not a whole number and no mode lies on
+    an edge. For even m it can be one.
+
+    The fundamental mode of the shortest side is 2 pi / (min(N) D) =
+    (M / min(N)) k_0. w is that if M / min(N) is odd, and one k_0 less if it
+    is even. For a cubic box M = N, so w is the fundamental mode k_F and
+    |k|^2 / k_F^2 = K is never (i + 1/2)^2 = i^2 + i + 1/4."""
+    M = int(np.lcm.reduce(np.asarray(N_mesh, dtype=np.int64)))
+    m = M // int(min(N_mesh))
+    if m % 2 == 0:
+        m -= 1
+    D = box_size[0] / N_mesh[0]  # the cell size
+    return m * 2 * np.pi / (D * M)
+
+
 def bin_index(x, edges):
     """The bin of each x for the bin edges `edges` (a numpy array), as scipy's
     binned_statistic: bin i is [e_i, e_i+1), the last bin is closed on the

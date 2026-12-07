@@ -216,3 +216,52 @@ with, and why.
   earlier setup since none has RSD), for the JAX model class of step P13.
   SIMPLE a064a48, simple-jax 1c99dc4. Python 3.8.20, numpy 1.24.4, scipy
   1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-11-16 rsd_full and generator_only: not remade. Since the pull request
+  "aH given to the generator from the astropy cosmology" (simple-jax #125,
+  audit finding W5), simple-jax gives the generator aH = H(z_mid) / h /
+  (1 + z_mid) of the cosmology (103.447 km/s/(Mpc/h) for these configs),
+  while both files were made with SIMPLE and so with SIMPLE's
+  100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z) = 103.187, 0.25 % smaller: their
+  velocities and RSD displacements are 0.25 % smaller than those of the
+  JAX code they are compared with. To be remade once SIMPLE has the same
+  fix (mlujnie/simple #24).
+- 2026-12-03 pk_model_sky_subtracted_tophat: remade with SIMPLE f346248
+  (main after mlujnie/simple#27, which fixes the pixel noise of the
+  sky-subtracted intensity for a mask and a sigma that both change within a
+  slice, audit finding W4: an average over 100 random noise maps, numpy
+  default_rng(0), in place of (1 - D_sky)^2 convolved with the window
+  W sigma). Was SIMPLE 19f81ce. Only the noise of sky_subtracted_intensity
+  changes: its noise P0 (Poisson plus pixel) is 1.55, 1.33 and 1.02 times
+  the old one at k = 0.016, 0.108 and 0.385 h/Mpc, a change of up to 21 % of
+  the old file's |signal P0| + |noise P0| per bin (17 % of the new file's;
+  P2: up to 1.5 % and 1.4 %). Its signal P0
+  and P2 move by at most 2.5e-8 of the old scale (tolerance of the tests
+  1e-5); every other dataset is identical. With it the JAX tests no longer
+  add "exact sum minus SIMPLE's term" to the stored noise
+  (sky_pixel_noise_change of tests/test_model_regression.py, removed). The
+  other pk_model references are not remade. simple-jax 3bba9c4. Python
+  3.8.20, numpy 1.24.4, scipy 1.10.1, astropy 5.2.2, pmesh 0.1.59 (pip).
+- 2026-12-04 rsd_full and generator_only: remade with SIMPLE f346248 (main
+  after mlujnie/simple#24, which gives lognormal_galaxies aH = H(z) / h /
+  (1 + z) of the astropy cosmology, 103.448 km/s/(Mpc/h) here, in place of
+  100 sqrt(Om0 (1 + z)^3 + Ode0) / (1 + z) = 103.187), so that the stored
+  C++ ensembles now have the aH that simple-jax gives its generator (see
+  the line of 2026-11-16). Was SIMPLE fb42ed3 (rsd_full) and 5b792a5
+  (generator_only). Same 50 seeds (101 to 150). Identical: N_gal, N_exp,
+  box_size, k, k_G and mean_intensity; P_G differs by at most 3.1e-9
+  relative (a different machine and compiler, not the change). The
+  redshift-space multipoles, mean over the 50 seeds, move as the linear
+  Kaiser estimate of docs/differences_from_simple.md, entry 12 (P0 +0.10 %,
+  P2 +0.31 %) says: rsd_full P0 of n_gal, intensity and cross by +0.08 to
+  +0.09 %, P2 by +0.33 to +0.38 % (median of the signed relative change
+  over the 18 bins below k_N/2, where test_rsd.py compares); generator_only
+  n_gal P0 and P2 by at most 9.6e-4 and 3.6e-3 of the largest |mean|. Every
+  change of a mean is at most 0.28 of the 50-seed error of that bin. The
+  galaxy and intensity means per slice move by at most 1.65e-4 and
+  1.85e-4 of their own value (galaxies moved across slice edges), intensity_mean by 2.4e-7.
+  lognormal_galaxies bb7334c with local changes ("-dirty"): build settings
+  for macOS only (the include and library paths of libomp and rpath flags
+  in the Makefiles) and a rebuilt binary of calc_cpk_const_los_v2, which
+  the references do not use; no source file changed. simple-jax 3bba9c4 (validation code
+  unchanged since). Python 3.8.18, numpy 1.24.3, scipy 1.10.1, astropy
+  5.2.2, on a MacBook Pro (M1 Pro, osx-64 conda environment).

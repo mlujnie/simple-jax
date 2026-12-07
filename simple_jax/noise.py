@@ -39,7 +39,7 @@ def slice_redshifts(z_mid, L_x, n_x, cosmo):
     comoving distance D(z_mid - dz) + (i + 1/2) L_x / n_x, with SIMPLE's dz.
     SIMPLE inverts D(z) with astropy's z_at_value (to about 1e-8 in z); here
     D(z) is interpolated linearly between 10^4 redshifts over the box."""
-    _, dz = catalog.redshift_along_los(0.0, z_mid, L_x, n_x, cosmo)  # SIMPLE's dz
+    _, dz = catalog.redshift_along_los(0.0, z_mid, L_x, cosmo)  # SIMPLE's dz
     h = cosmo["H0"] / 100
     D = cosmology.comoving_distance(z_mid - dz, cosmo) + (jnp.arange(n_x) + 0.5) * L_x / n_x / h  # Mpc
     zs = jnp.linspace(z_mid - dz, z_mid + dz, 10000)

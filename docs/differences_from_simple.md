@@ -63,7 +63,18 @@ re-opened for this page.
   check, but compiled this is not guaranteed, see "Many mocks in one call"
   below); across JAX versions only the
   distribution is kept (jax 0.5.0 changed the values, see JAX's "API
-  compatibility" page, "Numerics and randomness").
+  compatibility" page, "Numerics and randomness"; jax 0.12.1 changed them
+  again: its 64-bit Philox draws are others, so every float64 uniform is
+  another number (see "Random number generator" below);
+  `jax.random.poisson` keeps other samples for means of 10 or more; and
+  a float32 `jax.random.normal`, the only kind simple-jax draws, changes
+  slightly, by at most 2.1e-5 in a draw of 64³ numbers (a float64 normal
+  with a Philox key is another number altogether)
+  (JAX's change log, 0.12.1, for the Poisson and the float32 normal
+  change; the 64-bit Philox change is not in it;
+  all three measured with jax 0.12.0.1 and 0.12.1 on an x86-64 CPU, project
+  files `pr-checks/simple-jax-quickstart-jax-0.12.1/`). The fast tests pass
+  with both versions).
 * **Random number generator.** philox4x32 is Philox4x32-10 of Salmon et
   al. (2011, "Parallel random numbers: as easy as 1, 2, 3", Proc. SC11,
   doi:10.1145/2063384.2063405). Their generators all pass TestU01's
@@ -78,15 +89,25 @@ re-opened for this page.
   32-bit words of each block in counter order. JAX makes its numbers from
   the blocks in another way (jax 0.12, `jax/_src/random/philox4x32.py`): a
   32-bit draw is the XOR of the four words of one block; a 64-bit draw
-  (every float64 uniform) is the block's first two words, and the other
-  two are dropped; key(seed) is the first two words of the block with key
-  0 at counter (0, 0, seed_hi, seed_lo); fold_in(K, d) is the first two
+  (every float64 uniform) is made of the four words w0 to w3 of one block:
+  up to jax 0.12.0.1 of the first two, w0 and w1, with the other two
+  dropped; since jax 0.12.1 of w0 XOR w1 as its upper and w2 XOR w3 as its
+  lower 32 bits; key(seed) is the first two words of the block with key
+  0 at counter (seed_hi, seed_lo, 0, 0); fold_in(K, d) is the first two
   words of the block with key K at counter (0, 0, 0, d). That a fixed
   function of the blocks keeps their quality is an inference. Only the
   statistical tests here and weaker checks of 200 seeds × 7 stages
   (uniformity, correlations between neighbouring seeds and stages, bit
-  frequencies; project files `philox/review/streams.py`, all pass)
-  support it. (threefry2x32 also made a 32-bit draw as the XOR of its
+  frequencies; project files `philox/review/streams.py`, all pass; made
+  before jax 0.12.1) support it. For the 64-bit draws of jax 0.12.1, checks
+  of the same kind on 40 seeds × 7 stages with 2¹⁷ draws each (χ² of the
+  float64 uniforms in 64 bins, lag-1 correlation, frequency of each bit,
+  correlation between neighbouring seeds and stages) show nothing that
+  stays with more draws: the lowest of the 280 χ² p-values is 2.0e-5
+  (seed 11, stage 6; 0.41 with 2²² draws of that key), the largest of the
+  240 correlations between stages has |z| = 3.88 (seed 30, stages 3 and 4;
+  1.45 with 2²² draws), and seeds 41-80 give 2.6e-3 and 3.10 (x86-64 CPU;
+  project files `pr-checks/simple-jax-quickstart-jax-0.12.1/streams64*`). (threefry2x32 also made a 32-bit draw as the XOR of its
   words.)
   Philox4x32 has a 64-bit key, as threefry2x32. On a CPU it made
   `jax.jit(simulate)` 27-31 % faster per mock, while `run_batch` stayed
@@ -163,7 +184,7 @@ re-opened for this page.
   `generator-tables/lognormal_galaxies_integration_error.md` (second part),
   `gaussian-field/review/odd_axis_check.py`.
 
-### 5. The input P(k) from the cosmology takes A_s at 0.05/Mpc
+### 5. The input P(k) and f(k) from the cosmology: the pivot of A_s, neutrinos, constants
 
 * **What.** `simple_jax.linear_power` (a port of lognormal_galaxies'
   `eisensteinhubaonu/compute_pk`, which SIMPLE runs when a config gives no
@@ -175,14 +196,88 @@ re-opened for this page.
   2026-11-02).
 * **Size.** For the same `lnAs`, P(k) is (0.05/0.002)^(1 − n_s) times
   SIMPLE's: 1.121 for n_s = 0.9645 (config 1). For Planck18 with
-  ln(10¹⁰ A_s) = 3.047 and n_s = 0.9665, σ_8(z = 0) is 0.812 here and 0.769
-  in SIMPLE (Planck 2018: 0.810). To reproduce SIMPLE, give
+  ln(10¹⁰ A_s) = 3.047 and n_s = 0.9665, σ_8(z = 0) was 0.812 with this
+  pivot and 0.769 with SIMPLE's, at simple-jax 40e4496 (Planck 2018:
+  0.810; for σ_8 since the neutrino changes see below). To reproduce SIMPLE, give
   A_s(0.05/Mpc) = A_s (0.05/0.002)^(n_s − 1), with A_s the amplitude given
   to SIMPLE. The tables are also written in full float64, where compute_pk
   prints 8 digits, and without the single-precision constants of the
   Fortran (P up to 5e-7). f(k) does not depend on A_s.
-* **Not changed.** The massive neutrinos are treated as in SIMPLE, on
-  purpose, to be fixed later (Maja, 2026-11-02; see "Kept as in SIMPLE").
+  The mocks of the SIMPLE paper (arXiv:2307.08475) were made with SIMPLE,
+  so with A_s taken at 0.002/Mpc: their P(k) is 1 − 1/1.121 = 11 % below
+  the P(k) that the paper's ln(10¹⁰ A_s) = 3.094 gives at Planck's pivot
+  (a factor (0.002/0.05)^(1 − n_s) = 0.892 for n_s = 0.9645).
+* **Massive neutrinos, T_CMB and constants.** Since the pre-publication
+  audit (findings C4 and C2), `simple_jax.linear_power` differs from
+  compute_pk as SIMPLE runs it in five more points (`linear_power.py`
+  docstring):
+  * Om0 includes the massive neutrinos, Om0(astropy) + m_ν / 93.1 eV / h²,
+    as compute_pk asks for; SIMPLE gives it astropy's Om0, which leaves
+    them out.
+  * N_ν is the number of massive neutrino species (Eisenstein & Hu 1999,
+    ApJ 511, 5, Sec. 2), where compute_pk has 3.046.
+  * α_ν is Eisenstein & Hu 1999, Eq. 15 as published, with N_ν in the
+    denominator; Wayne Hu's power.f, which compute_pk uses, has it without
+    N_ν. The two are the same for N_ν = 1.
+  * T_CMB is astropy's `Tcmb0`, where compute_pk has 2.726 K, and 2.725 K
+    in one of its three transfer functions.
+  * c/H0 = 2997.92458 Mpc/h and π are exact, where compute_pk has 2998 and
+    3.14159.
+
+  Size, for astropy's Planck18 (m_ν = [0, 0, 0.06] eV, Tcmb0 = 2.7255 K),
+  n_s = 0.9665, ln(10¹⁰ A_s) = 3.047, 61 k from 10⁻³ to 1 h/Mpc, against
+  simple-jax 40e4496, which had compute_pk's choices: P changes by −2.1 %
+  to +1.7 % at z = 0 and by −2.4 % to +1.4 % at z = 2.2245, and f grows by
+  0.0009 to 0.0019. One at a time at z = 2.2245: Om0 with the neutrinos
+  −0.7 % to +1.0 % in P and +0.0009 in f; N_ν = 1 −1.8 % to +0.7 % and up
+  to +0.0010; Tcmb0 up to +0.11 % and no change of f. The exact constants
+  lower P by 0.010 % ((2997.92458/2998)⁴ (π/3.14159)² − 1 = −9.9e-5). With compute_pk's N_ν = 3.046, the published Eq. 15
+  and the single T_CMB would raise P by up to 2.1 % (not used: N_ν is 1
+  here).
+  Against CAMB 2.0.5 for the same inputs (one massive species, N_ν = 1),
+  P at k = 10⁻³ h/Mpc is now 0.06 % (z = 0) and 0.02 % (z = 2.2245) low,
+  where it was 1.1 % and 1.5 % high, and f at z = 2.2245 is between 0.04 %
+  below and 0.05 % above (was up to 0.17 % low; CAMB's f from its P at
+  z (1 ± 0.01)). The shape stays that of the fitting formulae: up to 6.7 %
+  above CAMB near k = 0.1 h/Mpc and 2.0 % below near 0.02 h/Mpc, and
+  σ_8(z = 0) = 0.8176 against CAMB's 0.8100 (0.94 % high; 0.26 % before)
+  (`validation/tests/test_linear_power.py`, module docstring and
+  `test_against_camb`).
+
+  This comparison does not test Eq. 15, because for N_ν = 1 its published
+  form and power.f's are the same number. For two and three species of
+  equal mass the published form is not the closer one to CAMB (simple-jax
+  2a5cb5d against CAMB 2.0.5; flat ΛCDM with H0 = 67.66, Om0 = 0.30966,
+  Ob0 = 0.04897, Tcmb0 = 2.7255 K, Neff = 3.046, n_s = 0.9665,
+  ln(10¹⁰ A_s) = 3.047; 61 k from 10⁻³ to 1 h/Mpc, z = 2.2245; found by the
+  reviewer of simple-jax #127 and rerun by the author, script
+  `repro/pkg3/eq15_camb_checker.py` in the project files):
+
+  | m_ν [eV] | P / P_CAMB − 1 at k = 10⁻³ h/Mpc | published Eq. 15: largest, rms for k ≥ 0.05 h/Mpc | power.f's form: largest, rms for k ≥ 0.05 h/Mpc |
+  | --- | --- | --- | --- |
+  | 3 × 0.1 | −2.4 % | +6.3 %, 2.6 % | +3.5 %, 2.1 % |
+  | 2 × 0.15 | −1.5 % | +6.0 %, 2.2 % | +4.4 %, 1.8 % |
+  | 3 × 0.04 | −0.8 % | +7.1 %, 3.0 % | +5.3 %, 1.9 % |
+
+  The difference between the two forms is inside the error of the fitting
+  formulae themselves. Eq. 15 is kept as published (decision D4 of the fix
+  plan). The amplitude at low k is also up to 2.4 % from CAMB for these
+  cosmologies, so neither the shape nor the amplitude of this P(k) is that
+  of a Boltzmann code: we strongly recommend tables from CAMB or CLASS.
+* **A w that changes with redshift is refused.** compute_pk's growth
+  equation has a constant dark-energy equation of state w, and SIMPLE gives
+  it w(z) of the box (`simple/simple.py`, `run_lognormal_simulation_cpp`).
+  For a cosmology whose w changes with redshift this is not its growth: for
+  flat w0waCDM with w0 = −0.9, wa = −0.5 (H0 = 67.66 km/s/Mpc, Om0 = 0.31,
+  no radiation), f is 1.1, 2.3 and 0.9 % too large at z = 0.3, 1 and
+  2.2245, and P 1.6 % too small, 1.1 % and 0.5 % too large, against the
+  growth equation with astropy's E(z) (simple-jax 40e4496, `growth` of
+  `simple_jax/linear_power.py`; script `R1/t4_aH.py` of the pre-publication
+  audit, finding W6). simple-jax raises an error for such a cosmology
+  unless both `input_pk_filename` and `f_growth_filename` are given
+  (`linear_power.check_cosmology`, called when the mock is made;
+  `test_linear_power.py::test_w_changing_with_redshift_needs_tables`). The
+  growth equation was not extended (Maja, November 2026).
 * **Where it is used.** Both classes compute P(k) and f(k) with it when
   `input_pk_filename` or `f_growth_filename` is not given
   (`IntensityMock.generator_inputs`, since step P11a, #70). The validation
@@ -234,12 +329,15 @@ re-opened for this page.
   once per mock, every 10⁻³ in z from −0.1 to 2 z_mid + 0.1, and interpolates
   them with cubic splines; SIMPLE calls astropy directly. The slice
   redshifts invert D(z) on a table of 10⁴ redshifts, where SIMPLE uses
-  astropy's `z_at_value`. The catalog stage copies SIMPLE's interpolation
-  tables (z(D) on N_mesh[0] nodes, D_L on 1000 nodes), so its coarse
-  interpolation is the same as SIMPLE's.
+  astropy's `z_at_value`. The catalog stage copies two of SIMPLE's
+  interpolation tables (the box's half width dz on 1000 nodes, D_L on 1000
+  nodes), so their coarse interpolation is the same as SIMPLE's. It does
+  not copy the third, SIMPLE's z(D) table for the galaxy redshifts: see
+  entry 19.
 * **Why.** astropy cannot run inside `jax.jit`. A table keeps astropy as
-  the only source of the cosmology, so that every astropy cosmology works
-  (w0waCDM, curved universes, a user's own class). Gradients with respect
+  the only source of the cosmology, so that these tables can be made for
+  every astropy cosmology (w0waCDM, curved universes, a user's own class;
+  the computed P(k) and f(k) need a constant w, see entry 5). Gradients with respect
   to the cosmological parameters are not available. Until simple-jax #98,
   `simple_jax.cosmology` was a differentiable JAX copy of astropy's
   FlatLambdaCDM and FlatwCDM, which refused every other cosmology; Maja
@@ -277,10 +375,17 @@ re-opened for this page.
 ### 9. Fewer checks of bad input
 
 * **What.** Outside its tables `jnp.interp` returns the end value, where
-  SIMPLE's `interp1d` raises: a box longer than D(2 z_mid), or positions
-  beyond the 0.1 margin of the z(D) table, give wrong redshifts without an
-  error. NaN or infinite positions go into an arbitrary cell, where SIMPLE
-  refuses them. Painting drops indices beyond the mesh and wraps negative
+  SIMPLE's `interp1d` raises: a position whose distance is outside the
+  cosmology tables (z < −0.1 or z > 2 z_mid + 0.1) gets the redshift NaN
+  without an error. (A box that is not shorter
+  along the line of sight than the comoving distance D(2 z_mid), which
+  would reach z ≤ 0, raises an error when the mock is made, unless
+  `single_redshift` is set; on a mock made with `single_redshift`, asking
+  for the redshifts along the line of sight, `assign_redshift_along_axis()`
+  or `redshifts(..., single=False)`, raises the same error. `redshift` ≤ 0,
+  `kmin` ≥ `kmax` and `Lmin` ≥ `Lmax` raise too, and `kmax` above the
+  Nyquist frequency gives a warning.) NaN or infinite positions go into an
+  arbitrary cell, where SIMPLE refuses them. Painting drops indices beyond the mesh and wraps negative
   ones without a check. In the other direction, the JAX generator raises an
   error where the C++ code would stop (|k| outside the P_G table) or take
   the square root of a negative P_G, and `limit_ngal` outside
@@ -301,7 +406,10 @@ re-opened for this page.
   * a flux limit derived from `limit_ngal` is written as `min_flux` (a
     number), where SIMPLE writes a table `<filename>_min_flux.ecsv`;
   * only the input parameters are written, which is all that `from_file`
-    reads; SIMPLE writes every attribute of its instance.
+    reads; SIMPLE writes every attribute of its instance;
+  * the unit attribute of the intensity and noise meshes, which is the
+    mean intensity that they are in units of, has all digits of it; SIMPLE
+    writes six (see [Units](units.md), "Files").
 
   When it reads a luminosity function that SIMPLE saved, simple-jax leaves
   out the subnormal dn/dL (below 2.2e-308) at its far end, since JAX on a
@@ -318,6 +426,442 @@ re-opened for this page.
   `simple_jax/mean_intensity.py` (`luminosity_function_table`) docstrings;
   project files `jax-save-load/simple_drops_selection_function.py`
   (+ `_out.txt`).
+
+### 11. The luminosity limit of a flux limit is clipped to [Lmin, Lmax]
+
+* **What.** For a flux limit that is a number or a function of z (also one
+  derived from `limit_ngal`), SIMPLE 25add5b integrates the luminosity
+  function from L_lim(z) = 4π D_L(z)² S_lim(z) to Lmax for the detected
+  galaxies, and from Lmin to L_lim(z) for the undetected ones, also where
+  L_lim lies below Lmin or above Lmax (`simple/simple.py`,
+  `mean_intensity_per_redshift`; `simple/pk_3d_model.py`,
+  `intensity_shot_noise_per_slice`). The mock has no galaxies there. With
+  L_lim below Lmin, the expected n̄ of the detected galaxies, which the
+  galaxy map is divided by, is then larger than the density of all
+  galaxies, and n̄ and the mean intensity of the undetected ones are
+  negative. simple-jax clips L_lim to [Lmin, Lmax]
+  (`simple_jax.mean_intensity.clip_limit`), as both codes do for a
+  `min_flux` mesh: a limit below Lmin detects all galaxies, one above Lmax
+  none. This is not a difference from a SIMPLE that includes
+  SIMPLE #26, which clips it in the same way.
+* **Size.** None where L_lim is inside [Lmin, Lmax] in every slice, as in
+  every validation config (their stored references did not change with the
+  clipping). Otherwise large. Measured with simple-jax 40e4496, which had
+  SIMPLE's integrals, and with the clipping (simple-jax #122): astropy's
+  Planck18, z = 2 in every slice (`single_redshift`), 128 Mpc/h box, 32³
+  cells, bias 1.5, no RSD, noise, mask or smoothing; Schechter luminosity
+  function (L* = 4.87e42 erg/s, φ* = 3.37e-4 Mpc⁻³, α = −1.8) from
+  Lmin = 2e41 erg/s, whose flux at z = 2 is 6.59e-18 erg/s/cm²; galaxy map
+  of the detected galaxies. For S_lim = 1e-18 and 1e-19 erg/s/cm², the
+  unclipped n̄ is 2.36e-2 and 1.67e-1 Mpc⁻³, against 4.37e-3 Mpc⁻³ of all
+  galaxies, which the mock has (5.4 and 38 times too large); the galaxy P0
+  is too small by the square of that, e.g. by 1460 in every bin for
+  S_lim = 1e-19 erg/s/cm² (seed 1, 7 bins from k = 0.05 to 0.75 h/Mpc).
+* **Source.** `simple_jax/mean_intensity.py` (module docstring,
+  `clip_limit`); `validation/tests/test_flux_limit_range.py`; simple-jax
+  #122; the pre-publication audit of simple-jax c48cfd5 (finding W3,
+  project files `simple-jax-audit-fable/repro/R1/t2_edge.py` and
+  `R4/llim.py`).
+
+### 12. aH given to the generator
+
+* **What.** The generator turns its displacements (Mpc/h) into velocities
+  (km/s) with the factor aH f(k). simple-jax gives it
+  aH = H(z_mid) / h / (1 + z_mid) of the mock's astropy cosmology, in km/s
+  per Mpc/h (`simple_jax/mock.py`, `generator_inputs`). SIMPLE before
+  b73e7d5 (the merge of mlujnie/simple#24) gives lognormal_galaxies
+  100 √(Om0 (1+z)³ + Ode0)/(1+z)
+  (`simple/simple.py`, `run_lognormal_simulation_cpp`), which is a H(z) / h
+  only for flat ΛCDM without radiation and massive neutrinos. Since
+  mlujnie/simple#24 (merged on 2026-12-03 as b73e7d5) SIMPLE gives
+  the same aH as simple-jax, so this is no longer a difference from the
+  current SIMPLE.
+* **Why.** Both codes then move each galaxy along the line of sight by
+  v_x (1 + z) / H(z) with astropy's H(z). With SIMPLE's aH the displacement
+  is the generator's times aH(SIMPLE) / aH(cosmology), so the redshift-space
+  distortions belong to a growth rate f that is wrong by this factor (found
+  by the pre-publication audit of simple-jax c48cfd5, finding W5).
+* **Size.** aH(SIMPLE) / aH(cosmology) − 1 at z = 2.2245: −0.25 % for
+  config 1's cosmology (103.187 against 103.448 km/s/(Mpc/h)) and for
+  astropy's Planck18; for H0 = 67.66 km/s/Mpc, Om0 = 0.31 and no radiation:
+  −3.0 % for flat wCDM with w = −0.8, +1.6 % with w = −1.2, −2.3 % for
+  ΛCDM with Ω_k = +0.05 (Ode0 = 0.64) and +2.4 % with Ω_k = −0.05
+  (Ode0 = 0.74) (astropy 8.0.2; the cosmologies of
+  `validation/tests/test_cosmology.py::test_aH`). The galaxy velocities and
+  the RSD displacements change by the inverse factor; real-space mocks do
+  not change. The change of P(k) in redshift space was not measured. An
+  estimate from linear Kaiser theory, not from a mock (no cell-size or
+  lognormal effect): the displacement scales with f, so with config 1's
+  bias 1.5 and f = 0.962 (the smallest value of the config's f(k) table,
+  which reaches 0.965; β = f/b = 0.641), a displacement 0.253 % larger
+  changes the galaxy P0 ∝ 1 + 2β/3 + β²/5 by +0.10 % and P2 ∝ 4β/3 + 4β²/7
+  by +0.31 %. The
+  stored reference ensembles `validation/references/rsd_full.h5` and
+  `generator_only.h5` were first made with SIMPLE's old aH (0.25 % smaller)
+  and were remade with SIMPLE f346248 (`validation/references/CHANGELOG.md`,
+  2026-12-04). Measured there, on the same 50 seeds: the mean P0 of n_gal,
+  intensity and cross rose by 0.08 to 0.09 % and the mean P2 by 0.33 to
+  0.38 % (medians of the relative change over the 18 bins below k_N/2),
+  close to this estimate. The statistical
+  test that compares with the first (`validation/tests/test_rsd.py`)
+  detects a displacement scaled by 1.05 only in part (see its docstring).
+  With a SIMPLE before b73e7d5, the two mixed combinations of the
+  validation carry both values: with `--pipeline reference --generator jax`
+  the JAX generator gets the cosmology's aH inside SIMPLE, and with
+  `--pipeline jax --generator cpp` the JAX pipeline gets velocities made
+  with SIMPLE's aH (`validation/backends.py`).
+* **Source.** `validation/tests/test_cosmology.py::test_aH`; the same fix
+  in SIMPLE is mlujnie/simple #24.
+
+### 13. The mesh must have cubic cells, and the generator works on it
+
+* **What.** simple-jax raises an error unless the three cell sizes
+  `box_size / N_mesh` agree to a relative 10⁻⁹, and its generator draws the
+  density field and the galaxies on that mesh (`N_mesh` cells in
+  `box_size`). A non-cubic box with cubic cells is allowed. SIMPLE accepts
+  any `box_size` and `N_mesh` and gives lognormal_galaxies the three box
+  lengths and max(N_mesh), from which the C++ code makes its own grid of
+  cubic cells of side D = max(L_i) / max(N_mesh) with
+  n_i = ceil(max(N_mesh) L_i / max(L_i)) cells (gen_Poisson_mock_LogNormal.cpp
+  bb7334c, lines 115 to 131). `simple_jax.lognormal_field.grid` keeps that
+  rule for `lognormal_catalog.generate`, which takes lognormal_galaxies'
+  arguments, with one change: a ratio max(N_mesh) L_i / max(L_i) that is
+  above a whole number by less than a relative 10⁻⁹ counts as that whole
+  number. `voxel_length`: N_mesh is `box_size / voxel_length` rounded
+  down, in both codes, but simple-jax first multiplies the ratio by
+  1 + 10⁻⁹, so that a ratio left just below a whole number by the unit
+  conversion gives that number of cells. SIMPLE (`astype(int)`,
+  simple/simple.py line 759 at 25add5b) gives one cell fewer there: for a
+  30 Mpc/h box and 0.5 Mpc/h voxels, both given in Mpc with Planck15's h,
+  the ratio is 59.99999999999999, and SIMPLE's rule gives 59 cells of
+  0.508 Mpc/h where simple-jax gives 60 (`test_voxel_length`; SIMPLE's
+  line was simple-jax's until 40e4496 and gave 59 there, SIMPLE itself was
+  not run).
+* **Why.** Up to simple-jax c48cfd5 the generator's grid was computed with
+  that rule from `box_size` in Mpc/h. A box given in Mpc and converted to
+  Mpc/h can be off in the last digit (200 Mpc/h given as
+  `200 * u.Mpc / Planck18.h` is 200.00000000000006), and the ceil of
+  50 × 200.00000000000006 / 200.00000000000006 = 50.00000000000001 is 51:
+  the galaxies were drawn in a box of 204 Mpc/h, and those beyond 200 Mpc/h
+  were wrapped into the first layer of cells. The same happened whenever a
+  side was not a multiple of D. With non-cubic cells the generator's grid
+  and the mesh differ, and the painted map is not the lognormal field of
+  the generator's grid, so such a mesh is now an error (decision D1 of the
+  pre-publication fix plan, November 2026).
+* **Size.** For a 200 Mpc/h box (given as `200 * u.Mpc / Planck18.h`)
+  with 50³ cells at simple-jax 40e4496 (`simple_jax/` as at c48cfd5), the
+  generator's grid was 51³, and in the galaxy map (all galaxies, real
+  space) the first layer of cells along x, y and z held 1.99, 1.85 and
+  1.84 times the expected galaxy density and the other layers 0.90 to
+  1.06 times it. Setup: mean of 4 mocks (`IntensityMock.simulate`, seeds 1
+  to 4; JAX 0.12.0.1 on an x86-64 CPU), Planck18, n_s = 0.9665,
+  lnAs = 3.047, P(k) from the cosmology, redshift 2.8 with
+  `single_redshift`, bias 2, no mask, noise or smoothing, and the
+  luminosity function dn/dL = (φ*/L*) (L/L*)^α exp(−L/L*) with
+  L* = 2.1 × 10⁶ L_⊙, φ* = 2.8 × 10⁻³ Mpc⁻³, α = −1.87 and
+  Lmin = 10⁵ L_⊙ (947509 galaxies expected; the script is project file
+  `simple-jax-audit-fable/repro/R4/c6_density.py`). Whether
+  SIMPLE with lognormal_galaxies shows the same for such a box was not
+  measured; the C++ lines above, compiled on their own (g++ 13, x86-64),
+  also give 51 cells for the lengths 200.00000000000006 and nmax = 50.
+  For the validation configs (512 Mpc/h boxes with 64³ cells) nothing
+  changes: one mock each of `realspace_unsmoothed`,
+  `realspace_paper_small_all` and `rsd_full` (`IntensityMock.simulate`,
+  seed 3, JAX 0.12.0.1 on an x86-64 CPU) has every output array identical,
+  bit for bit, at simple-jax 40e4496 and with this change.
+* **Source.** `simple_jax/lognormal_field.py` (`cubic_cell`, `grid`),
+  `simple_jax/mock.py` (`voxel_length`),
+  `validation/tests/test_box_geometry.py`,
+  `validation/tests/test_non_cubic.py`.
+
+### 14. `galaxy_selection` is checked when the mock is made
+
+* **What.** simple-jax raises a `ValueError` when the mock is made
+  (`simple_jax/mock.py`, `IntensityMock.__init__`, and so in
+  `LognormalIntensityMock` and `Power_Spectrum_Model`) for: a
+  `galaxy_selection` value other than `all`, `detected` or `undetected`,
+  or a missing `intensity` or `n_gal` entry (an input without
+  `galaxy_selection` raises a `ValueError` that says it is required);
+  `undetected` for either map without `min_flux` or `limit_ngal`; and a
+  flux limit (not a mesh) that leaves the intensity map with exactly no
+  galaxies in the whole box, so that its expected mean intensity is 0 (the
+  galaxy map is not checked: an empty one gives n_gal and cross power
+  spectra of 0 in the mock). `Power_Spectrum_Model.get_model` and
+  `get_noise` also raise one for the n_gal, cross and sky-subtracted cross
+  models if the galaxy map's selection has no galaxies in a slice (n̄ = 0
+  there), where it would divide by 0; the mock sets δ = 0 in such a slice,
+  as SIMPLE's does (`simple/simple.py`, `Pk_multipoles`). SIMPLE 25add5b
+  raises for an unknown value when it paints the map (`simple/simple.py`,
+  `paint_intensity_mesh`, which paints both maps). For `undetected`
+  without a flux limit it detects every galaxy and paints an empty map,
+  while `mean_intensity_per_redshift` returns the mean of all galaxies
+  (read from the code, `simple/simple.py`, not run).
+* **Size.** The mock's results do not change for an input that is
+  accepted. The model's change only for a galaxy map with empty slices
+  (below). Before this check simple-jax c48cfd5 gave, for `undetected` in
+  the intensity map without a flux limit, an empty map, the mean intensity
+  of all galaxies and an intensity P0 of 0 in every bin (the audit's
+  setup: Planck18, z = 2, 256 Mpc/h box, 32³ cells, Schechter luminosity
+  function from Lmin = 2e41 erg/s, seed 1). For a galaxy map with empty
+  slices, the model of simple-jax fe6b5c8 (since #122) returned an n_gal
+  P0 of `inf`, and a cross and a sky-subtracted cross P0 of NaN where the
+  two maps share galaxies, but finite and wrong ones where they share
+  none. Measured with `validation/configs/realspace_unsmoothed.yaml`
+  (config 1: 512 Mpc/h box, 64³ cells, z = 1.94 to 2.50 along the line of
+  sight, bias 1.5, Lmin = 1e41 erg/s, real space, no noise, mask or
+  smoothing) and min_flux = 2.5e-18 erg/s/cm², for which the undetected
+  galaxies are missing in 36 of the 64 slices: with `undetected` in the
+  galaxy map and `all` or `undetected` in the intensity map, cross P0 is
+  NaN; with `detected` in the intensity map, the model's cross P0 in the
+  first three bins (k = 0.016, 0.027, 0.038 h/Mpc) was 12290, 11552, 8978
+  (Mpc/h)³, against 5446, 4815, 3032 (Mpc/h)³ for the mean of 8 mocks
+  (seeds 1 to 8, the same code and input). All of these now raise.
+* **Source.** `validation/tests/test_galaxy_selection_input.py`; the
+  pre-publication audit of simple-jax c48cfd5 (finding M23, project files
+  `simple-jax-audit-fable/repro/R1/t2_edge.py`).
+
+### 15. The default k bins
+
+* **What.** Without `kmin`, `kmax` and `nkbin`, SIMPLE (25add5b,
+  simple/simple.py lines 927 to 955; read, not run) bins from kmin = 0 to
+  kmax = π min(N_mesh) / max(box_size) in bins as wide as the fundamental
+  mode k_F = 2π / min(box_size): the edges are i k_F. simple-jax had the
+  same defaults up to 499b0ed. Now its default bins have the edges
+  (i + ½) w, from w / 2 up to the largest edge that is not above the
+  Nyquist frequency k_N = π / (cell size), with w = k_F for a cubic box
+  (N/2 − 1 bins for N cells per side if N is even; (N − 1)/2 bins, the last
+  edge at k_N, if N is odd). For a box that is not
+  cubic, w is the largest odd multiple of k_0 = 2π / (D M) that is not
+  above the fundamental mode of the shortest side (D the cell size, M the
+  least common multiple of `N_mesh`; `docs/inputs.md`, "Power spectra").
+  Given `kmin`, `kmax` and `nkbin` are used as before, and `kmin: 0` gives
+  SIMPLE's edges for a cubic box.
+* **Why.** The modes on the axes have |k| = n k_F, exactly on SIMPLE's
+  default edges, so the last bit of the floating-point |k| decides whether
+  such a mode is in the bin above or below its edge, and other modes with
+  |k|² / k_F² a square number (3² + 4² = 5²) likewise. On the new edges no
+  mode can lie: |k|² / k_F² is a whole number and (i + ½)² is not, and for
+  a box that is not cubic the same holds with k_0 and an odd multiple of it
+  (`simple_jax.power_spectrum.default_bin_width`). SIMPLE's first default
+  bin holds only the k = 0 mode, whose value V ⟨δ_1⟩⟨δ_2⟩ says nothing
+  about clustering; the new first bin starts above it (decision D13 of the
+  pre-publication fix plan, agreed by Maja on 2026-11-16; the rule for a
+  box that is not cubic is this pull request's).
+* **Size.** With the old default bins at simple-jax 361ffc7
+  (`simple_jax.power_spectrum.k_grid` and `bin_index`, JAX 0.12.0.1 on an
+  x86-64 CPU), of the modes k = n k_F on the x axis, n = 1 to N/2 − 1, 22
+  of 29 were in the bin below their edge for N = 60 cells in a 500 Mpc/h
+  box and 16 of 23 for N = 48 in 700 Mpc/h; none of 31 for N = 64 in 512
+  Mpc/h and none of 154 for N = 311 in 622 Mpc/h (project file
+  `simple-jax-audit-fable/repro/lead/default_bins_edge_modes.py`). In which
+  bin SIMPLE puts them was not measured. Had the new edges been
+  (i + ½) times the fundamental mode of the shortest side for every box,
+  672 of the 34154 modes with |k| ≤ k_N of a 64 × 32 × 32 mesh and 252 of
+  24970 of a 60 × 40 × 20 mesh would lie on an edge (counted in whole
+  numbers; project file `simple-jax-fix-pkg1/default_bin_edges.py`); with
+  the odd multiple none does, for these and for the other meshes of
+  `test_no_mode_on_an_edge`. A power spectrum measured with default bins
+  has other bins than before, so its values cannot be compared bin by bin
+  with SIMPLE's default output; every config of `validation/configs/`
+  gives its bins, and no stored reference changes.
+* **Source.** `simple_jax/power_spectrum.py` (`default_bin_width`),
+  `simple_jax/mock.py` (`__init__`),
+  `validation/tests/test_default_bins.py`.
+
+### 16. Unknown keys, switches and unused keys are checked
+
+* **What.** When the mock is made (`simple_jax/inputs.py`, called by
+  `IntensityMock.__init__`, and so in `LognormalIntensityMock` and
+  `Power_Spectrum_Model`):
+  * a key of the input dictionary that simple-jax does not know raises a
+    `ValueError` that names it and the closest known key, and so does an
+    unknown tracer in `run_pk` or an unknown entry of `galaxy_selection`.
+    SIMPLE 25add5b reads the keys it knows with `input_dict[...]` or `in
+    input_dict.keys()` and never looks at the others (read from the code,
+    `simple/simple.py`, not run), and simple-jax did the same up to
+    2fbc1e5;
+  * `verbose`, `calc_pk_lognormal` and `output_galidx`, which simple-jax
+    dropped, are accepted; set to True they give a warning that they are
+    ignored, set to False or None they give none;
+  * the switches `RSD`, `single_redshift`, `brightness_temperature`,
+    `do_spectral_smooth`, `do_spectral_tophat_smooth`, `do_angular_smooth`
+    and the entries of `run_pk` must be True or False (None: not given).
+    Anything else raises a `ValueError`. Before, simple-jax took the
+    truth value of what was given, and SIMPLE does so in `if` statements,
+    so the text `'no'` or `'false'` switched the option on;
+  * a key that is given but not used gives a warning: `dlambda` or `dnu`
+    when `do_spectral_smooth` is not given (with `do_spectral_smooth:
+    False` the user switched the smoothing off, and there is no warning),
+    or the one that does not belong to the way the line is given;
+    `do_spectral_tophat_smooth: True` unless `do_spectral_smooth` is True
+    (the top-hat switch only chooses the shape of the smoothing that
+    `do_spectral_smooth` switches on, in SIMPLE 25add5b too, by reading
+    `simple/simple.py`);
+    `sigma_beam` when `do_angular_smooth` is not given;
+    `limit_ngal` with `min_flux`; `nu_restframe` with `lambda_restframe`;
+    `selection_function` without a `min_flux` mesh.
+  A saved mock file is checked less: SIMPLE's `save_to_file` also writes
+  attributes of its class that are not inputs, so
+  `simple_jax.files.from_file` keeps the known input keys of the file and
+  drops the rest, the three dropped keys included. The kept keys go
+  through the checks of the switches and of `run_pk`, but not through the
+  warnings about keys that are given but not used: a file holds values
+  that the saved mock derived next to the inputs they came from (the
+  `min_flux` computed from `limit_ngal`; in SIMPLE's files `nu_restframe`
+  next to `lambda_restframe`), which is not the user's mistake.
+* **Why.** A misspelled key silently gave the default: in the audit of
+  simple-jax c48cfd5, `sigma_nosie` gave a mock without noise, `min_flx`
+  one without a flux limit, `Rsd: True` a real-space mock,
+  `do_spectral_smoth` no smoothing, `nkbins` the default bins and the
+  tracer `intensty` no power spectrum, all without a message (finding M11;
+  decision D14 of the pre-publication fix plan, Maja, 2026-11-16).
+* **Size.** No result changes for an input that is accepted without a
+  warning. An input for SIMPLE that holds a key SIMPLE ignores (a
+  misspelled one, or a note of the user's own) now raises and must be
+  cleaned.
+* **Source.** `simple_jax/inputs.py`;
+  `validation/tests/test_input_keys.py`; the audit's project files
+  `simple-jax-audit-fable/repro/R4/validation_inputs.py` (cases 9 to 9g,
+  18) and `validation_yaml.py`.
+
+### 17. Strings are read by a strict parser, not by `eval`
+
+* **What.** SIMPLE 25add5b evaluates every string of the input dictionary
+  with Python's `eval` (`simple/simple.py`, `_convert_input_dictionary`,
+  and again for `box_size`, `voxel_length` and `footprint_radius`), and
+  `from_file` hands the text attributes of a saved mock to the same code
+  (read from the code, not run). simple-jax did the same up to 2fbc1e5.
+  Now `simple_jax.inputs.evaluate` reads a string with
+  `simple_jax.inputs.parse`, which walks the syntax tree that Python's
+  `ast` module makes of it and knows only numbers, `True`, `False`,
+  `None`, `+ - * / **`, lists, `np.array([...])`, `np.inf`, `np.pi`,
+  `u.<unit>`, `const.<constant>` and `cosmo.h`. This covers every string
+  of the configs in `validation/configs/`, of `examples/quickstart.yaml`
+  and of the tests. A string that is not written as Python is read by
+  astropy as a quantity (`'9 arcmin'`), as before. Any other string raises
+  a `ValueError` that names the key and the string; SIMPLE keeps it as
+  text. The strings of the keys that take names (`cosmology`,
+  `input_pk_filename`, `f_growth_filename`, `luminosity_function`,
+  `obs_mask`, `selection_function`, `out_dir`, `outfile_prefix`) are never
+  read as expressions, and for `min_flux`, `limit_ngal` and `sigma_noise`
+  a string is a file name only if that file exists.
+  `simple_jax.files.from_file` reads a text attribute of a mock file as a
+  number, as a quantity (astropy's unit reader) or as the name of an
+  existing table file, and never as an expression.
+* **Why.** A YAML file or a mock file could run any code: in the audit of
+  simple-jax c48cfd5, `kmin: __import__('os').system('echo ...') or 0.02`
+  ran the command and the mock was made, and `min_flux: input` waited for
+  the keyboard. Because a string that could not be evaluated was kept as
+  text, a misspelled unit in `min_flux` or `sigma_noise` failed with
+  `FileNotFoundError` for a file named like the expression, and in `Lmin`
+  or `dlambda` with `AttributeError: 'str' object has no attribute
+  'to_value'` (finding M12; decision D15 of the pre-publication fix plan,
+  Maja, 2026-11-16).
+* **Size.** No result changes: every string of the shipped configs is read
+  to the same value, type and unit as with `eval`
+  (`test_input_strings.py::test_shipped_strings`). An input for SIMPLE
+  whose strings hold other Python (a function call such as `np.sqrt(2)`,
+  `cosmo.H0`, an exponent above 100) must be rewritten or given as a
+  Python dictionary. A power of a whole number is computed in floating
+  point (`2**3` is 8.0), so that a large power cannot take long. A list
+  takes arithmetic only with a unit or a quantity (`[512, 512, 512] *
+  u.Mpc` is read; `[32] * 3` is refused).
+* **Source.** `simple_jax/inputs.py`, `simple_jax/files.py`
+  (`text_attribute`); `validation/tests/test_input_strings.py`; the
+  audit's project file `simple-jax-audit-fable/repro/R4/validation_yaml.py`.
+
+### 18. Number densities and volumes in powers of Mpc/h
+
+* **What.** SIMPLE (25add5b, read, not run) gives `n_gal_mesh`,
+  `n_bar_gal` and `n_gal_detected` in Mpc⁻³ (simple/simple.py lines 2476,
+  1446 and 1476). simple-jax gives them, `n_bar_gal_mesh`,
+  `mean_ngal_per_redshift_mesh` and the pipeline's `n_gal_mesh`, `n_bar()`
+  and `n_bar_gal` in (h/Mpc)³, and `V_cell` and `box_volume` in (Mpc/h)³,
+  like the box, the positions, k and P(k). The attributes of
+  `LognormalIntensityMock` are astropy quantities, so they are the same
+  densities as SIMPLE's and `.to(u.Mpc**-3)` gives SIMPLE's numbers; a
+  script that takes `.value` without converting gets numbers larger by
+  1/h³ (a density) or smaller by h³ (a volume). The inputs `luminosity_function` and `limit_ngal` stay in Mpc⁻³, as
+  in SIMPLE. In a saved mock file the `n_gal_mesh` dataset holds the
+  numbers in (h/Mpc)³ and its unit attribute is h³ Mpc⁻³ written as a
+  number with all its digits (such as `0.30973906309599997 Mpc-3`), which
+  SIMPLE's astropy reads (parsed with astropy 5.2.2; SIMPLE's `from_file`
+  was not run on such a file).
+* **Why.** Decision D17 of the audit of 2026-11: `mock.box` in Mpc/h next
+  to `mock.V_cell` in Mpc³ invited a wrong pixel-noise power σ² V_cell.
+* **Size.** The factor 1/h³ (3.229 for h = 0.6766) in the numbers of a
+  density and h³ (0.3097) in those of a volume; no density, map or P(k)
+  changes beyond float32 rounding.
+* **Source.** `simple_jax/mock.py` (`__init__`, `galaxy_map`, `n_bar`,
+  `box_volume`, `n_bar_gal`), [Units](units.md), "Where h is";
+  `validation/tests/test_little_h.py`.
+
+### 19. Galaxy redshifts are exact, not from SIMPLE's z(D) table
+
+* **What.** Each galaxy's redshift is the redshift at its comoving distance
+  D(z_mid − dz) + x along the line of sight. SIMPLE (25add5b,
+  `assign_redshift_along_axis`, read, not run) interpolates z(D) linearly
+  between only N_mesh[0] redshifts spaced evenly from z_mid − dz − 0.1 to
+  z_mid + dz + 0.1, so its redshifts carry the error of that table and
+  depend on the number of cells. simple-jax inverts D(z) instead
+  (`simple_jax.cosmology.redshift_at_distance`): once per mock it makes a
+  cubic spline of z over evenly spaced distances from the D(z) spline of
+  entry 7, with as many nodes (every 10⁻³ in z on average), and evaluates
+  it for every galaxy. The fluxes (through D_L(z)), the map weights, the
+  RSD shift v_x (1 + z) / H(z) and the RSD redshift follow the redshift.
+  The slice redshifts and the box's half width dz are not changed (entry 7).
+* **Why.** Maja's decision of 2026-12-02 (audit finding M21): SIMPLE keeps
+  its table, which she wrote because it was much faster than computing z
+  for every galaxy; simple-jax uses the exact z. Until then simple-jax
+  copied the table (her answer 2 in the catalog-stage plan, 2026-10-29).
+  The exact z is not slower in simple-jax (see Speed).
+* **Size.** Largest error of SIMPLE's table against the inverse of
+  astropy's D(z), on 20,001 positions along the 512 Mpc/h of config 1
+  (z_mid = 2.2245, dz = 0.2837; a numpy copy of SIMPLE's table with
+  astropy's D), and the relative flux error 2 Δz dlnD_L/dz that follows:
+
+  | N_mesh[0] | Δz | flux | along the line of sight |
+  | --- | --- | --- | --- |
+  | 4 | 3.8e-3 | 4.7e-3 | 3.4 Mpc/h |
+  | 16 | 1.5e-4 | 1.9e-4 | 0.14 Mpc/h |
+  | 32 | 3.6e-5 | 4.5e-5 | 0.032 Mpc/h |
+  | 64 | 8.7e-6 | 1.1e-5 | 0.0078 Mpc/h |
+  | 128 | 2.1e-6 | 2.7e-6 | 0.0019 Mpc/h |
+  | 311 | 3.6e-7 | 4.5e-7 | 0.00032 Mpc/h |
+  | 1024 | 3.3e-8 | 4.2e-8 | 0.00003 Mpc/h |
+
+  (the last column is Δz c / H(z_mid), the distance that Δz corresponds
+  to). The error falls as 1/N_mesh[0]² and grows with the redshift range
+  of the box. simple-jax's z is 4e-15 from the same inverse of astropy's
+  D(z), for every N_mesh. On the 20,000 injected galaxies of
+  `validation/references/injection.h5` (config 3's 64³ grid, thirteen
+  runs, SIMPLE fb42ed3 stored): z differs from SIMPLE's by up to 8.8e-6
+  (4.5e-6 of z), the flux by 1.1e-5, the RSD shift by 1.1e-6, the intensity
+  meshes by 9.3e-6 and their P0 and P2 by 8.8e-6 of the largest value (1.0e-6
+  with SIMPLE's table, entry 6); no detection and no cell changes, so the
+  galaxy maps are the same. A galaxy whose flux is within 1.1e-5 of a
+  flux limit could be detected in one code and not in the other; none of
+  the 20,000 is.
+* **Accuracy of the inverse.** z → D(z) spline → z gives z back to 9e-14
+  over the whole table (−0.1 to 2 z_mid + 0.1) for z_mid = 0.05 to 2.2245,
+  and to 4e-11 between z_mid/2 and 3 z_mid/2 for z_mid = 4 and 6, where
+  astropy's own D(z) is accurate to about 1e-10 (entry 7); Planck18, the
+  validation cosmology and an open w0waCDM, 200,001 redshifts each.
+* **Speed.** For 10⁷ galaxies under `jax.jit` (one CPU process on a 4-core
+  Intel Xeon at 2.3 GHz, jax 0.12.1, best of 7 calls after compilation):
+  0.02 s for the exact z and 0.5 s for a JAX copy of SIMPLE's table with 64
+  nodes (0.6 s with 311), whose `jnp.interp` searches the nodes for every
+  galaxy while the spline's nodes are evenly spaced and need no search.
+  Without `jax.jit`, 10⁶ galaxies take 53 ms (exact) and 42 ms (table).
+  scipy's `interp1d` on 64 nodes, as SIMPLE calls it, takes 0.33 s for 10⁷
+  distances on the same machine (numpy 2; SIMPLE itself was not timed).
+  Making all cosmology tables takes 0.05 s per mock.
+* **Source.** `simple_jax/cosmology.py` (`from_astropy`,
+  `redshift_at_distance`), `simple_jax/catalog.py` (`redshift_along_los`);
+  `validation/tests/test_cosmology.py::test_redshift_at_distance`,
+  `test_catalog.py::test_redshift_does_not_depend_on_the_cells`,
+  `test_injection.py` (the JAX pipeline as it is and with SIMPLE's table
+  put back); project files `pr-checks/simple-jax-pr144/`.
 
 ## Not translated yet
 
@@ -369,11 +913,67 @@ is made, where SIMPLE calls them where it needs them:
 * **`dk`** (deprecated) as a plain number is in h/Mpc, as kmin and kmax;
   SIMPLE stops with an error (an AttributeError) on a plain `dk` when `kmax` is its default
   (a quantity).
+* **Errors name the key.** A wrong or missing input raises a `ValueError`
+  when the mock is made that names the key, what it must be and the value
+  given (`simple_jax.inputs`: `required`, `in_unit`, `number`, `whole`,
+  `three`, `above_zero`, `dictionary`). A key that takes one value must
+  get one (not two, and not one in a list), and a function of z that
+  returns a plain number or the wrong unit is named with its key.
+  Before (up to simple-jax 2fbc1e5), `Lmin` as a plain number raised
+  `AttributeError: 'float' object has no attribute 'to_value'`, an input
+  without the line `KeyError: 'nu_restframe'`, and `N_mesh` with two
+  entries a `TypeError` about shapes (audit of c48cfd5, finding M13).
+  What SIMPLE raises in these cases was not run.
+* **Values out of range raise.** A negative, NaN or infinite
+  `lambda_restframe`, `nu_restframe`, `sigma_noise`, `dlambda`, `dnu`,
+  `sigma_beam` or `footprint_radius`, a negative or NaN `min_flux`, an
+  `Lmin` that is not above 0, a NaN, infinite or negative entry of
+  `obs_mask`, a luminosity function with a negative, NaN or infinite dn/dL
+  or an L that is not above 0, a `selection_function` with a probability
+  outside 0 to 1, a negative `kmin`, an infinite `kmax` and a `dk` that is
+  not above 0 or leaves no bin raise a `ValueError` that names the key
+  when the mock is made (`simple_jax.inputs`: `above_zero`,
+  `not_negative`; the full list of ranges is in [Inputs](inputs.md),
+  "Ranges"). The same holds for each entry of a mesh, each row of a table
+  and each value a function of z returns. Before (up to simple-jax
+  1148380), the mock was made: a negative noise sigma or smoothing length
+  acted as the positive one, a NaN went into the maps, and the rows of a
+  luminosity function with a negative or NaN dn/dL were left out without
+  a word. The values at the ends that have a meaning are kept: 0 for
+  `min_flux`, `sigma_noise`, the smoothing lengths, `kmin` and mask
+  entries, and infinity for `min_flux`. SIMPLE 25add5b has no such checks
+  (by reading `simple/simple.py`; not run).
+* **`bias`, `n_s` and `lnAs`** are checked when the mock is made: `bias`
+  is required and must be above 0 (0 gives no clustering to draw; a
+  negative bias gives the mock of the positive one, which the model with
+  RSD does not describe, see [Conventions](conventions.md), section 4;
+  SIMPLE accepts both, by reading `simple/simple.py` 25add5b, not run), and `n_s` and `lnAs` are required unless
+  `input_pk_filename` is given: they are needed for the linear P(k) only,
+  not for the growth rate f(k), which is computed from the cosmology when
+  `f_growth_filename` is not given (`linear_power.compute_pk_simple`; up to
+  simple-jax 1148380 they were required unless both files were given).
+  With an input P(k) and a computed f(k),
+  `LognormalIntensityMock.run_lognormal_simulation` saves the computed
+  tables as before; their P is NaN if `n_s` or `lnAs` is not given.
+  Before, the
+  mock was made and the first draw failed (a `TypeError`; an `IndexError`
+  for `bias: 0`). SIMPLE requires `RSD`, `bias`, `n_s` and `lnAs` always.
+* **`N_mesh`** must be three whole numbers above 0, and `nkbin` a whole
+  number above 0; a number that is not whole was rounded down before.
+* **`cosmology`** as a name that astropy does not have (`Planck2018`)
+  raises a `ValueError` that lists astropy's names; before, it was read
+  as the name of a file that is not found.
+* **`luminosity_unit`** may be a bare unit, such as `u.Lsun`, which is one
+  of it (`1 * u.Lsun`, which is also what `input_dict` then holds and a
+  mock file saves). SIMPLE needs the quantity (read from
+  `simple/simple.py` 25add5b, not run).
 * **`verbose`** is accepted, but simple-jax prints nothing (SIMPLE logs its
-  steps unless `verbose` is False).
+  steps unless `verbose` is False); `verbose: True` gives a warning that
+  says so (entry 16).
 
 On four input dictionaries (`validation/simple_input_forms.py`: voxel_length,
-SIMPLE's default k bins and dk, Planck18 by name and a FlatwCDM dict, the
+SIMPLE's default k bins (simple-jax's defaults were SIMPLE's then; entry 15)
+and dk, Planck18 by name and a FlatwCDM dict, the
 tutorial's luminosity function and min_flux, limit_ngal and sigma_noise as
 functions and tables) the box, k bins, cosmology, n̄, slice means, flux limit,
 σ per slice and the detections of 20,000 test galaxies agree with SIMPLE
@@ -383,8 +983,10 @@ a064a48 to 4.1e-8, the detections exactly
 ## Dropped options
 
 * **`calc_pk_lognormal`.** lognormal_galaxies' own P(k) of all galaxies is
-  not computed; the option is dropped without a deprecation message (Maja,
-  2026-11-02, master plan).
+  not computed. The key is accepted, and `calc_pk_lognormal: True` gives a
+  warning that it is ignored (entry 16; decision D14 of the
+  pre-publication fix plan, Maja, 2026-11-16, which replaces "dropped
+  without a deprecation message" of 2026-11-02).
 
 ## Kept as in SIMPLE
 
@@ -392,14 +994,6 @@ These known issues of SIMPLE are copied on purpose, so that both codes give
 the same results. Most are on the project's list of items to check later
 (not public); findings B and C are in the catalog-stage plan.
 
-* **Neutrinos in the input P(k) and f(k).** SIMPLE passes astropy's Om0
-  without the massive neutrinos, and compute_pk uses N_nu = 3.046 where
-  Eisenstein & Hu 1999 mean the number of massive species. Fixing them would
-  move P by up to 1.0 % and 1.7 % for config 1 (reviewer of simple-jax
-  #66, project files `linear-power/review/om0_nu.py`, `nnu.py`). Kept for now, to be fixed
-  later (Maja, 2026-11-02).
-* **aH given to the generator.** 100 √(Om0 (1+z)³ + Ode0)/(1+z), 0.25 %
-  below a H(z) for config 1 (`validation/backends.py`, `lognormal_aH`).
 * **RSD at the box ends** (catalog-stage plan, finding B). A galaxy that RSD
   moves across a line-of-sight end is painted at the other end with the z
   and flux of its own position: at most 1.25 % of P0 in `rsd_full` (simple-jax
@@ -413,28 +1007,19 @@ the same results. Most are on the project's list of items to check later
   off by 1.2 % rms and 4.0 % at most per 8 Mpc/h slice (64³, 512 Mpc/h);
   `realspace_paper_small_*` use a smooth table instead (project files
   `paper-small/slice_average_check.py`).
-* **The sky-subtracted pixel noise of the model, for a sigma mesh and,
-  with `do_model_shot_noise`, for a mask.** The
-  default model of the sky-subtracted intensity convolves (1 - D_sky)^2
-  with the window W a, a^2 = (sigma / <I>)^2 V_cell, which is exact only if
-  sigma is the same in every cell of a slice. For config 3's sigma mesh,
-  which changes from cell to cell (rms / mean 0.71), 200 Monte Carlo
-  realizations of the pixel noise through the estimator give a P0 of 0.45
-  of the model on average without the mask (exact there: S_bar V
-  (1 - D_sky)^2, the `do_model_shot_noise` form) and 1.03 to 2.08 times it
-  with the mask (setup `sky_subtracted_tophat`; found in step P13, project
-  files `model-class/sky-pixel-noise/`). With a mask, the
-  `do_model_shot_noise` form is far off at low k even for a constant sigma:
-  it adds S_bar V (1 - D_sky)^2 after the window, and (1 - D_sky)^2 is
-  about 0 at low k_perp, while the masked map leaks power there (measured /
-  model 8100 in the lowest bin, 31 in bin 5, 1.5 in bin 18; setup
-  `sky_subtracted_tophat` with the mask, 200 realizations; independent
-  review of P13, project files `model-class/review/pixel_noise_controls*`).
-  Its Poisson term P_shot D^2 (1 - D_sky)^2, also added after the window,
-  is affected in the same way (inferred, not measured). Not fixed yet
-  (to be decided).
-* Smaller ones: `selection_function` ignored unless `min_flux` is a mesh;
-  L_lim not clipped to [Lmin, Lmax]; 'undetected' without a flux limit; in
+* **The noise of the sky-subtracted model with `do_model_shot_noise`, for a
+  mask.** This form adds the pixel noise S_bar V (1 - D_sky)^2 after the
+  window. Without a mask that is the exact pixel noise for any sigma (see
+  "The power spectrum model" below). With a mask it is far off at low k even
+  for a constant sigma: (1 - D_sky)^2 is about 0 at low k_perp, while the
+  masked map leaks power there (measured / model 8100 in the lowest bin, 31
+  in bin 5, 1.5 in bin 18; setup `sky_subtracted_tophat` with the mask, 200
+  realizations; independent review of P13, project files
+  `model-class/review/pixel_noise_controls*`). Its Poisson term
+  P_shot D^2 (1 - D_sky)^2, also added after the window, is affected in the
+  same way (inferred, not measured). Not fixed yet (to be decided). The
+  default model (`do_model_shot_noise=False`) does not have this problem.
+* Smaller ones: `selection_function` ignored unless `min_flux` is a mesh; in
   the model (`simple_jax.pk_model`), the cross noise c(z) on the intensity
   window (the same as the exact form while the masks do not change along
   the line of sight, as in every config).
@@ -450,8 +1035,6 @@ model class; they are listed so that those steps decide them.
   caller, and since P14b the mock's `sigma_noise` holds σ(z) of each slice
   in every cell (the expected σ, which the drawn standard deviation
   estimates).
-* **aH** (above): the JAX pipeline could use a H(z) of the cosmology it
-  uses for the displacement.
 
 ## Interface differences
 
@@ -494,7 +1077,7 @@ by step). It differs from SIMPLE a064a48's class in these ways:
   `float32/README.md`). A `sigma_noise` or a mesh file with a unit is
   converted, so SIMPLE's inputs and files give the same map; `sigma_noise`
   must have a unit, as in SIMPLE (a plain number stops with a
-  `UnitConversionError`). P(k) has no intensity
+  `ValueError` that names the key). P(k) has no intensity
   unit and is unchanged. I_lambda (erg/s/cm²/arcsec²/Å; mean intensities of
   4e-25 to 8e-23 in the injection runs) and T_b (uK) keep SIMPLE's units.
   Whether SIMPLE's `from_file` converts a file that simple-jax wrote in
@@ -521,11 +1104,8 @@ by step). It differs from SIMPLE a064a48's class in these ways:
   and binary grids (three float64 lengths, three int cell numbers, then one
   or three float64 values per cell; gen_Poisson_mock_LogNormal.cpp bb7334c
   L537-565 and L645-680), which SIMPLE does not read back. Its lengths are
-  the input box lengths L_i (L125, L546-548); `L_box` here is the box of the
-  grid, D n_i with D = max(L_i) / max(N_mesh) and n_i = ceil(max(N_mesh) L_i /
-  max(L_i)) (`simple_jax.lognormal_field.grid`), which is larger than L_i
-  when max(N_mesh) L_i / max(L_i) is not an integer, and equal to it for
-  cubic cells, as in every validation config. The two grids are
+  the input box lengths L_i (L125, L546-548); `L_box` here is `box_size` in
+  Mpc/h, since the generator's grid is the mesh (entry 13). The two grids are
   also kept in `matter_mesh` and `velocity_mesh` (None unless asked for).
   The catalog is not written by the generator: SIMPLE turns
   lognormal_galaxies' binary catalog into `lognormal/<prefix>_lognormal_rlz0.h5`
@@ -586,7 +1166,9 @@ by step). It differs from SIMPLE a064a48's class in these ways:
   JAX version; both would be draws of the same model, and `test_jitted.py`
   tests the statistics of the compiled mocks. SIMPLE has no such method.
 * **Attributes.** `mean_intensity` is computed on each access (SIMPLE: a
-  cached property); `noise_mesh` is None without `sigma_noise` (SIMPLE: a
+  cached property) and is a number in the map unit (SIMPLE: 1.0 in a unit
+  that is the mean intensity itself); the intensity and noise meshes are
+  in units of it, as in SIMPLE; `noise_mesh` is None without `sigma_noise` (SIMPLE: a
   mesh of zeros, which here would take memory); `cat["luminosity"]` is in
   erg/s (SIMPLE: in `luminosity_unit`); `box` holds the box lengths in
   Mpc/h as numbers next to the quantity `box_size`; an infinite `Lmax`
@@ -700,17 +1282,147 @@ intensity mesh) with `LognormalIntensityMock` is shown in
 `simple_jax.model.Power_Spectrum_Model` is SIMPLE's class of the same name
 (`simple/pk_3d_model.py`): a subclass of the mock with SIMPLE's
 constructor (`input_dict`, `do_model_shot_noise`, `out_filename`,
-`galaxy_mask`, `intensity_mask`), `from_file`, `get_model`, `get_models`,
+`galaxy_mask`, `intensity_mask`, and the new `lognormal_P` and
+`rsd_cell_factor`), `from_file`, `get_model`, `get_models`,
 `get_intensity_model`, `get_n_gal_model`, `get_cross_model` and
 `model_shot_noise`, and SIMPLE's output file (step P13). It computes the
 model with `simple_jax.pk_model`, in float64 except the float32 window
 convolutions (P16); on the stored setups of
 `validation/tests/test_model_regression.py` (configs 1, 2, 3 with all
 three selections, top-hat smoothing with the sky-subtracted tracers, a
-min_flux mesh with a detection probability, and RSD) its monopole and
+min_flux mesh with a detection probability, and RSD with
+`rsd_cell_factor=False`) its monopole and
 quadrupole are SIMPLE's to at most 7e-7 of |signal P0| + |noise P0|, which
-is SIMPLE's float32 rounding (signal 3.7e-7 after P16, 7.0e-7 before). It differs from SIMPLE a064a48's class in
+is SIMPLE's float32 rounding (signal 3.7e-7 after P16, 7.0e-7 before), except for the pixel noise of the
+sky-subtracted intensity (first entry below). It differs from SIMPLE a064a48's class in
 these ways:
+
+* **The pixel noise of the sky-subtracted intensity.** For a pixel noise
+  σ(x) that changes within a slice along the line of sight (a `sigma_noise`
+  mesh), the model of SIMPLE a064a48 of the `sky_subtracted_intensity` noise
+  is wrong, and simple-jax computes the expectation instead: exactly where a closed
+  form exists, and otherwise as an average over random noise maps, with a
+  random error (for 100 maps of 64 slices an rms of about 1 % of the pixel
+  noise P0 in the lowest k bins, and about 1.5 % of it in P2, see below)
+  (`simple_jax.pk_model.sky_subtracted_white_noise`). SIMPLE has the same
+  fix since its pull request #27 (SIMPLE f346248), with the same closed
+  forms and the same average over 100 maps, drawn with numpy
+  (`default_rng(0)`) and not with JAX: where the model averages over maps,
+  the two codes agree only to the random error of the two averages. In
+  setup (i) below, with the default seeds, they differ by at most 1.6e-3 of
+  |signal P0| + |noise P0| per bin in the noise P0 and 9.9e-3 of it in the
+  noise P2 (simple-jax 3bba9c4, JAX 0.12.0.1, against the reference stored
+  from SIMPLE f346248).
+
+  *The expectation.* Sums run over the N_c cells of the mesh, and
+  d̃(k) = Σ_x d(x) e^{-ik·x}. The pixel noise in units of the mean intensity
+  is n(y) = σ(y) e(y) with ⟨e(y) e(y′)⟩ = 1 for y = y′ and 0 otherwise. The
+  estimator subtracts the sky average T[n], T[n](x) = Σ_y T(x − y) n(y)
+  with T(r) the inverse Fourier transform of D_sky(k_perp), and then
+  multiplies by the mask W ([Outputs](outputs.md), "What P0 and P2 are"; the
+  subtraction of the slice mean in between changes
+  nothing here, since D_sky(0) = 1 and so n − T[n] has mean 0 in every
+  slice). So the map is
+
+      d(x) = W(x) Σ_y F(x − y) n(y),   F(r) = [r = 0] − T(r),
+
+  and with the estimator's P(k) = V |d̃(k)|² / N_c² and
+  a²(y) = σ²(y) V_cell, V_cell = V / N_c,
+
+      ⟨|d̃(k)|²⟩ = Σ_y σ²(y) |Σ_x W(x) F(x − y) e^{-ik·x}|²,
+      N(k) = V ⟨|d̃(k)|²⟩ / N_c² = (1 / N_c) Σ_y a²(y) |Σ_x W(x) F(x − y) e^{-ik·x}|².
+
+  The first line uses only ⟨n(y) n(y′)⟩ = σ²(y) [y = y′]. D_sky depends on
+  k_perp only, so F(r) = 0 unless r lies within one slice; the inner sum
+  then runs over the slice of y, and its absolute value is that of the 2D
+  Fourier transform of W(x) F(x − y) in that slice. N(k) therefore depends
+  on k_perp only.
+
+  *Two limits.* Without a mask the inner sum is (1 − D_sky(k_perp)) e^{-ik·y}
+  and N(k) = mean(a²) (1 − D_sky)², which is S_bar V (1 − D_sky)², the
+  `do_model_shot_noise` form.
+  For the same a² in all cells, N(k) = a² times (1 − D_sky)² convolved with
+  the window W, the power of W times a field of power a² (1 − D_sky)².
+
+  *What SIMPLE computed before its fix.* (1 − D_sky)² convolved with the
+  window W a (SIMPLE commit 629ad19 and every SIMPLE before f346248;
+  simple-jax up to c48cfd5), called "SIMPLE's old term" below. That is the power of
+  W a (e − T[e]): σ is applied after the sky average instead of before it.
+  The two agree only if σ is the same in all cells of a slice (then
+  T[σ e] = σ T[e], since T averages within a slice).
+
+  *Size.* (i) Setup `sky_subtracted_tophat` of
+  `validation/tests/test_model_regression.py` (config 3 with top-hat
+  spectral smoothing: 64³ cells, 512 Mpc/h box, z = 2.2245, detected
+  galaxies in the intensity map, its mask with weights 0 to 0.28, mean 0.17,
+  the same in every slice, its σ mesh with rms / mean 0.71, sky radius
+  9.96 Mpc/h; SIMPLE's model before its fix, as stored from SIMPLE 19f81ce in this
+  setup's reference until 2026-12-03, the exact sum
+  from `validation/expectation.py` at simple-jax #123): the exact pixel noise P0 is
+  2.05, 1.69 and 1.03 times SIMPLE's old term at k = 0.016, 0.098 and
+  0.385 h/Mpc; the whole noise model of the tracer (Poisson plus pixel)
+  rises by 56, 37 and 2 %, and signal plus noise (signal b² P_lin from the
+  config's input P(k) table) by 21, 12 and 1.4 %. (ii) The audit's pure-noise
+  case (`validation/tests/test_sky_pixel_noise.py`: 32³ cells, 256 Mpc/h,
+  sky radius 20.9 Mpc/h, σ ∝ 1/√N_IFU with N_IFU = 1 to 4 per sky pixel,
+  eight bins from k = 0 to 0.39 h/Mpc): without a mask SIMPLE's old term is 30,
+  2.2, 1.2 and 1.05 times the exact sum in the first four bins; with a mask
+  of 35 % of the sky pixels it is 14, 12, 7 and 2.5 % too high.
+
+  *What simple-jax computes.* Two cases have a closed form that follows
+  from the sum, and the code uses it: if the mask is the same in all cells
+  of each slice (for example no mask), N(k) = mean(W² a²) (1 − D_sky)² for
+  any σ; and if σ is the same in all cells of each slice (a number or a
+  function of redshift), SIMPLE's convolution with the window W a is exact
+  for any mask. Otherwise, for a mask and a σ that both change within a
+  slice, the sum itself would take one 2D FFT of the mesh for each cell of a
+  slice (hours for 311³ cells with a mask that changes along the line of
+  sight), and the code averages over random noise maps instead (chosen by
+  Maja, 2026-12-02): it draws e in every cell, makes d = W (n − T[n]) with
+  n = σ e, and takes the 2D power of every slice of d. The sum above is the
+  mean over the slices of the expected 2D power of each slice (F acts
+  within a slice), so the mean over the slices and over the maps is an
+  unbiased estimate of N(k). The number of maps is 100 and the seed 0
+  (`noise_maps` and `noise_maps_seed` of `Power_Spectrum_Model`; `n_maps`
+  and `seed` of `pk_model.intensity_noise`); the same seed gives the same
+  model. Config 3 and the HETDEX-like mock of the SIMPLE paper are of this
+  kind: a mask that is constant along the line of sight and σ = a level
+  that changes with wavelength / √N_IFU(sky position) (arXiv:2307.08475,
+  Sect. 4, the equation for σ_Iλ(x); read in the arXiv source).
+
+  *Random error.* The power of one slice of one map has a standard
+  deviation of about its mean, so a mode k_perp has a relative error of
+  about 1 / √(n_maps n_x), n_x the number of slices. Measured on setup (i)
+  against the exact sum, as the rms over 32 seeds of the error of the
+  pixel noise multipole in per cent of the exact pixel noise P0 of the same
+  bin (bins 1 to 4, where it is largest): for 100 maps P0 0.79, 0.37, 0.38,
+  0.36 % and P2 1.5, 1.1, 0.8, 0.5 %; for 300 maps P0 0.47, 0.24, 0.23,
+  0.18 % and P2 0.93, 0.61, 0.44, 0.30 %. The quadrupole is about twice as
+  uncertain as the monopole. A single seed and bin can be off by more: the
+  largest of the 32 seeds and 37 bins is 1.8 % in P0 and 2.8 % in P2 for 100
+  maps (the P2 value is the default seed 0 in the first bin). For 100 maps
+  the rms is 0.4 % (P0) and 0.6 % (P2) of signal plus noise P0 in the first
+  bin (16 seeds). On a 311³ mesh (cells of 4 Mpc/h, a random sky mask with weights,
+  σ² = 1 / N_IFU per sky pixel times a profile along the line of sight, sky
+  radius 9.96 Mpc/h, 37 bins up to k_N; scatter of P0 between 4 seeds, P2
+  not measured) 0.3 % for 10 maps. Time: 0.7 s for 100 maps of 64³ cells and 0.56 s for each map of
+  311³ cells (4 cores of an Intel Xeon at 2.3 GHz, JAX 0.12.0.1, CPU), so
+  about a minute for the default at 311³.
+
+  *Checked by.* `test_sky_pixel_noise.py`: the numpy sum of
+  `validation/expectation.py` against the two limits and against the mean
+  power of 2000 noise maps through `simple_jax.prepare` (within 1.8 standard
+  errors of 0.04 to 0.7 %); the closed forms of the model against that sum
+  (1e-5 of the white level); and the model's average over noise maps
+  against it: the mean over 32 seeds agrees in every mode k_perp within its
+  standard error (at most 5.2 standard errors over 544 modes and four
+  cases; over 256 seeds the pulls have rms 1.01 and mean −0.06) and in P0
+  of the first four bins to 0.21 % or better (cubic mesh; per mode also on
+  a non-cubic mesh). The
+  audit's suggestion, (1 − D_sky)² convolved with W, times
+  mean(W² a²) / mean(W²), is not used: it is within 2 % on case (ii) but
+  33 % below the exact sum in P0 of the first bin on setup (i) (computed
+  with numpy from this formula, with `expectation.convolve_window`).
 
 * **`limit_ngal`.** The model uses the flux limit that `limit_ngal` gives,
   the one the mock selects with. SIMPLE's model ignores `limit_ngal` and
@@ -720,6 +1432,25 @@ these ways:
   `limit_ngal` is hardly used). Here the model passes the same comparisons
   with the expectation as for the other configs
   (`test_signal_matches_jax_model`, `test_noise_matches_jax_model`).
+* **`rsd_cell_factor`.** A new constructor argument (default True). With
+  RSD the signal is (b + f μ² sinc(k_par Δ))² P_lin, Δ the cell size along
+  the line of sight. SIMPLE has the same argument with the same default
+  since its pull request #28 (SIMPLE ee72018); before it, and so at the
+  a064a48 that this page compares with, SIMPLE's model had the Kaiser formula
+  (b + f μ²)² P_lin, which `rsd_cell_factor=False` gives in both codes. The mocks of both
+  codes have the factor in the part that is linear in the galaxies' shifts, because
+  every galaxy of a cell gets the cell's velocity and is painted in the
+  nearest cell of the same grid (found by the pre-publication audit of
+  simple-jax c48cfd5, finding W2). In the nearly Gaussian case of
+  `validation/tests/test_rsd_model.py` (cells of 8 Mpc/h, input 0.05 P_lin,
+  240 mocks) the mocks agree with the default model below k_N/2 and are up
+  to 4 % (monopole) and 30 % (quadrupole) below the Kaiser formula there.
+  With a realistic amplitude neither form describes the quadrupole of the
+  mocks to 10 % above k ≈ 0.18 h/Mpc. The derivation, what the factor
+  leaves out, and mocks against both forms for cells of 8, 4 and 2 Mpc/h:
+  [Redshift space](rsd.md). The stored model reference of the RSD setup
+  (`pk_model_rsd_full.h5`, the model of SIMPLE a064a48) is compared with
+  `rsd_cell_factor=False`.
 * **`lognormal_P`.** A new constructor argument (default False, SIMPLE's
   model). With `lognormal_P=True` the signal uses P_LN, the power spectrum
   that the lognormal generator gives on its grid, in place of b² P_lin
@@ -731,8 +1462,8 @@ these ways:
   mocks agree with the P_LN model in every tracer (Hotelling p 0.22–0.95
   below k_N/2); against the b² P_lin model the n_gal and cross monopoles
   fail (p 1.5e-4 to 3.4e-4), while the intensity monopole, whose errors
-  are larger, does not (p = 0.16) (project files `highk-offset/`). Real space only (ValueError with RSD), and only if
-  the generator's grid is the mesh (cubic cells). Checked against the
+  are larger, does not (p = 0.16) (project files `highk-offset/`). Real space only (ValueError with RSD). The
+  generator's grid is the mesh (entry 13), also in a non-cubic box. Checked against the
   independent expectation of `validation/expectation.py` from the same P_G
   table (`test_lognormal_P_model_matches_expectation`).
 * **Means.** As in SIMPLE's model, `mean_intensity_per_redshift` gives the
@@ -774,6 +1505,10 @@ these ways:
 * **Return values.** `get_model` takes `return_3d` too; the 3D model is
   real (SIMPLE: complex, with the rounding of its convolution as the
   imaginary part). `get_models` returns nothing, as in SIMPLE.
+* **`get_noise`.** New: `get_noise(tracer)` returns the noise part of the
+  model's P0 and P2 per k bin and the levels `P_shot` and `S_bar`, which
+  SIMPLE only writes to the model's output file
+  ([Outputs](outputs.md), "The noise in the power spectra").
 * **`from_file`.** Loads the mock with `LognormalIntensityMock.from_file`
   and keeps the meshes named in `only_meshes` (none with `only_params`);
   the model itself needs only the inputs. The catalog is always kept, as in

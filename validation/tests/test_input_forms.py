@@ -4,7 +4,7 @@ since step P14b (SIMPLE a064a48, docs/input_formats.rst), on the input
 dictionaries of validation/simple_input_forms.py.
 
 * test_against_simple: every value of simple_input_forms.values (N_mesh from
-  voxel_length, SIMPLE's default k bins and dk, the cosmology by name and as
+  voxel_length, the default k bins and dk, the cosmology by name and as
   a dict, n_bar_gal, the expected slice means with the luminosity function
   and min_flux as functions, the flux limit from limit_ngal as a function
   and a table, sigma per slice from sigma_noise as a function and a table,
@@ -47,6 +47,10 @@ def test_against_simple(tmp_path):
             values = forms.values(forms.make_mock(interface.LognormalIntensityMock, config))
             assert sorted(values) == sorted(key.split("/")[1] for key in expected.files if key.startswith(name + "/"))
             for key, value in values.items():
+                # the default k bins are not SIMPLE's (differences page, entry 15):
+                # kmax and nkbin are defaults in all four forms, kmin in all but cosmology_dict
+                if key in ("kmax", "nkbin") or (key == "kmin" and "kmin" not in config):
+                    continue
                 np.testing.assert_allclose(value, expected[f"{name}/{key}"], rtol=1e-6, atol=0,
                                            err_msg=f"{name} {key}")
 
@@ -57,11 +61,14 @@ def test_forms(tmp_path):
     from simple_jax.mock import N_Z
     configs = forms.configs(str(tmp_path))
     lim = interface.LognormalIntensityMock(configs["functions"])
-    # Planck18 by name; N_mesh from voxel_length, rounded down; SIMPLE's default k bins
+    # Planck18 by name; N_mesh from voxel_length, rounded down; the default k bins
+    # (test_default_bins.py): the least common multiple of 64, 48 and 32 is 192, the
+    # width 192 / 32 - 1 = 5 times k_0 = 2 pi / (192 cells), and k_N = 96 k_0 leaves room
+    # for 18 bins from 2.5 k_0: 2.5 + 18 * 5 = 92.5 k_0
     assert lim.astropy_cosmo is Planck18
-    assert lim.N_mesh == (61, 42, 22)  # 400 / 6.5 = 61.5, 300 / 7 = 42.9, 200 / 9 = 22.2
-    assert lim.kmin == 0 and lim.kmax == pytest.approx(np.pi * 22 / max(lim.box), rel=1e-15)
-    assert lim.nkbin == round(lim.kmax / (2 * np.pi / min(lim.box)))
+    assert lim.N_mesh == (64, 48, 32)  # 400 / 6.2 = 64.5, 300 / 6.2 = 48.4, 200 / 6.2 = 32.3
+    k_0 = 2 * np.pi / (192 * lim.box[0] / 64)
+    assert (lim.kmin, lim.kmax) == pytest.approx((2.5 * k_0, 92.5 * k_0), rel=1e-12) and lim.nkbin == 18
     assert lim.verbose is False
     # the luminosity function's table: n_bar_gal is the function's integral (1e5 points, as SIMPLE)
     L = np.logspace(np.log10(0.2), np.log10(0.2e10), 100000)

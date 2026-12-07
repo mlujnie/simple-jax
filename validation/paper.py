@@ -17,8 +17,11 @@ inputs/planck18_cosmology.ecsv
 inputs/paper_pk.dat, inputs/paper_fnu.dat
     The linear P(k) (k in h/Mpc, P in (Mpc/h)^3) and the growth rate f(k) at
     the box's redshift for that cosmology, lnAs = 3.094 and n_s = 0.9645, from
-    simple_jax.linear_power (the port of lognormal_galaxies' compute_pk): what
-    simple-jax computes when a config gives no input_pk_filename. A_s is taken
+    simple_jax.linear_power as it was up to simple-jax 40e4496 (the port of
+    lognormal_galaxies' compute_pk, with its neutrino arguments and constants;
+    the module now gives a P(k) that differs by up to 2.4 %, see
+    docs/differences_from_simple.md, entry 5). The files are kept as they
+    are: they are the input of the full tier, and any P(k) will do. A_s is taken
     at 0.05/Mpc, as in simple-jax, not at 0.002/Mpc as in SIMPLE, so this P(k)
     is about 12% above SIMPLE's for the same lnAs (linear-power/ in the
     project files). The configs give it as a file, because the validation's

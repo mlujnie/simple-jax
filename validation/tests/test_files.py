@@ -38,6 +38,17 @@ nothing is drawn except the detections with a detection probability (seed 7).
   empty k bin (NaN k and P(k)) is saved and read back as NaN.
 * test_compiled_overflow_is_refused (JAX, runs in CI): the NaN maps and
   P(k) of simulate with fewer catalog rows than galaxies are not saved.
+* test_other_attributes_are_not_inputs (JAX, runs in CI): a file that also
+  holds what SIMPLE's save_to_file writes besides the inputs (attributes of
+  its class such as space, a dataset with a unit such as k_Nyquist, and
+  verbose: True) loads without an error or a warning and gives the same
+  mock; without the filter in from_file the unknown keys raise
+  (simple_jax.inputs, fix plan PR 6a).
+* test_loading_a_file_does_not_warn (JAX, runs in CI): a file that holds
+  limit_ngal and the min_flux computed from it, and one with SIMPLE's
+  nu_restframe attribute next to lambda_restframe (a stand-in), load
+  without the warning "given but not used", which the same keys give
+  when the user gives them.
 * test_simple_reads_jax_file and test_jax_reads_simple_file: SIMPLE loads a
   file of simple_jax.files, and simple_jax.files loads a file of SIMPLE's
   save_to_file. SIMPLE runs in the Python named by SIMPLE_PYTHON
@@ -167,14 +178,25 @@ def test_round_trip(name, compiled, tmp_path):
 def assert_simple_units(mock, config, results, filenames):
     """The meshes and catalog columns in the files have SIMPLE's units, and
     the results' values in them: the results' units are those of
-    simple_jax.mock, positions in Mpc/h, so 1/h times them in Mpc."""
+    simple_jax.mock, positions in Mpc/h, so 1/h times them in Mpc. The
+    intensity and noise meshes are in units of the mean intensity, which is
+    their unit attribute, with all its digits."""
     unit = backends.intensity_unit(config)  # SIMPLE's map unit
     unit = u.Jy / u.sr if unit == backends.I_NU_UNIT else unit  # simple-jax's I_nu maps are in Jy/sr
-    map_unit = {key: unit for key in ["intensity_mesh", "noise_mesh", "mean_intensity"]}
+    I_mean = float(results["mean_intensity"]) * unit
+    map_unit = {"intensity_mesh": u.Unit(I_mean), "noise_mesh": u.Unit(I_mean), "mean_intensity": unit}
+    for filename in filenames:
+        with h5py.File(filename, "r") as h:
+            for key in ["intensity_mesh", "noise_mesh"]:
+                if key in h:  # all digits, not the six of str(unit)
+                    assert u.Quantity(h[key].attrs["unit"]).to_value(unit) == I_mean.value
     for filename in filenames:
         with h5py.File(filename, "r") as h:
             for key, unit in dict(SIMPLE_UNITS, **map_unit).items():
-                if key in h:
+                if key == "n_gal_mesh" and key in h:
+                    # (h/Mpc)^3 = h^3 Mpc^-3, as the number h^3 with all its digits times Mpc-3
+                    assert h[key].attrs["unit"] == f"{mock.astropy_cosmo.h**3} Mpc-3"
+                elif key in h:
                     assert u.Unit(h[key].attrs["unit"]) == unit, key
                     factor = 1 / mock.astropy_cosmo.h if "Position" in key else 1
                     np.testing.assert_allclose(h[key][()], results[key] * factor, rtol=1e-15, err_msg=key)
@@ -217,17 +239,116 @@ def assert_saved_pk(new, loaded, results, filename, compiled=False):
 
 
 def test_partial_results(tmp_path):
-    """Results of a partial run (only the intensity mesh, no mean intensity)
-    and a seed given to save_to_file, as examples/partial_run.py saves
-    them: only the intensity mesh is written, and the seed instead of the inputs' one."""
+    """Results of a partial run (only the intensity mesh and the mean
+    intensity it is in units of) and a seed given to save_to_file, as
+    examples/partial_run.py saves them: only these two are written, and the
+    seed instead of the inputs' one. Without the mean intensity the mesh is
+    refused, and nothing is written (no file is made); a file that has
+    the mesh without the mean intensity is refused by from_file."""
     files = pytest.importorskip("simple_jax.files")
     lim, results = jax_run(RUNS[0])
-    files.save_to_file(lim.mock, {"intensity_mesh": results["intensity_mesh"]}, tmp_path / "mock.h5", seed=5)
+    partial = {key: results[key] for key in ["intensity_mesh", "mean_intensity"]}
+    files.save_to_file(lim.mock, partial, tmp_path / "mock.h5", seed=5)
     new, loaded = files.from_file(tmp_path / "mock.h5")
-    assert new.seed_lognormal == 5 and list(loaded) == ["intensity_mesh"]
+    assert new.seed_lognormal == 5 and sorted(loaded) == ["intensity_mesh", "mean_intensity"]
     np.testing.assert_array_equal(loaded["intensity_mesh"], results["intensity_mesh"])
+    assert loaded["mean_intensity"] == results["mean_intensity"]
     with h5py.File(tmp_path / "mock.h5", "r") as f:
-        assert "mean_intensity" not in f and u.Unit(f["intensity_mesh"].attrs["unit"]) == lim.unit
+        assert u.Unit(f["mean_intensity"].attrs["unit"]) == lim.unit and "n_gal_mesh" not in f
+    with pytest.raises(ValueError, match="mean_intensity"):
+        files.save_to_file(lim.mock, {"intensity_mesh": results["intensity_mesh"]}, tmp_path / "no_mean.h5")
+    assert not os.path.exists(tmp_path / "no_mean.h5")
+    # and a file that has the mesh but no mean intensity is refused when it is loaded
+    with h5py.File(tmp_path / "mock.h5", "a") as f:
+        del f["mean_intensity"]
+    with pytest.raises(ValueError, match="mean_intensity"):
+        files.from_file(tmp_path / "mock.h5")
+
+
+def test_meshes_in_other_units_load(tmp_path):
+    """from_file returns the intensity and noise meshes in units of the file's
+    mean_intensity whatever unit the file has them in. A file of the run
+    with noise is rewritten in two other forms:
+    * the meshes in the map unit, as simple-jax wrote them before the maps
+      were returned in units of the mean intensity (the dataset times the
+      float32 mean, the unit attribute the map unit): they load back to
+      1e-6 of the largest value of each mesh (float32 rounding of the
+      product and the quotient);
+    * SIMPLE's form, the unit attribute the mean intensity with astropy's
+      six digits (str(unit)): they load back to 2e-6 (the six digits).
+    A from_file that took the datasets' numbers without their unit would
+    return the first form wrong by the factor of the mean intensity (the
+    second form only shows that such a unit is read)."""
+    files = pytest.importorskip("simple_jax.files")
+    lim, results = jax_run(RUNS[0])
+    assert np.ndim(results["noise_mesh"]) == 3
+    I_mean = float(results["mean_intensity"]) * lim.unit
+    files.save_to_file(lim.mock, results, tmp_path / "mock.h5")
+    for form, rtol in [("map unit", 1e-6), ("six digits", 2e-6)]:
+        with h5py.File(tmp_path / "mock.h5", "a") as f:
+            for key in ["intensity_mesh", "noise_mesh"]:
+                if form == "map unit":
+                    f[key][...] = np.asarray(results[key]) * np.float32(I_mean.value)
+                    f[key].attrs["unit"] = str(lim.unit)
+                else:
+                    f[key][...] = np.asarray(results[key])
+                    f[key].attrs["unit"] = str(u.Unit(I_mean))
+                    assert len(f[key].attrs["unit"].split()[0]) <= 12  # e.g. 8.04157e-23: six digits
+        _, loaded = files.from_file(tmp_path / "mock.h5")
+        for key in ["intensity_mesh", "noise_mesh"]:
+            expected = np.asarray(results[key])
+            assert loaded[key].shape == expected.shape
+            np.testing.assert_allclose(loaded[key], expected, rtol=0, atol=rtol * np.max(np.abs(expected)),
+                                       err_msg=f"{form} {key}")
+
+
+def test_galaxy_mesh_in_other_units_loads(tmp_path):
+    """from_file returns n_gal_mesh in (h/Mpc)^3, as float32, whatever unit
+    the file has it in. The file of a run is rewritten with the mesh in
+    1/Mpc^3 (the dataset times h^3 in float32), as SIMPLE writes it and as
+    simple-jax did before the densities were in powers of Mpc/h, with the
+    unit attribute as "1 / Mpc3", "Mpc-3" or (the dataset times 1e9)
+    "1 / Gpc3": the mesh loads back to 1e-6 of its largest value. A
+    from_file that took the dataset's numbers without their unit would
+    return it wrong by h^3 = 0.31."""
+    files = pytest.importorskip("simple_jax.files")
+    lim, results = jax_run(RUNS[0])
+    expected = np.asarray(results["n_gal_mesh"])
+    assert expected.dtype == np.float32 and np.max(expected) > 0
+    h3 = np.float32(lim.astropy_cosmo.h**3)
+    files.save_to_file(lim.mock, results, tmp_path / "mock.h5")
+    _, loaded = files.from_file(tmp_path / "mock.h5")
+    assert loaded["n_gal_mesh"].dtype == np.float32  # cast back after the float64 conversion
+    np.testing.assert_array_equal(loaded["n_gal_mesh"], expected)
+    for unit, factor in [("1 / Mpc3", 1.0), ("Mpc-3", 1.0), ("1 / Gpc3", 1e9)]:
+        with h5py.File(tmp_path / "mock.h5", "a") as f:
+            f["n_gal_mesh"][...] = expected * h3 * np.float32(factor)
+            f["n_gal_mesh"].attrs["unit"] = unit
+        _, loaded = files.from_file(tmp_path / "mock.h5")
+        assert loaded["n_gal_mesh"].dtype == np.float32
+        np.testing.assert_allclose(loaded["n_gal_mesh"], expected, rtol=0, atol=1e-6 * np.max(expected), err_msg=unit)
+
+
+def test_inputs_in_mpc_per_h_round_trip(tmp_path):
+    """A mock made with inputs that are quantities in another mock's
+    mock.Mpch (its box_size, and kmin and kmax in 1 / mock.Mpch) is saved
+    and loaded: the unit named "(Mpc/h)" cannot be read from text, so such
+    inputs are written in Mpc with all digits. The loaded mock has the same
+    box, kmin and kmax to 1e-14."""
+    files = pytest.importorskip("simple_jax.files")
+    from simple_jax.simple_interface import LognormalIntensityMock
+    other, _ = jax_run(RUNS[0])
+    config = dict(other.input_dict, box_size=other.box_size, kmin=0.03 / other.Mpch, kmax=0.3 / other.Mpch)
+    assert str(config["box_size"].unit) == "(Mpc/h)"
+    lim = LognormalIntensityMock(config)
+    np.testing.assert_allclose(lim.box, other.box, rtol=1e-14)
+    files.save_to_file(lim.mock, {}, tmp_path / "mock.h5")
+    with h5py.File(tmp_path / "mock.h5", "r") as f:
+        assert "(Mpc/h)" not in f.attrs["kmin"] and f["box_size"].attrs["unit"] == "Mpc"
+    loaded, _ = files.from_file(tmp_path / "mock.h5")
+    np.testing.assert_allclose(loaded.box, lim.box, rtol=1e-14)
+    assert loaded.kmin == pytest.approx(0.03, rel=1e-14) and loaded.kmax == pytest.approx(0.3, rel=1e-14)
+    assert lim.kmin == pytest.approx(0.03, rel=1e-14)
 
 
 @pytest.mark.parametrize("name", SMALL_RUNS)
@@ -282,16 +403,18 @@ def test_partial_results_vmap(tmp_path):
     spec.loader.exec_module(example)
     mock = small_mock("rsd")
     intensity_mesh = example.intensity_mesh_function(mock)  # jitted, seed -> mesh
-    meshes = np.asarray(jax.vmap(intensity_mesh)(np.array(SEEDS)))
+    meshes, I_means = [np.asarray(x) for x in jax.vmap(intensity_mesh)(np.array(SEEDS))]
     assert np.all(np.isfinite(meshes))
     for seed, mesh in zip(SEEDS, meshes):  # each seed's mesh, as with that seed alone
-        np.testing.assert_array_equal(mesh, intensity_mesh(seed))
-    for seed, mesh in zip(SEEDS, meshes):
-        files.save_to_file(mock, {"intensity_mesh": mesh}, tmp_path / f"intensity_mesh_seed{seed}.h5", seed=seed)
-    for seed, mesh in zip(SEEDS, meshes):
+        np.testing.assert_array_equal(mesh, intensity_mesh(seed)[0])
+    for seed, mesh, I_mean in zip(SEEDS, meshes, I_means):
+        files.save_to_file(mock, {"intensity_mesh": mesh, "mean_intensity": I_mean},
+                           tmp_path / f"intensity_mesh_seed{seed}.h5", seed=seed)
+    for seed, mesh, I_mean in zip(SEEDS, meshes, I_means):
         new, loaded = files.from_file(tmp_path / f"intensity_mesh_seed{seed}.h5")
-        assert new.seed_lognormal == seed and list(loaded) == ["intensity_mesh"]
+        assert new.seed_lognormal == seed and sorted(loaded) == ["intensity_mesh", "mean_intensity"]
         np.testing.assert_array_equal(loaded["intensity_mesh"], mesh)
+        assert loaded["mean_intensity"] == I_mean
 
 
 def test_nan_is_refused(tmp_path):
@@ -336,12 +459,14 @@ def test_nan_is_refused(tmp_path):
 
 
 def test_compiled_overflow_is_refused(tmp_path):
-    """simulate with fewer catalog rows than galaxies returns NaN maps and
+    """A compiled simulate with fewer catalog rows than galaxies returns NaN maps and
     P(k) (test_batch.py::test_too_many_galaxies), which are not saved."""
     files = pytest.importorskip("simple_jax.files")
     from validation.tests.test_batch import small_mock
     mock = small_mock("rsd")  # about 56,000 galaxies
-    results = {key: np.asarray(value) for key, value in mock.simulate(3, rows=1024).items()}
+    import jax
+    results = {key: np.asarray(value)
+               for key, value in jax.jit(mock.simulate, static_argnums=1)(3, 1024).items()}
     assert int(results["N_galaxies"]) > 1024 and np.isnan(results["intensity_mesh"]).all()
     with pytest.raises(ValueError, match="NaN"):
         files.save_to_file(mock, results, tmp_path / "mock.h5")
@@ -402,11 +527,64 @@ def assert_simple_agrees(simple, mock, results):
     simple.pop("seed_lognormal", None)
     assert list(simple.pop("differ")) == []
     np.testing.assert_allclose(simple.pop("mean_intensity"), results["mean_intensity"], rtol=1e-7)
-    n_bar = np.asarray(mock.means(results["intensity_mesh"])[1])
+    n_bar = np.asarray(mock.n_bar()) * mock.astropy_cosmo.h**3  # in 1/Mpc^3, as SIMPLE's here
     np.testing.assert_allclose(simple.pop("n_gal_per_slice"), n_bar, rtol=1e-7)
     assert sorted(simple) == sorted(key for key in results if key == "k" or key[-3:] in ["_P0", "_P2"])
     for key in simple:
         assert_close(simple[key], results[key], MESH_RTOL, key)
+
+
+def test_other_attributes_are_not_inputs(tmp_path):
+    import warnings
+    files = pytest.importorskip("simple_jax.files")
+    lim, results = jax_run(RUNS[0])
+    files.save_to_file(lim, results, tmp_path / "mock.h5")
+    with h5py.File(tmp_path / "mock.h5", "a") as f:  # as SIMPLE's save_to_file (simple/simple.py, 25add5b)
+        f.attrs.update({"space": "realspace", "voxel_volume": "512.0 Mpc3", "N_gal": 20000, "verbose": True})
+        f["k_Nyquist"] = np.full(3, np.pi / 8.0)
+        f["k_Nyquist"].attrs["unit"] = "1 / Mpc"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        new, loaded = files.from_file(tmp_path / "mock.h5")
+    # the inputs come back, but for the keys simple-jax dropped (verbose, calc_pk_lognormal)
+    dropped = pytest.importorskip("simple_jax.inputs").DROPPED_KEYS
+    assert sorted(new.mock.input_dict) == sorted(key for key in lim.mock.input_dict if key not in dropped)
+    assert "verbose" in lim.mock.input_dict and "space" not in new.mock.input_dict
+    np.testing.assert_array_equal(loaded["intensity_mesh"], results["intensity_mesh"])
+
+
+def test_loading_a_file_does_not_warn(tmp_path):
+    # A file holds values that the saved mock derived next to the inputs they
+    # came from, which as inputs would warn "given but not used": the min_flux
+    # computed from limit_ngal (simple-jax's and SIMPLE's files), and in
+    # SIMPLE's files nu_restframe = c / lambda_restframe (simple/simple.py
+    # 25add5b sets self.nu_restframe for a brightness temperature; read, not
+    # run; here added to a simple-jax file). Loading either must not warn.
+    import warnings
+    import astropy.constants as const
+    files = pytest.importorskip("simple_jax.files")
+    for name, extra in [("detected_limit_ngal", {}),
+                        (RUNS[0], {"nu_restframe": str((const.c / (1215.67 * u.angstrom)).to(u.Hz))})]:
+        lim, results = jax_run(name)
+        files.save_to_file(lim, results, tmp_path / "mock.h5")
+        with h5py.File(tmp_path / "mock.h5", "a") as f:
+            f.attrs.update(extra)
+            both = ["limit_ngal", "min_flux"] if not extra else ["lambda_restframe", "nu_restframe"]
+            assert all(key in f.attrs or key in f for key in both)  # the file holds both keys
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            new, loaded = files.from_file(tmp_path / "mock.h5")
+        assert new.mock.lambda_0 == pytest.approx(lim.mock.lambda_0, rel=1e-6)  # the line is still lambda_restframe's
+        np.testing.assert_array_equal(loaded["intensity_mesh"], results["intensity_mesh"])
+    # only those warnings are switched off: another one still comes through from_file
+    with h5py.File(tmp_path / "mock.h5", "a") as f:
+        f.attrs["kmax"] = 2 * f.attrs["kmax"]  # above the Nyquist frequency of the mesh
+    with pytest.warns(UserWarning, match="is above the Nyquist frequency of the mesh"):
+        files.from_file(tmp_path / "mock.h5")
+    # the same inputs given by the user do warn
+    with pytest.warns(UserWarning, match="the input 'limit_ngal' is given but not used"):
+        pytest.importorskip("simple_jax.simple_interface").LognormalIntensityMock(dict(
+            lim.mock.input_dict, limit_ngal=1e-4 / u.Mpc**3, min_flux=3e-17 * u.erg / u.s / u.cm**2))
 
 
 @pytest.mark.parametrize("name", RUNS)
