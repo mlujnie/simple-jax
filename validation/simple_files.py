@@ -89,13 +89,6 @@ def stored_mock(name):
     catalog, results = load_injection()
     stored = results[name]
     lim = LognormalIntensityMock(dict(config, seed_lognormal=0))
-    # first in the config's unit: with a min_flux mesh the mean intensity is the mesh's mean
-    lim.intensity_mesh = stored["intensity_mesh"] * intensity_unit(config)
-    unit = lim.mean_intensity.unit
-    lim.intensity_mesh = lim.intensity_mesh.to(unit)
-    lim.n_gal_mesh = stored["n_gal_mesh"] * u.Mpc**-3
-    if config.get("sigma_noise") is not None:
-        lim.noise_mesh = (catalog["noise_mesh"] * I_UNIT).to(unit)
     lim.cat = {"Position": catalog["Position"] * lim.Mpch,
                "Velocity": catalog["Velocity"] * u.km / u.s,
                "luminosity": catalog["luminosity"] * u.erg / u.s,
@@ -106,6 +99,24 @@ def stored_mock(name):
     if lim.RSD:
         lim.cat.update(RSD_Position=stored["RSD_Position"] * lim.Mpch,
                        RSD_redshift=stored["RSD_redshift"], RSD_indices=stored["RSD_indices"])
+    if config.get("limit_ngal") is not None:
+        # With limit_ngal, SIMPLE sets the flux limit (min_flux) only in
+        # apply_selection_function, as run() does. Before that step min_flux is
+        # None, and lim.mean_intensity, which is computed once and kept
+        # (functools.cached_property), would be the mean of all galaxies
+        # (8.04e-23 instead of 6.74e-23 for detected_limit_ngal; SIMPLE
+        # f346248, project files pr-checks/simple-jax-limit-ngal-mean/). So
+        # the step runs here, before mean_intensity is first read. It sets
+        # the stored detected flags again.
+        lim.apply_selection_function()
+        assert np.array_equal(lim.cat["detected"], stored["detected"])
+    # first in the config's unit: with a min_flux mesh the mean intensity is the mesh's mean
+    lim.intensity_mesh = stored["intensity_mesh"] * intensity_unit(config)
+    unit = lim.mean_intensity.unit
+    lim.intensity_mesh = lim.intensity_mesh.to(unit)
+    lim.n_gal_mesh = stored["n_gal_mesh"] * u.Mpc**-3
+    if config.get("sigma_noise") is not None:
+        lim.noise_mesh = (catalog["noise_mesh"] * I_UNIT).to(unit)
     return lim
 
 

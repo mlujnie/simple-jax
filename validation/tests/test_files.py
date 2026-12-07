@@ -596,11 +596,23 @@ def test_jax_reads_simple_file(name, tmp_path):
     catalog, stored = load_injection()
     stored = stored[name]
 
+    # from_file returns the intensity mesh in units of the file's
+    # mean_intensity, and the n_gal mesh in (h/Mpc)^3 (simple_jax.files); the
+    # stored meshes are SIMPLE's: the physical intensity in SIMPLE's unit and
+    # n_gal in 1/Mpc^3. So the loaded meshes are converted as
+    # backends.in_simple_units converts a JAX run's.
+    I_mean = loaded["mean_intensity"] * new.unit.to(backends.intensity_unit(run_config(name)))
+    in_simple_units = dict(loaded, intensity_mesh=loaded["intensity_mesh"] * np.float32(I_mean),
+                           n_gal_mesh=loaded["n_gal_mesh"] * np.float32(new.astropy_cosmo.h**3))
+
     # the stored meshes and catalog (SIMPLE's units have 6 digits, see the docstring)
     for key in ["intensity_mesh", "n_gal_mesh", "cosmo_redshift", "flux", "detected",
                 "realspace_indices", "Position", "luminosity", "Velocity"]:
         expected = stored[key] if key in stored else catalog[key]
-        assert_close(loaded[key], expected, 5e-6, key)
+        assert_close(in_simple_units[key], expected, 5e-6, key)
+    # the file's mean intensity is the stored one of the run: for
+    # detected_limit_ngal that of the detected galaxies (validation.simple_files.stored_mock)
+    np.testing.assert_allclose(I_mean, stored["mean_intensity"], rtol=5e-6, err_msg="mean_intensity")
 
     # the mock's inputs: those it needs to make the meshes, means and P(k);
     # they are settings of the pipeline lim.mock (simple_jax.mock.IntensityMock)

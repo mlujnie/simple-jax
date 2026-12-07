@@ -10,8 +10,9 @@ runs the tests as usual and then writes one self-contained HTML page with
   (the first sentence of its docstring, or of the comment above its first
   line), grouped by test file;
 * for each config of the statistical tests: its setup (the config file), how
-  the expectation was computed, the p-values of each check with the seeds
-  of seeds.TEST (and of seeds.RERUN where they were needed), and plots of the
+  the expectation was computed, the p-values of each check with its first
+  seed list (and with its second where it was needed; seeds.TEST and
+  seeds.RERUN, or seeds.FULL and seeds.FULL_RERUN for the full tier), and plots of the
   ensemble mean against the expectation or the stored reference ensemble:
   the monopole and quadrupole of every tracer, and for the real-space configs
   the galaxies and the mean intensity per slice along the line of sight;
@@ -67,7 +68,7 @@ class Recorder:
         self.tests = {}      # nodeid: {file, name, description, outcome, message, duration}
         self.modules = {}    # test file: the first paragraph of its docstring
         self.checks = []     # one entry per call of check: {nodeid, config, p: [p-values per seed list]}
-        self.ensembles = {}  # config name: its ensemble of seeds.TEST
+        self.ensembles = {}  # config name: its ensemble of the first seed list
         self.expected = {}   # config name: its expectation (test_realspace.compute_expected)
 
     def pytest_collectreport(self, report):
@@ -99,10 +100,12 @@ class Recorder:
 
     def recording_check(self, nodeid, check):
         """check(config_name, p_values) of conftest.py, which also records the
-        ensembles it is given (seeds.TEST first, then seeds.RERUN if needed)
-        and their p-values."""
+        ensembles it is given (the first seed list, then the second if
+        needed), their p-values, and the two seed lists if the check names
+        them (check.seed_lists, as those of conftest.py and test_paper.py do)."""
         def recorded_check(config_name, p_values):
-            record = {"nodeid": nodeid, "config": config_name, "p": []}
+            record = {"nodeid": nodeid, "config": config_name, "p": [],
+                      "seeds": getattr(check, "seed_lists", None)}
             self.checks.append(record)
 
             def recorded_p_values(ens):
@@ -207,14 +210,40 @@ def pipeline_generator(options):
     return text
 
 
-def run_info(config):
-    """The run's setup as (name, value) rows."""
+def seed_text(seed_list):
+    """A seed list as its name in validation/seeds.py, if it has one, and its
+    ranges, e.g. "seeds.FULL = 653-658, 660-753"."""
+    seed_list = list(seed_list)
+    ranges, start = [], 0
+    for i in range(1, len(seed_list) + 1):
+        if i == len(seed_list) or seed_list[i] != seed_list[i - 1] + 1:  # the range ends at i - 1
+            first, last = seed_list[start], seed_list[i - 1]
+            ranges.append(str(first) if first == last else f"{first}-{last}")
+            start = i
+    names = [name for name, value in vars(seeds).items() if name.isupper() and value == seed_list]
+    return (f"seeds.{names[0]} = " if names else "") + ", ".join(ranges)
+
+
+def seed_lists_text(checks):
+    """The pairs of seed lists that the recorded checks used, one per line of text."""
+    pairs = []
+    for check in checks:
+        if check.get("seeds") is not None and check["seeds"] not in pairs:
+            pairs.append(check["seeds"])
+    if not pairs:
+        return "not recorded" if checks else "none (no statistical check ran)"
+    return "; ".join(f"{seed_text(first)}, then {seed_text(again)} (used only where a check fails with the first)"
+                     for first, again in pairs)
+
+
+def run_info(config, checks=()):
+    """The run's setup as (name, value) rows. checks: the recorded checks
+    (Recorder.checks), for the seed lists they used."""
     options = config.option
     rows = [("date (UTC)", datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")),
             ("command", "pytest " + " ".join(shlex.quote(arg) for arg in config.invocation_params.args)),
             ("pipeline / generator", pipeline_generator(options)),
-            ("seed lists", f"seeds.TEST = {seeds.TEST[0]}-{seeds.TEST[-1]}, seeds.RERUN = "
-                           f"{seeds.RERUN[0]}-{seeds.RERUN[-1]} (used only where a check fails with TEST)"),
+            ("seed lists", seed_lists_text(checks)),
             ("simple-jax", f"{REPOSITORY_DIR} at {commit(REPOSITORY_DIR)}")]
     folders = simple_folders()
     if folders:
@@ -329,13 +358,13 @@ def slice_figure(config_name, ens, expected):
 
 
 def p_value_histogram(checks):
-    """Histogram of all p-values with seeds.TEST, against the flat one of a correct code."""
+    """Histogram of all p-values with the first seed list, against the flat one of a correct code."""
     import matplotlib.pyplot as plt
     p = [value for check in checks if check["p"] for value in check["p"][0].values()]
     figure, ax = plt.subplots(figsize=(6, 3))
     ax.hist(p, bins=20, range=(0, 1), color=MEASURED, rwidth=0.9, label=f"{len(p)} p-values")
     ax.axhline(len(p) / 20, color=EXPECTED, label="expected for a correct code")
-    ax.set_xlabel("p-value (seeds.TEST)")
+    ax.set_xlabel("p-value (first seed list)")
     ax.set_ylabel("number per bin of 0.05")
     ax.legend(fontsize=8)
     return image(figure)
@@ -390,6 +419,9 @@ def config_section(recorder, config_name, tests, run_line):
     with open(os.path.join(VALIDATION_DIR, "configs", config_name + ".yaml")) as f:
         config_text = f.read()
     rows = []
+    # the seed lists of this config's checks, if they name them
+    lists = [check["seeds"] for check in recorder.checks if check["config"] == config_name and check.get("seeds")]
+    first, again = [seed_text(s) for s in lists[0]] if lists else ["the first seed list", "the second seed list"]
     for check in recorder.checks:
         if check["config"] == config_name and check["p"]:
             rerun = p_cell(check["p"][1]) if len(check["p"]) > 1 else "not needed"
@@ -398,12 +430,11 @@ def config_section(recorder, config_name, tests, run_line):
     parts = [f'<h3 id="{config_name}">{config_name}</h3>',
              f"<details><summary>setup: validation/configs/{config_name}.yaml</summary>"
              f"<pre>{html.escape(config_text)}</pre></details>",
-             table(["check", f"p-values, seeds {seeds.TEST[0]}-{seeds.TEST[-1]}",
-                    f"p-values, seeds {seeds.RERUN[0]}-{seeds.RERUN[-1]}", "outcome"], rows)]
+             table(["check", f"p-values, {first}", f"p-values, {again}", "outcome"], rows)]
     k, L, n = ens["k"][0], ens["box_size"][0][0], load_config(config_name)["N_mesh"][0]
     k_N = np.pi * n / L
-    caption = (f"<p class='note'>{config_name}, {len(ens['k'])} realizations (seeds "
-               f"{seeds.TEST[0]}-{seeds.TEST[-1]}), {run_line}. Lower panels: t = (mean - reference) / "
+    caption = (f"<p class='note'>{config_name}, {len(ens['k'])} realizations ({first}), "
+               f"{run_line}. Lower panels: t = (mean - reference) / "
                "error per bin; dotted: the per-bin test's threshold, for the unshaded bins k < k_N/2 that the "
                "multipole tests use, and for all 64 slices. Vertical lines at k_N, k_N/2 and k_N/3.</p>")
     if config_name in recorder.expected:
@@ -436,7 +467,7 @@ def write_report(recorder, config):
         import matplotlib
         matplotlib.use("Agg")  # plots without a display
     tests = recorder.tests
-    info = run_info(config)
+    info = run_info(config, recorder.checks)
     run_line = "; ".join(f"{name} {value}" for name, value in info
                          if name in ("pipeline / generator", "simple-jax", "SIMPLE", "lognormal_galaxies"))
     counts = {}
@@ -461,11 +492,12 @@ def write_report(recorder, config):
                 recorder.expected[name] = test_realspace.compute_expected(name)
         parts += ["<h2>Statistical tests</h2>",
                   "<p class='note'>Each check fails if a p-value is below ALPHA = "
-                  f"{stats.ALPHA:.5f} (two-sided 3 sigma) with seeds.TEST and again with seeds.RERUN "
-                  "(tests/conftest.py, validation/stats.py). p-values below ALPHA are in red. "
+                  f"{stats.ALPHA:.5f} (two-sided 3 sigma) with its first seed list and again with its "
+                  "second (\"seed lists\" above; tests/conftest.py, validation/stats.py). "
+                  "p-values below ALPHA are in red. "
                   "Configs: " + ", ".join(f'<a href="#{c}">{c}</a>' for c in recorder.ensembles) + "</p>",
                   p_value_histogram(recorder.checks),
-                  "<p class='note'>All p-values with seeds.TEST. They are flat for a correct code, but "
+                  "<p class='note'>All p-values with the first seed list. They are flat for a correct code, but "
                   "not independent: the p-values of one config share its ensemble, and configs with "
                   "the same seeds share their galaxy catalogs (e.g. realspace_unsmoothed, "
                   "realspace_masked, single_redshift and realspace_brightness_temperature), so one "

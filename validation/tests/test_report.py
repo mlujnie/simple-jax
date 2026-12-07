@@ -73,7 +73,7 @@ def test_rsd(check):
 @pytest.mark.fast
 def test_report_records_checks(tmp_path):
     # the plugin hands a test's check a recorder: the page has the p-values of
-    # both ensembles, in the columns of seeds.TEST and seeds.RERUN, and the
+    # both ensembles, in the columns of the first and the second seed list, and the
     # plots of the first ensemble against the expectation or the reference
     pytest.importorskip("matplotlib")
     (tmp_path / "test_recorded.py").write_text(RECORDED_TESTS)
@@ -86,6 +86,9 @@ def test_report_records_checks(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     page = path.read_text()
     assert '<td>Hotelling <span class="">0.2</span></td><td>Hotelling <span class="">0.3</span></td>' in page
+    # this file's check names no seed lists, so the page claims none
+    assert "<th>p-values, the first seed list</th><th>p-values, the second seed list</th>" in page
+    assert "seed lists</td><td>not recorded" in page and "1-50" not in page
     assert '<td>per bin <span class="low">0.002</span></td><td>per bin <span class="">0.003</span></td>' in page
     assert page.count("<img ") == 1 + 3 + 1 + 3  # p-value histogram, 3 tracers each, slices of single_redshift
     assert "the expected Poisson and pixel noise subtracted" in page  # single_redshift vs the expectation
@@ -176,9 +179,11 @@ def test_statistical_section(tmp_path):
     p = test_realspace.p_values(test_realspace.n_gal_signal(ens, expected)[0], expected["n_gal_P0"],
                                 expected["low_k"], amplitude=True)
     recorder.checks = [{"nodeid": "test_realspace.py::test_multipole[0-n_gal-realspace_unsmoothed]",
-                        "config": "realspace_unsmoothed", "p": [p]},
+                        "config": "realspace_unsmoothed", "p": [p], "seeds": (seeds.TEST, seeds.RERUN)},
                        {"nodeid": "test_rsd.py::test_multipole_vs_reference[0-n_gal]",
-                        "config": "rsd_full", "p": [{"Hotelling": 1e-4}, {"Hotelling": 0.5}]}]
+                        "config": "rsd_full", "p": [{"Hotelling": 1e-4}, {"Hotelling": 0.5}],
+                        # the full tier's seed lists (test_paper.py), which are not 1-50 and 51-100
+                        "seeds": (seeds.FULL, seeds.FULL_RERUN)}]
     for check in recorder.checks:
         recorder.tests[check["nodeid"]] = {"file": check["nodeid"].split("::")[0], "outcome": "passed",
                                            "name": check["nodeid"].split("::")[1], "message": "",
@@ -194,6 +199,27 @@ def test_statistical_section(tmp_path):
     assert page.count("<img ") == 1 + 3 + 3 + 1
     assert f"Hotelling <span class=\"\">{p['Hotelling']:.3g}</span>" in page
     assert 'Hotelling <span class="low">0.0001</span>' in page  # below ALPHA, in red
-    assert f"seeds {seeds.RERUN[0]}-{seeds.RERUN[-1]}" in page
+    # each config's columns and caption name the seed lists of its own checks,
+    # and the run's "seed lists" row names both pairs
+    assert "<th>p-values, seeds.TEST = 1-50</th><th>p-values, seeds.RERUN = 51-100</th>" in page
+    assert ("<th>p-values, seeds.FULL = 653-658, 660-753</th>"
+            "<th>p-values, seeds.FULL_RERUN = 754-853</th>") in page
+    assert "rsd_full, 25 realizations (seeds.FULL = 653-658, 660-753)" in page
+    assert ("seed lists</td><td>seeds.TEST = 1-50, then seeds.RERUN = 51-100 (used only where a check fails "
+            "with the first); seeds.FULL = 653-658, 660-753, then seeds.FULL_RERUN = 754-853") in page
     assert "validation/configs/rsd_full.yaml" in page
     assert "realspace_unsmoothed.h5, with the config's mask" in page  # against the expectation
+
+
+@pytest.mark.fast
+def test_seed_lists_named():
+    # the report names the seed lists that the checks used: those of
+    # conftest.py's check and of test_paper.py's, which differ
+    assert report.seed_text(seeds.TEST) == "seeds.TEST = 1-50"
+    assert report.seed_text(seeds.FULL) == "seeds.FULL = 653-658, 660-753"  # without 659
+    assert report.seed_text([3, 4, 5, 9, 11, 12]) == "3-5, 9, 11-12"       # no name in seeds.py
+    assert report.seed_lists_text([]) == "none (no statistical check ran)"
+    from validation.tests import conftest, test_paper
+    source = {module: open(module.__file__).read() for module in (conftest, test_paper)}
+    assert "check.seed_lists = (seeds.TEST, seeds.RERUN)" in source[conftest]
+    assert "check.seed_lists = (seeds.FULL, seeds.FULL_RERUN)" in source[test_paper]

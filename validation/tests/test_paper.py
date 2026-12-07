@@ -47,6 +47,7 @@ def check(ensemble):
         again = p_values(ensemble(config_name, seeds.FULL_RERUN))
         assert min(again.values()) >= stats.ALPHA, (
             f"p < {stats.ALPHA:.4f} with both seed lists: {first}, then {again}")
+    check.seed_lists = (seeds.FULL, seeds.FULL_RERUN)  # for the HTML report (validation/report.py)
     return check
 
 
