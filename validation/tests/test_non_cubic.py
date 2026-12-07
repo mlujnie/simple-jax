@@ -51,13 +51,17 @@ def ensemble(seed_list):
 @pytest.fixture(scope="module")
 def check():
     """check(config_name, p_values) of conftest.py, with the run_batch mocks."""
+    # the two calls below use these lists, and the HTML report names them (validation/report.py)
+    seed_lists = (seeds.TEST, seeds.RERUN)
+
     def check(config_name, p_values):
-        first = p_values(ensemble(seeds.TEST))
+        first = p_values(ensemble(seed_lists[0]))
         if min(first.values()) >= stats.ALPHA:
             return
-        again = p_values(ensemble(seeds.RERUN))
+        again = p_values(ensemble(seed_lists[1]))
         assert min(again.values()) >= stats.ALPHA, (
             f"p < {stats.ALPHA:.4f} with both seed lists: {first}, then {again}")
+    check.seed_lists = seed_lists
     return check
 
 

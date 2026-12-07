@@ -49,11 +49,15 @@ def check(ensemble):
     returns a dictionary of named p-values. Even a correct code fails one of
     them now and then, so a failure with the seeds in seeds.TEST is repeated
     once with the disjoint seeds.RERUN, and the test fails only if that fails too."""
+    # the two calls below use these lists, and the HTML report names them (validation/report.py)
+    seed_lists = (seeds.TEST, seeds.RERUN)
+
     def check(config_name, p_values):
-        first = p_values(ensemble(config_name, seeds.TEST))
+        first = p_values(ensemble(config_name, seed_lists[0]))
         if min(first.values()) >= stats.ALPHA:
             return
-        again = p_values(ensemble(config_name, seeds.RERUN))
+        again = p_values(ensemble(config_name, seed_lists[1]))
         assert min(again.values()) >= stats.ALPHA, (
             f"p < {stats.ALPHA:.4f} with both seed lists: {first}, then {again}")
+    check.seed_lists = seed_lists
     return check
