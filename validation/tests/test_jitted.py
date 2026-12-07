@@ -22,7 +22,7 @@ limit with the detected galaxies in the galaxy map and all in the intensity
 map, smoothing and pixel noise; 64^3 cells, 3.6 million galaxies), with
 every mock made by run_batch, five seeds per call
 (ensemble.run_ensemble with pipeline "batch", as pytest -m statistical
---pipeline batch --generator jax runs all statistical tests).
+--pipeline=batch --generator=jax runs all statistical tests).
 
 For a given JAX version and platform the mocks, and so the p-values, are
 fixed. A new version or platform can change them; a correct code then fails

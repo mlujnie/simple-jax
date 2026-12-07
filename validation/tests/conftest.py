@@ -1,6 +1,9 @@
 """Command-line options that choose the pipeline and the generator, e.g.
 
-    pytest -m statistical --pipeline reference --generator cpp
+    pytest -m statistical --pipeline=reference --generator=cpp
+
+(with "=": without a test path in the command, "--pipeline reference" stops
+with "unrecognized arguments", see docs/validation.md).
 
 The defaults run the current code: SIMPLE with lognormal_galaxies.
 """

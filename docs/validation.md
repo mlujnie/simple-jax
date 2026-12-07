@@ -90,12 +90,20 @@ that a compiled package was built against an older numpy; they are harmless.
 
     pytest -m fast
     pytest -m statistical
-    pytest -m statistical --pipeline reference --generator cpp   # the same, explicit
-    SIMPLE_JAX_PYTHON=/path/to/jax-env/bin/python pytest -m statistical --generator jax
-    pytest -m statistical --pipeline jax --generator jax           # in the JAX environment
-    SIMPLE_PYTHON=/path/to/simple-env/bin/python pytest -m statistical --pipeline jax
-    pytest -m statistical --pipeline jit --generator jax           # compiled, in the JAX environment
-    pytest -m statistical --pipeline batch --generator jax
+    pytest -m statistical --pipeline=reference --generator=cpp   # the same, explicit
+    SIMPLE_JAX_PYTHON=/path/to/jax-env/bin/python pytest -m statistical --generator=jax
+    pytest -m statistical --pipeline=jax --generator=jax           # in the JAX environment
+    SIMPLE_PYTHON=/path/to/simple-env/bin/python pytest -m statistical --pipeline=jax
+    pytest -m statistical --pipeline=jit --generator=jax           # compiled, in the JAX environment
+    pytest -m statistical --pipeline=batch --generator=jax
+
+Write the two switches with `=`, as here. Without a test path in the
+command, `--pipeline jax` (with a space) stops with `unrecognized
+arguments` (pytest 8.3.5 and 9.2.0), probably because pytest then reads
+`jax` as a path before it has loaded `validation/tests/conftest.py`, which
+defines the switches (inferred from the behaviour, not checked in pytest's
+code). With a path, as in `pytest validation/tests -m statistical
+--pipeline jax`, both forms work.
 
 The third line runs SIMPLE (in its Python 3.8 environment) on catalogs of the
 JAX generator. `SIMPLE_JAX_PYTHON` is the Python of the second environment
