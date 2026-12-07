@@ -8,7 +8,7 @@ the catalog's P(k) against the grid-lognormal expectation + 1/n_bar, for any
 generator; config 1 (realspace_unsmoothed) is the unsmoothed catalog P(k).
 Run them with the JAX generator inside SIMPLE as
 
-    SIMPLE_JAX_PYTHON=/path/to/recent/python pytest -m statistical --generator jax
+    SIMPLE_JAX_PYTHON=/path/to/recent/python pytest -m statistical --generator=jax
 
 in the Python 3.8 environment of SIMPLE, where SIMPLE_JAX_PYTHON is a Python
 in which simple-jax and JAX are installed.

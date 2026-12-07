@@ -13,3 +13,4 @@ validation/inputs/sigma_noise_311.h5
 intensity_mesh_seed*.h5
 # written by examples/quickstart.py and examples/quickstart_yaml.py
 quickstart_seed*.h5
+quickstart_P0.png

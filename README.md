@@ -7,47 +7,84 @@ Line Emission ([code](https://github.com/mlujnie/simple), paper:
 [arXiv:2307.08475](https://arxiv.org/abs/2307.08475),
 [ApJ 958 4](https://iopscience.iop.org/article/10.3847/1538-4357/acfef4)).
 
-From a cosmology (an astropy cosmology; a dark-energy w that changes with
-redshift needs P(k) and f(k) tables), a luminosity function and a
-description of the survey, it draws a lognormal galaxy catalog in a box, gives each galaxy a line
-luminosity, and paints the galaxies into a line-intensity map (I_λ, I_ν or
-a brightness temperature T_b) and a galaxy map. It can apply a flux limit,
-smoothing by the beam and the spectral resolution, pixel noise, a mask and
-sky subtraction. It then measures the monopole P0 and quadrupole P2 of the
-intensity, galaxy and cross power spectra, and a model gives the
-matching P0 and P2. It takes SIMPLE's inputs, and because every step is
-written in JAX, a whole mock can be compiled, run on a GPU, and run for
-many seeds in one call.
+From a cosmology, a luminosity function and a description of the survey,
+simple-jax
+
+* draws a lognormal galaxy catalog in a box and gives each galaxy a line
+  luminosity;
+* paints the galaxies into a line-intensity map (I_λ, I_ν or a brightness
+  temperature T_b) and a galaxy map;
+* can apply a flux limit, smoothing by the beam and the spectral
+  resolution, pixel noise, a mask and sky subtraction;
+* measures the monopole P0 and quadrupole P2 of the intensity, galaxy and
+  cross power spectra, and has a model that gives the matching P0 and P2.
+
+The inputs are SIMPLE's input dictionary, or a YAML file of it. Because
+every step is written in JAX, a whole mock can be compiled, run on a GPU,
+and run for many seeds in one call.
 
 simple-jax follows SIMPLE's pipeline:
 
 <img src="docs/SIMPLE_pipeline.png" alt="SIMPLE's pipeline: inputs (luminosity function, cosmology, noise, smoothing, selection function, sky subtraction, mask) lead to a lognormal galaxy catalog, its luminosities, the intensity mesh, the detected galaxy catalog and mesh, and the power spectrum multipoles" width="600"/>
 
-*Figure from SIMPLE's README (`docs/SIMPLE_pipeline.png` in SIMPLE,
-commit 54dd081), copied with credit. In simple-jax, as in SIMPLE, the
-noise is kept in its own map and added to the intensity map when the power
-spectra are measured.*
-[The two classes, step by step](docs/classes.md) names the function that
-does each step.
+In simple-jax, as in SIMPLE, the noise is kept in its own map and added to
+the intensity map when the power spectra are measured.
+*(Figure copied with credit from SIMPLE's README: `docs/SIMPLE_pipeline.png`
+in SIMPLE, commit 54dd081.)*
 
 ## Install
 
-simple-jax is not on PyPI yet. Install it from GitHub, in Python 3.12 or
-later (tested in 3.12 and 3.13):
+simple-jax needs Python 3.12 or later (tested in 3.12 and 3.13) and JAX 0.12
+or later (tested with JAX 0.12.0.1 and 0.12.1). It is not on PyPI yet, so
+install it from GitHub. Start in a fresh environment, so that an older
+Python or JAX does not get in the way:
 
+    python3.12 -m venv simple-jax-env
+    source simple-jax-env/bin/activate
     pip install git+https://github.com/mlujnie/simple-jax
 
-This installs `simple_jax` with numpy, scipy, astropy, h5py, pyyaml and JAX
-for CPUs. To edit the code, clone the repository and install it editable
-instead (`git clone https://github.com/mlujnie/simple-jax.git`, then
-`pip install -e .` in the clone).
+(With conda, the first two lines are `conda create -n simple-jax python=3.12`
+and `conda activate simple-jax`.) This installs `simple_jax` with numpy,
+scipy, astropy, h5py, pyyaml and JAX for CPUs. To check the install:
 
-For an NVIDIA GPU (Linux only), add JAX's CUDA build, as in
-[JAX's installation guide](https://docs.jax.dev/en/latest/installation.html):
+    python -c "import jax, simple_jax.mock; print(simple_jax.__version__, jax.__version__, jax.devices())"
 
-    pip install -U "jax[cuda13]"   # or "jax[cuda12]" if the driver is too old for CUDA 13
+prints the two versions and `[CpuDevice(id=0)]`. The second number, the JAX
+version, must be 0.12 or later.
 
-JAX then reserves 75 % of the GPU memory when it starts
+The examples and notebooks are not part of this install. To get them, or
+to edit the code, clone the repository and install the clone instead
+(editable, so that changes to the code take effect at once):
+
+    git clone https://github.com/mlujnie/simple-jax.git
+    cd simple-jax
+    pip install -e .
+    pip install matplotlib    # for the plots of the examples
+
+If something goes wrong:
+
+* The check stops with `ModuleNotFoundError: No module named 'jax'`: the
+  Python is older than 3.12. There the install finishes without an error
+  but without JAX (Python 3.8 is allowed only for the validation next to
+  SIMPLE). Make an environment with Python 3.12 or later and install again.
+* The check prints a JAX version below 0.12, or making a mock stops with
+  `ValueError: unrecognized PRNG implementation "philox4x32"` (seen with
+  JAX 0.6.2 to 0.10.1) or `jax.errors.UnexpectedTracerError` (JAX 0.4.38
+  and 0.5.3): the JAX is too old. The check itself does not notice this.
+  `pip install -U jax` gets the current JAX.
+
+JAX has CPU builds for Linux, macOS (Apple silicon) and, as experimental,
+Windows ([JAX's installation guide](https://docs.jax.dev/en/latest/installation.html));
+simple-jax's test workflow runs on Linux (x86-64).
+
+For an NVIDIA GPU (Linux only), add JAX's CUDA build, as in JAX's
+installation guide:
+
+    pip install -U "jax[cuda13]"   # needs NVIDIA driver 580 or later
+    pip install -U "jax[cuda12]"   # instead, for a driver from 525 on
+
+The check above should then list a GPU device, not only `CpuDevice(id=0)`.
+JAX reserves 75 % of the GPU memory when it starts
 ([GPU memory allocation](https://docs.jax.dev/en/latest/gpu_memory_allocation.html));
 `export XLA_PYTHON_CLIENT_MEM_FRACTION=.50` before starting Python reserves
 50 % instead.
@@ -56,8 +93,26 @@ JAX then reserves 75 % of the GPU memory when it starts
 
 [examples/quickstart.py](examples/quickstart.py) makes four mocks of the
 Lyman-alpha line intensity and of the detected galaxies at z = 2, in a
-256 Mpc/h box with 64³ cells. It runs in about 15 s on a 4-core laptop CPU,
-most of it compiling. Its core is:
+256 Mpc/h box with 64³ cells. Run it in a clone (see Install; it needs
+matplotlib):
+
+    python examples/quickstart.py
+
+It runs in 10 to 15 s on a 4-core CPU, most of it compiling. It prints the
+key and shape of each result, saves each mock in the current folder
+(`quickstart_seed<seed>.h5` and `quickstart_seed<seed>_pk.h5`, eight files)
+and plots the mean monopole P0 of the four mocks (`quickstart_P0.png`):
+
+<img src="docs/quickstart_example.png" alt="Monopole P0 against k of the intensity, galaxy and cross power spectra, mean and standard deviation of four mocks, with vertical lines at the Nyquist frequency k_N and at k_N/2 and k_N/3" width="500"/>
+
+*The plot as made by `examples/quickstart.py` (simple-jax commit
+d24ccc5, JAX 0.12.1, x86-64 CPU): mean and standard deviation over seeds 1
+to 4 of the monopole P0 of the intensity, galaxy and cross power spectra,
+for the inputs below. Shot noise and pixel noise are not subtracted (see
+"What you get").*
+
+The core of the script is the following, which also runs on its own,
+without a clone and without matplotlib:
 
 ```python
 import astropy.units as u
@@ -96,12 +151,19 @@ results = mock.run_batch([1, 2, 3, 4])  # four mocks, seeds 1 to 4, in one call
 print(results["intensity_P0"].shape)    # (4, 31): one row per seed, one column per k bin
 ```
 
-The script also plots the mean P0 of the four mocks (`pip install
-matplotlib` for the plot).
+The line decides the kind of map: `lambda_restframe` gives I_λ,
+`nu_restframe` (without `lambda_restframe`) gives I_ν, and
+`brightness_temperature: True` gives T_b instead. All inputs are listed in
+[Inputs](docs/inputs.md).
+
 [examples/quickstart_yaml.py](examples/quickstart_yaml.py) runs the same
 mock from the YAML file [examples/quickstart.yaml](examples/quickstart.yaml),
-which explains every input with its unit and default. All inputs are
-listed in [Inputs](docs/inputs.md).
+which explains every input with its unit and default. It writes the same
+file names as `quickstart.py`, so run it in another folder to keep both
+results. A file name inside a YAML file (here the table of the luminosity
+function) is read relative to the folder Python runs in, not relative to
+the YAML file; `quickstart_yaml.py` shows how to point it to the right
+folder.
 
 ## What you get
 
@@ -111,21 +173,25 @@ per seed (`np.asarray` turns one into a numpy array):
 | Key | Shape | Unit | What it is |
 | --- | --- | --- | --- |
 | `k` | (seeds, nkbin) | h/Mpc | mean \|k\| of the Fourier modes in each k bin |
-| `<tracer>_P0`, `<tracer>_P2` | (seeds, nkbin) | (Mpc/h)³ u_I² (intensity, sky_subtracted_intensity), u_I (cross, sky_subtracted_cross), 1 (n_gal) | monopole and quadrupole of the power spectrum, with u_I = Ī = `mean_intensity` |
-| `intensity_mesh` | (seeds, *N_mesh) | Ī = `mean_intensity` | line intensity in each cell divided by Ī, smoothed, without noise |
-| `noise_mesh` | (seeds, *N_mesh) | Ī = `mean_intensity` | pixel noise in each cell divided by Ī; (seeds,) of zeros without `sigma_noise` |
+| `intensity_P0`, `intensity_P2` | (seeds, nkbin) | Ī² (Mpc/h)³ | monopole and quadrupole of the intensity power spectrum; the same for `sky_subtracted_intensity` |
+| `cross_P0`, `cross_P2` | (seeds, nkbin) | Ī (Mpc/h)³ | the same of the cross power spectrum (intensity × galaxies); the same for `sky_subtracted_cross` |
+| `n_gal_P0`, `n_gal_P2` | (seeds, nkbin) | (Mpc/h)³ | the same of the galaxy power spectrum |
+| `intensity_mesh` | (seeds, *N_mesh) | Ī | line intensity in each cell divided by Ī, smoothed, without noise |
+| `noise_mesh` | (seeds, *N_mesh) | Ī | pixel noise in each cell divided by Ī; (seeds,) of zeros without `sigma_noise` |
 | `n_gal_mesh` | (seeds, *N_mesh) | (h/Mpc)³ | number density of the galaxies of the galaxy map |
 | `mean_intensity` | (seeds,) | map unit | mean intensity Ī that the maps are in units of (expected from the luminosity function; see Outputs). `intensity_mesh` times `mean_intensity` is the map in the map unit |
 | `N_galaxies` | (seeds,) | | number of galaxies drawn |
 
-The tracers are those set True in `run_pk`: `intensity`, `n_gal`, `cross`
-(intensity × galaxies), `sky_subtracted_intensity` and
-`sky_subtracted_cross`. The map unit `mock.unit` is erg/s/cm²/arcsec²/Å for
+Ī is the mean intensity, the key `mean_intensity`. There is a P0 and a P2
+for each tracer set True in `run_pk`: `intensity`, `n_gal`, `cross`,
+`sky_subtracted_intensity` and `sky_subtracted_cross`. The map unit `mock.unit` is erg/s/cm²/arcsec²/Å for
 I_λ, Jy/sr for I_ν and μK for T_b ([Units](docs/units.md)).
 
 Physical units: `mock.in_physical_units(results)` returns the results as
 astropy quantities, with the P0, P2 and the two maps multiplied by
-`mean_intensity` (squared for the intensity P0 and P2) in float64:
+`mean_intensity` (squared for the intensity P0 and P2) in float64. It takes
+the results of all mocks (the arrays then keep their first axis of one row
+per seed) or, as here, of one mock:
 
 ```python
 physical = mock.in_physical_units({key: value[0] for key, value in results.items()})  # the first mock
@@ -136,17 +202,17 @@ physical["k"].to(1 / u.Mpc)
 
 P0 and P2 are the power spectra of the intensity fluctuation δI = I − ⟨I⟩
 and of the galaxy overdensity, as in the SIMPLE paper, with the intensity
-in units of its mean, u_I = Ī (the code divides the map by Ī), averaged
+in units of its mean Ī (u_I in the paper; the code divides the map by Ī), averaged
 over the Fourier modes in each of `nkbin` equal-width bins from `kmin` to
 `kmax`, with P2 weighted by 5 L₂(μ). Shot noise and pixel noise are not
 subtracted, and the mask, smoothing and painting are not corrected for;
 `simple_jax.model.Power_Spectrum_Model` gives the model P0 and P2 with
-these effects included. If a mock draws more galaxies than `simulate` made
-room for, `run_batch` runs it again and `simulate` raises an error; only a
-compiled `jax.jit(mock.simulate)` returns NaN results instead, which
-`simple_jax.files` refuses to save and which must not be left out of an
-average.
-[Outputs](docs/outputs.md) has the details.
+these effects included. [Outputs](docs/outputs.md) has the details.
+
+With `run_batch`, as above, a mock that draws more galaxies than there is
+room for is run again automatically. If you compile
+`jax.jit(mock.simulate)` yourself, read "A catalog that did not fit" in
+[Outputs](docs/outputs.md) first.
 
 ## Two classes
 
@@ -164,7 +230,7 @@ and astropy quantities, and writes SIMPLE's HDF5 files to `out_dir`:
 ```python
 from simple_jax.simple_interface import LognormalIntensityMock
 
-lim = LognormalIntensityMock({**inputs, "seed_lognormal": 1, "out_dir": "./my_mock"})  # or a YAML file
+lim = LognormalIntensityMock({**inputs, "seed_lognormal": 1, "out_dir": "./my_mock"})  # or the name of a YAML file
 lim.run(save_meshes=True)                          # one mock: catalog, maps and P(k), saved in out_dir
 k, P0, P2 = lim.Pk_multipoles(tracer="intensity")  # or step by step, as in SIMPLE's tutorial
 ```
@@ -177,12 +243,16 @@ k, P0, P2 = lim.Pk_multipoles(tracer="intensity")  # or step by step, as in SIMP
   tutorial: full and partial runs with `IntensityMock`'s jitted functions
   (`simulate`, `run_batch`, the steps under `jax.jit` and `jax.vmap`), and
   the mean of 100 mocks in the SIMPLE paper's setup against the model.
+  This last part needs the editable install (`pip install -e .`), and far
+  more time and memory than the rest
+  ([Examples](examples/README.md) has the numbers).
 * [SIMPLE-interface tutorial](examples/simple-interface-tutorial.ipynb), for
   SIMPLE users: SIMPLE's tutorial run with simple-jax's
   `LognormalIntensityMock`, a mock step by step, its plots, and the model
   against the mean of 100 mocks in real space and 20 mocks with RSD.
 * [Examples](examples/README.md): every example script and notebook in a
-  few lines.
+  few lines. The scripts and notebooks run in a clone (see Install); the
+  notebooks also need `pip install jupyter matplotlib`.
 * [Inputs](docs/inputs.md), [Outputs](docs/outputs.md) and
   [Units](docs/units.md).
 * [Migrating from SIMPLE](docs/migrating.md): a SIMPLE script moved to
@@ -196,11 +266,25 @@ k, P0, P2 = lim.Pk_multipoles(tracer="intensity")  # or step by step, as in SIMP
 
 simple-jax is tested against SIMPLE: deterministic tests compare each step
 with references stored from SIMPLE, and statistical tests compare the
-power spectra of seed ensembles. In a clone, `pip install -e ".[validation]"`
-and `pytest -m fast` run the quick tests (about 11 minutes on a 4-core
-CPU). [Validation](docs/validation.md) explains the tests
-and how to run them, and [Developer notes](docs/developer.md) the layout of
-the repository.
+power spectra of seed ensembles. In a clone, these two lines run the
+quick tests:
+
+    pip install -e ".[validation]"
+    pytest -m fast
+
+They take 11 to 32 minutes on a 4-core CPU, depending on the machine (4-core
+cloud machines took 22 to 32 minutes in December 2026), and end with a line
+like `1161 passed, 267 skipped`. The skipped tests are expected: 260 of
+them need SIMPLE itself, which is not installed here, and 7 need camb, dask
+or the large input files made by `python -m validation.paper`.
+[Validation](docs/validation.md) explains the tests and how to run them,
+and [Developer notes](docs/developer.md) the layout of the repository.
+
+## Help and status
+
+simple-jax is not released yet (`simple_jax.__version__` is `0.1.0.dev0`;
+the first release will be 0.1.0). Please report problems and ask questions
+in the [GitHub issues](https://github.com/mlujnie/simple-jax/issues).
 
 ## Citing
 

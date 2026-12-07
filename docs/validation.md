@@ -31,7 +31,7 @@ The tests come in three tiers, chosen with pytest markers:
 
 | Marker | Contents | Runs on |
 | --- | --- | --- |
-| `fast` | deterministic tests on stored inputs, no lognormal_galaxies; with JAX also the statistical tests of `test_realspace.py` on 50 mocks made by the compiled `run_batch` (`test_jitted.py`), since the other statistical tests run the mock op by op | laptop: about 11 minutes with JAX on a 4-core CPU, plus 1 minute for `test_jitted.py`; under a minute in Python 3.8 without JAX, where the JAX tests are skipped |
+| `fast` | deterministic tests on stored inputs, no lognormal_galaxies; with JAX also the statistical tests of `test_realspace.py` on 50 mocks made by the compiled `run_batch` (`test_jitted.py`), since the other statistical tests run the mock op by op | laptop: about 11 minutes with JAX on a 4-core CPU, plus 1 minute for `test_jitted.py` (22 to 32 minutes in all on 4-core cloud machines, December 2026); under a minute in Python 3.8 without JAX, where the JAX tests are skipped |
 | `statistical` | seed ensembles of small configs | laptop or cluster, minutes |
 | `full` | the paper configuration with 100 seeds (`test_paper.py`; first `python -m validation.paper`) | cluster, or with `--pipeline jax --generator jax` about 3 hours on a 4-core CPU with 16 GB, no GPU (7.2 GB per realization, JAX 0.12) |
 
@@ -90,12 +90,20 @@ that a compiled package was built against an older numpy; they are harmless.
 
     pytest -m fast
     pytest -m statistical
-    pytest -m statistical --pipeline reference --generator cpp   # the same, explicit
-    SIMPLE_JAX_PYTHON=/path/to/jax-env/bin/python pytest -m statistical --generator jax
-    pytest -m statistical --pipeline jax --generator jax           # in the JAX environment
-    SIMPLE_PYTHON=/path/to/simple-env/bin/python pytest -m statistical --pipeline jax
-    pytest -m statistical --pipeline jit --generator jax           # compiled, in the JAX environment
-    pytest -m statistical --pipeline batch --generator jax
+    pytest -m statistical --pipeline=reference --generator=cpp   # the same, explicit
+    SIMPLE_JAX_PYTHON=/path/to/jax-env/bin/python pytest -m statistical --generator=jax
+    pytest -m statistical --pipeline=jax --generator=jax           # in the JAX environment
+    SIMPLE_PYTHON=/path/to/simple-env/bin/python pytest -m statistical --pipeline=jax
+    pytest -m statistical --pipeline=jit --generator=jax           # compiled, in the JAX environment
+    pytest -m statistical --pipeline=batch --generator=jax
+
+Write the two switches with `=`, as here. Without a test path in the
+command, `--pipeline jax` (with a space) stops with `unrecognized
+arguments` (pytest 8.3.5 and 9.2.0), probably because pytest then reads
+`jax` as a path before it has loaded `validation/tests/conftest.py`, which
+defines the switches (inferred from the behaviour, not checked in pytest's
+code). With a path, as in `pytest validation/tests -m statistical
+--pipeline jax`, both forms work.
 
 The third line runs SIMPLE (in its Python 3.8 environment) on catalogs of the
 JAX generator. `SIMPLE_JAX_PYTHON` is the Python of the second environment

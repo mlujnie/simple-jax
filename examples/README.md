@@ -4,6 +4,9 @@ Scripts and notebooks that show how to use simple-jax. Run the scripts from a
 clone of the repository with simple-jax installed (`pip install -e .`, see the
 [README](../README.md)); the plots need `matplotlib`, the notebooks `jupyter`.
 The times are for a 4-core CPU without a GPU, including JAX's compiling.
+They depend on the machine: on a 4-core cloud machine the 100 mocks of the
+main tutorial took 24.5 minutes instead of 12-15 (commit d24ccc5, JAX
+0.12.1, 2026-12-05), while the quickstart took the same 10 to 15 s.
 
 simple-jax has two classes ([docs/classes.md](../docs/classes.md)):
 `IntensityMock`, the fast pipeline of pure, jittable steps, and
@@ -18,11 +21,13 @@ example says which one it uses.
   each mock in SIMPLE's HDF5 files (`quickstart_seed<seed>.h5`: the inputs,
   meshes and mean intensity, with units; `quickstart_seed<seed>_pk.h5`: the
   P(k)) and plots the mean monopoles P0 of the intensity, galaxy and cross
-  power spectra (`quickstart_P0.png`). About 10 s.
+  power spectra (`quickstart_P0.png`). 10 to 15 s.
 * [quickstart_yaml.py](quickstart_yaml.py): the same, with the inputs read
   from [quickstart.yaml](quickstart.yaml), which explains every input (meaning,
   unit, default), and the luminosity function from the table
   [quickstart_luminosity_function.csv](quickstart_luminosity_function.csv).
+  It writes the same file names as `quickstart.py`, so run it in another
+  folder to keep both results.
 
 * [compiled_catalog.py](compiled_catalog.py) (`IntensityMock`): full
   mocks compiled with `jax.jit` that keep the catalog. For seeds 1, 2 and 3
