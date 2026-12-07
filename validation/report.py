@@ -421,6 +421,8 @@ def config_section(recorder, config_name, tests, run_line):
     rows = []
     # the seed lists of this config's checks, if they name them
     lists = [check["seeds"] for check in recorder.checks if check["config"] == config_name and check.get("seeds")]
+    # one pair per config: the headers and the caption below name it for all the config's checks
+    assert all(pair == lists[0] for pair in lists), f"the checks of {config_name} name different seed lists"
     first, again = [seed_text(s) for s in lists[0]] if lists else ["the first seed list", "the second seed list"]
     for check in recorder.checks:
         if check["config"] == config_name and check["p"]:

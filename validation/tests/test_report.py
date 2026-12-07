@@ -1,6 +1,7 @@
 """The HTML diagnostics report (validation/report.py): a pytest run with the
 plugin lists every test with its outcome and description, and the statistical
 section shows the p-values and plots of the recorded checks."""
+import os
 import subprocess
 import sys
 
@@ -40,6 +41,8 @@ def test_report_lists_every_test(tmp_path):
 # fixtures, in place of those of conftest.py and test_realspace.py. Each check
 # gives p_values the first 20 realizations of the config's stored reference,
 # then the other 30, as conftest's check gives seeds.TEST and then seeds.RERUN.
+# The check of test_rsd names its seed lists, as conftest's does
+# (check.seed_lists); the check of test_realspace names none.
 RECORDED_TESTS = """
 import pytest
 from validation.ensemble import load_reference
@@ -47,12 +50,14 @@ from validation.tests.test_realspace import compute_expected
 
 
 @pytest.fixture
-def check():
+def check(request):
     def check(config_name, p_values):
         reference = load_reference(config_name)
         first = p_values({key: value[:20] for key, value in reference.items()})
         again = p_values({key: value[20:] for key, value in reference.items()})
         assert first and again  # the recorder passes the p-values on
+    if request.node.name == "test_rsd":
+        check.seed_lists = ([7, 8, 9, 11], [20, 21])
     return check
 
 
@@ -86,9 +91,11 @@ def test_report_records_checks(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     page = path.read_text()
     assert '<td>Hotelling <span class="">0.2</span></td><td>Hotelling <span class="">0.3</span></td>' in page
-    # this file's check names no seed lists, so the page claims none
+    # the check of test_realspace names no seed lists, so the page claims none for
+    # its config; the recorder reads those that the check of test_rsd names
     assert "<th>p-values, the first seed list</th><th>p-values, the second seed list</th>" in page
-    assert "seed lists</td><td>not recorded" in page and "1-50" not in page
+    assert "<th>p-values, 7-9, 11</th><th>p-values, 20-21</th>" in page
+    assert "seed lists</td><td>7-9, 11, then 20-21 (used only" in page and "1-50" not in page
     assert '<td>per bin <span class="low">0.002</span></td><td>per bin <span class="">0.003</span></td>' in page
     assert page.count("<img ") == 1 + 3 + 1 + 3  # p-value histogram, 3 tracers each, slices of single_redshift
     assert "the expected Poisson and pixel noise subtracted" in page  # single_redshift vs the expectation
@@ -219,7 +226,17 @@ def test_seed_lists_named():
     assert report.seed_text(seeds.FULL) == "seeds.FULL = 653-658, 660-753"  # without 659
     assert report.seed_text([3, 4, 5, 9, 11, 12]) == "3-5, 9, 11-12"       # no name in seeds.py
     assert report.seed_lists_text([]) == "none (no statistical check ran)"
-    from validation.tests import conftest, test_paper
-    source = {module: open(module.__file__).read() for module in (conftest, test_paper)}
-    assert "check.seed_lists = (seeds.TEST, seeds.RERUN)" in source[conftest]
-    assert "check.seed_lists = (seeds.FULL, seeds.FULL_RERUN)" in source[test_paper]
+    assert report.seed_lists_text([{"seeds": None}]) == "not recorded"
+    # each `check` fixture of the tests takes its two ensembles from the one
+    # pair it names for the report (read from the source: test_jitted.py and
+    # test_non_cubic.py need JAX to import, test_paper.py's ensembles hours)
+    tests = os.path.dirname(__file__)
+    for name, pair in [("conftest.py", "(seeds.TEST, seeds.RERUN)"), ("test_jitted.py", "(seeds.TEST, seeds.RERUN)"),
+                       ("test_non_cubic.py", "(seeds.TEST, seeds.RERUN)"),
+                       ("test_paper.py", "(seeds.FULL, seeds.FULL_RERUN)")]:
+        with open(os.path.join(tests, name)) as f:
+            fixture = f.read().split("def check(", 1)[1].split("    return check\n")[0]
+        assert f"    seed_lists = {pair}" in fixture and "    check.seed_lists = seed_lists\n" in fixture, name
+        assert "seed_lists[0]))" in fixture and "seed_lists[1]))" in fixture, name
+        # and names no other list of seeds.py after that pair
+        assert fixture.split("    seed_lists = ")[1].count("seeds.") == 2, name
